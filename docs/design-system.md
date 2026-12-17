@@ -1,0 +1,93 @@
+# AniCamp 设计系统
+
+> 面向人和其他 agent 的**界面契约**。写/改 `web/` 下任何界面之前先读这份；
+> 取值的唯一来源是 [`web/src/styles/tokens.css`](../web/src/styles/tokens.css)，
+> 守卫脚本是 `npm run check:design`（`web/scripts/check-design.mjs`）。
+
+## 1. 概念：夜晚营地
+
+深色底是夜色，强调色是篝火的暖橙。**强调色只用在主操作与进度上**——这是手册 §7.4 的要求，也是全站最容易破功的地方。
+
+三条不可协商：
+
+1. **一个强调色**：`--accent` 只给「主按钮 / 进度条 / 选中态 / 状态点」。徽标、标签、图标默认用 `--text-dim` 或 `--tint-*`。
+2. **透明度只有一档**：`--tint-subtle / --tint / --tint-hover / --tint-active / --tint-strong`（白色叠加）与 `--glass / --glass-strong / --scrim`（深色玻璃/遮罩）。组件 CSS 里不允许出现裸 `rgba()`。
+3. **动效只有一档**：位移类用 `--dur` + `--ease`，图片缩放用 `--dur-image`；`prefers-reduced-motion` 下位移降为瞬时。
+
+## 2. Token 速查
+
+| 类别 | token | 用途 |
+|---|---|---|
+| 底色 | `--bg` `--surface` `--surface-2` `--surface-3` | 页面底 → 卡片 → 悬浮层，逐级提亮 |
+| 文字 | `--text` `--text-dim` `--text-faint` | 主 / 次 / 弱 |
+| 图上文字 | `--on-image` `--on-image-dim` `--text-soft` | 压在图片上的文字 |
+| 强调 | `--accent` `--accent-2` `--accent-ink` `--accent-soft` `--accent-solid` | 主操作与进度 |
+| 语义 | `--ok` `--warn` `--danger` 及 `-soft / -solid / -text / -ink` | 状态 |
+| 白色叠加 | `--tint-subtle` `--tint` `--tint-hover` `--tint-active` `--tint-strong` | hover / active / 描边 / 进度槽 |
+| 玻璃遮罩 | `--glass` `--glass-strong` `--scrim` `--ink` | 浮在图片上的层、弹层遮罩、播放器渐变 |
+| 模糊 | `--blur-sm` `--blur-md` `--blur-lg` `--blur-hero` | 徽标 / 侧栏 / 卡片铺底 / hero 铺底 |
+| 圆角 | `--radius-xs` `--radius-sm` `--radius-md` `--radius-card` `--radius-lg` `--radius-sheet` `--radius-pill` | 6 / 8 / 10 / 12 / 14 / 18 / 999 |
+| 阴影 | `--shadow-card` `--shadow-card-hover` `--shadow-pop` `--shadow-glow` `--shadow-text` | 卡片 / 悬停 / 弹层 / 强调发光 / 图上文字 |
+| 间距 | `--space-1…10` | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 |
+| 字号 | `--text-xs…2xl` | 11.5 → 28 |
+| 动效 | `--dur-fast` `--dur` `--dur-slow` `--dur-image` `--ease` `--scale-hover` | 140 / 200 / 420 / 600ms |
+| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-sheet` `--z-toast` `--z-player` | 应用级层；**0–3 留给组件内部叠放** |
+| 布局 | `--sidebar-w` `--gutter` `--rail-gap` | 外壳与栅格 |
+
+渐变里的色标是唯一例外：hero / 播放器 / 卡片上的遮罩渐变允许自定义色标，但必须从透明过渡到 `--bg` 或 `--ink`。
+
+## 3. 组件契约
+
+| 组件 | 什么时候用 | 变体 |
+|---|---|---|
+| `Button`（`.btn`） | 一屏只有一个主操作 | `--primary`（唯一强调色）/ `--ghost`（图片上的次操作）/ `--subtle`（列表内）/ `--danger` / `--active`；尺寸 `--sm` `--lg` |
+| `Poster` | 任何封面/剧照位 | `ratio="poster" \| "wide"`；只有竖版封面时传 `backdrop` 模糊铺底，**不许硬裁成 16:9** |
+| `Rail` | 横向内容条 | 卡片宽度走 `--rail-item`；自带左右翻页与方向键 |
+| `EpisodeCard` | 剧集卡 | 状态由数据推导（未下载 / 下载中 / 已下载 / 已看 / 看到一半 / 未放送 / 多版本），不要手写状态色 |
+| `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
+| `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push` |
+| `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
+
+徽标（`.badge`）只用这几种：`--ghost`（中性）/ `--accent`（进行中）/ `--danger` / `--check`（已看）/ `--count`（数量）/ `--follow`。
+
+## 4. 动效规范
+
+- 悬停：卡片整体 `scale(var(--scale-hover))`，`--dur` + `--ease`；图片再叠一层缓慢缩放（`--dur-image`）。
+- 入场：Hero 淡入 400–700ms，内容上浮 18px；弹层用 spring（stiffness 380 / damping 34）。
+- 进度条：宽度变化 `--dur-slow`，不要用 JS 逐帧。
+- 一切位移动效在 `prefers-reduced-motion` 下必须降级为瞬时或纯淡入（`global.css` 已有全局兜底，组件里用 `useReducedMotion()` 决定初值）。
+
+## 5. 图片与文字
+
+- 文字压在图片上**必须**有遮罩：底部渐变到 `--bg`，左侧再压一层，保证 4.5:1 对比度。
+- 图片加载失败不能留白：`Poster` 会退化为程序化海报（作品色渐变 + 标题）。
+- 16:9 位优先用横幅；只有竖版封面时用 `wideArt()` 模糊铺底。
+
+## 6. 布局与响应式
+
+- 桌面 ≥1280：Hero 60–62vh，rail 6–7 张；平板 768–1279：4–5 张；手机 <768：Hero 40vh、剧集 2 列网格、侧栏换成底部标签栏。
+- 页面内容统一 `padding: 0 var(--gutter)`；rail 用 `Rail` 自带的 gutter，不要重复加。
+- 外壳层级固定：侧栏 / 标签栏 / 弹层 / Toast / 播放器，全部走 `--z-*`。
+
+## 7. 无障碍（每次改界面都要过）
+
+- 可见焦点环（`:focus-visible` 已有全局样式，别用 `outline: none` 覆盖）。
+- 弹层：Esc 关闭、焦点移入、`aria-modal`；菜单用 `role="menu"` / `menuitem`。
+- 状态变化用 `aria-live`（Toast 已内置）；图片 `alt`；图标按钮必须有 `aria-label`。
+- 键盘可达：rail 支持方向键；播放页支持空格 / ←→ / Esc。
+
+## 8. 禁止事项
+
+- ❌ 组件/页面 CSS 里写裸 `rgba()`、`#hex`、`border-radius: 12px`、`200ms`、`blur(10px)`、`z-index: 60` —— 守卫脚本会拦。
+- ❌ 第二种强调色（蓝、绿、紫都不行）。
+- ❌ 卡片加描边（用阴影与底色分层）。
+- ❌ 把竖版封面硬裁成 16:9。
+- ❌ 为了好看造假进度/假状态。
+
+## 9. 改界面的流程
+
+1. 读这份文档 + `tokens.css`。
+2. 复用现有组件；确需新组件时，先看能不能用 `Poster` / `Rail` / `Sheet` / `.btn` / `.badge` 拼出来。
+3. 需要新取值 → **先加 token，再写样式**（不要在组件里写一次性数值）。
+4. `npm run check:design` → `npm run build` → `node scripts/shots.mjs` 看一眼截图（桌面 + 手机）。
+5. 自检：焦点环？Esc？文字在图上看得清？手机上不溢出？reduced-motion 下降级了？

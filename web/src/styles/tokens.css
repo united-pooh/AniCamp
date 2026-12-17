@@ -1,58 +1,131 @@
-/* 设计语言：夜晚营地。
-   深色底是夜色，强调色是篝火的暖橙——只用在主操作与进度上（手册 §7.4）。 */
+/* ==========================================================================
+   AniCamp 设计 token —— 全站唯一的设计常量来源。
+   改风格只改这里；组件与页面 CSS 不允许再写裸的 rgba / px 圆角 / ms 时长。
+   配套说明见 docs/design-system.md。
+   ========================================================================== */
+
 :root {
-  /* 底色层级 */
+  /* ---------- 底色层级 ---------- */
   --bg: #0d0e12;
   --surface: #12141a;
   --surface-2: #1a1d25;
   --surface-3: #232733;
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.14);
 
-  /* 文字 */
+  /* ---------- 文字 ---------- */
   --text: #f4f1ec;
   --text-dim: #9da4b4;
   --text-faint: #6b7385;
+  /* 压在图片上的文字 */
+  --on-image: rgba(255, 255, 255, 0.92);
+  --on-image-dim: rgba(255, 255, 255, 0.72);
 
-  /* 强调色：篝火 */
+  /* ---------- 强调色：篝火 ---------- */
   --accent: #ff7a45;
   --accent-2: #ffb547;
   --accent-ink: #1c0d05;
   --accent-soft: rgba(255, 122, 69, 0.14);
   --accent-glow: rgba(255, 122, 69, 0.35);
 
-  /* 语义色 */
+  /* ---------- 语义色 ---------- */
   --ok: #5bd69b;
   --warn: #ffb547;
   --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.14);
+  --danger-solid: rgba(255, 107, 107, 0.92);
+  --danger-text: #ff9c9c;
+  --ok-solid: rgba(91, 214, 155, 0.94);
+  --ok-soft: rgba(91, 214, 155, 0.16);
+  --ok-ink: #06140d;
+  --accent-solid: rgba(255, 122, 69, 0.94);
+  --white: #fff;
+  --black: #000;
+  /* 主文字的弱化版（压在图片上的次要文字） */
+  --text-soft: rgba(244, 241, 236, 0.78);
 
-  /* 形状 */
+  /* ---------- 白色叠加层（透明度只走这一组） ---------- */
+  --tint-subtle: rgba(255, 255, 255, 0.04); /* 骨架屏底 */
+  --tint: rgba(255, 255, 255, 0.07); /* 常态底 / 描边 */
+  --tint-hover: rgba(255, 255, 255, 0.1); /* hover */
+  --tint-active: rgba(255, 255, 255, 0.16); /* active / 进度槽 */
+  --tint-strong: rgba(255, 255, 255, 0.24); /* 播放器轨道 */
+
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  /* ---------- 玻璃与遮罩（图片/浮层上的半透明） ---------- */
+  --glass: rgba(13, 14, 18, 0.55); /* 徽标、浮动按钮 */
+  --glass-strong: rgba(13, 14, 18, 0.82); /* 侧栏、标签栏 */
+  --scrim: rgba(6, 7, 10, 0.72); /* 弹层遮罩 */
+  --ink: rgba(0, 0, 0, 0.7); /* 播放器上下渐变 */
+
+  --blur-sm: 10px; /* 徽标、浮动按钮 */
+  --blur-md: 20px; /* 侧栏、标签栏、弹层遮罩 */
+  --blur-lg: 26px; /* 卡片模糊铺底 */
+  --blur-hero: 64px; /* hero 模糊铺底 */
+
+  /* ---------- 形状 ---------- */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
   --radius-card: 12px;
+  --radius-lg: 14px;
   --radius-sheet: 18px;
   --radius-pill: 999px;
 
-  /* 阴影 */
+  /* ---------- 阴影 ---------- */
   --shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.7);
+  --shadow-card-hover: 0 26px 56px -22px rgba(0, 0, 0, 0.85);
   --shadow-pop: 0 30px 80px -24px rgba(0, 0, 0, 0.9);
   --shadow-glow: 0 12px 40px -16px var(--accent-glow);
+  --shadow-text: 0 2px 14px rgba(0, 0, 0, 0.7);
 
-  /* 动效 */
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* ---------- 间距（写新代码时按这档取） ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* ---------- 字号 ---------- */
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+
+  /* ---------- 动效 ---------- */
+  --dur-fast: 140ms;
   --dur: 200ms;
   --dur-slow: 420ms;
+  --dur-image: 600ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --scale-hover: 1.06;
+  --lift: translateY(-1px);
 
-  /* 布局 */
+  /* ---------- 层级 ---------- */
+  --z-rail: 5;
+  --z-sidebar: 20;
+  --z-menu: 30;
+  --z-tabbar: 40;
+  --z-sheet: 60;
+  --z-toast: 80;
+  --z-player: 100;
+
+  /* ---------- 布局 ---------- */
   --sidebar-w: 232px;
   --gutter: clamp(20px, 3.2vw, 48px);
   --rail-gap: 16px;
 
-  /* 字体 */
+  /* ---------- 字体 ---------- */
   --font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
     'Microsoft YaHei', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-}
 
-/* 细颗粒噪点：让大片深色不发死 */
-:root {
+  /* 细颗粒噪点：让大片深色不发死 */
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
 }

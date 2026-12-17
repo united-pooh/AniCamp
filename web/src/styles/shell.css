@@ -17,8 +17,8 @@
   padding: 22px 14px;
   border-right: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(18, 20, 26, 0.92), rgba(13, 14, 18, 0.92));
-  backdrop-filter: blur(20px);
-  z-index: 20;
+  backdrop-filter: blur(var(--blur-md));
+  z-index: var(--z-sidebar);
 }
 
 .sidebar__brand {
@@ -31,7 +31,7 @@
 .brand__mark {
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: radial-gradient(circle at 50% 62%, var(--accent-2), var(--accent) 58%, #b3401c);
   box-shadow: 0 0 26px var(--accent-glow);
 }
@@ -54,7 +54,7 @@
   gap: 12px;
   height: 42px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--text-dim);
   font-size: 14.5px;
   font-weight: 550;
@@ -64,12 +64,12 @@
 }
 
 .navitem:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tint);
   color: var(--text);
 }
 
 .navitem--active {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--tint-hover);
   color: var(--text);
 }
 
@@ -82,7 +82,7 @@
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 11.5px;
@@ -151,7 +151,7 @@
 .boot__mark {
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: radial-gradient(circle at 50% 62%, var(--accent-2), var(--accent) 58%, #b3401c);
   animation: pulse 1.6s var(--ease) infinite;
 }
@@ -187,12 +187,12 @@
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 40;
+    z-index: var(--z-tabbar);
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
-    background: rgba(13, 14, 18, 0.88);
-    backdrop-filter: blur(20px);
+    background: var(--glass-strong);
+    backdrop-filter: blur(var(--blur-md));
     border-top: 1px solid var(--line);
   }
 

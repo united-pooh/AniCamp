@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "check:design": "node scripts/check-design.mjs",
+    "build": "npm run check:design && tsc --noEmit && vite build",
     "lint": "tsc --noEmit",
     "preview": "vite preview"
   },
