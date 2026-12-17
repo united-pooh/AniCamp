@@ -30,13 +30,13 @@
 }
 
 .btn--ghost {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--tint-hover);
   color: var(--text);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(var(--blur-md));
 }
 
 .btn--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--tint-active);
 }
 
 .btn--subtle {
@@ -46,16 +46,16 @@
 
 .btn--subtle:hover:not(:disabled) {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tint);
 }
 
 .btn--danger {
-  background: rgba(255, 107, 107, 0.14);
-  color: #ff9c9c;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .btn--danger:hover:not(:disabled) {
-  background: rgba(255, 107, 107, 0.24);
+  background: var(--danger-solid);
 }
 
 .btn--sm {
@@ -77,7 +77,7 @@
 
 .btn--active {
   background: var(--text);
-  color: #0d0e12;
+  color: var(--bg);
 }
 
 .icon-btn {
@@ -96,7 +96,7 @@
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--tint-hover);
   color: var(--text);
 }
 
@@ -104,8 +104,8 @@
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(13, 14, 18, 0.5);
-  backdrop-filter: blur(10px);
+  background: var(--glass);
+  backdrop-filter: blur(var(--blur-sm));
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
@@ -127,7 +127,7 @@
   height: 34px;
   padding: 0 16px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tint);
   color: var(--text-dim);
   font-size: 13.5px;
   font-weight: 600;
@@ -140,17 +140,17 @@
 
 .pill:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.11);
+  background: var(--tint-hover);
 }
 
 .pill--active {
   background: var(--text);
-  color: #0d0e12;
+  color: var(--bg);
 }
 
 .pill--active:hover {
-  background: #fff;
-  color: #0d0e12;
+  background: var(--white);
+  color: var(--bg);
 }
 
 /* ---------- 表单 ---------- */
@@ -174,7 +174,7 @@
 .select {
   height: 42px;
   padding: 0 13px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
   color: var(--text);
@@ -215,7 +215,7 @@
   height: 100%;
   object-fit: cover;
   transition:
-    transform 600ms var(--ease),
+    transform var(--dur-image) var(--ease),
     filter var(--dur) var(--ease);
 }
 
@@ -233,7 +233,7 @@
 .poster__glyph {
   font-size: 64px;
   font-weight: 800;
-  color: rgba(255, 255, 255, 0.09);
+  color: var(--tint-hover);
   user-select: none;
 }
 
@@ -245,7 +245,7 @@
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.35;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--on-image-dim);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -254,7 +254,7 @@
 
 /* 竖版封面塞进 16:9：模糊铺底，不裁成一条黑边 */
 .poster--backdrop img {
-  filter: blur(26px) saturate(1.35) brightness(0.62);
+  filter: blur(var(--blur-lg)) saturate(1.35) brightness(0.62);
   transform: scale(1.5);
 }
 
@@ -278,15 +278,15 @@
   font-size: 11.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(var(--blur-sm));
 }
 
 .badge--ghost {
   left: 10px;
   top: 10px;
-  background: rgba(13, 14, 18, 0.58);
-  color: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--glass);
+  color: var(--on-image);
+  border: 1px solid var(--tint-active);
 }
 
 .badge--accent {
@@ -299,8 +299,8 @@
 .badge--danger {
   left: 10px;
   top: 10px;
-  background: rgba(255, 107, 107, 0.92);
-  color: #fff;
+  background: var(--danger-solid);
+  color: var(--white);
 }
 
 .badge--check {
@@ -308,22 +308,22 @@
   top: 10px;
   width: 22px;
   padding: 0;
-  background: rgba(91, 214, 155, 0.94);
-  color: #06140d;
+  background: var(--ok-solid);
+  color: var(--ok-ink);
 }
 
 .badge--count {
   right: 10px;
   bottom: 12px;
-  background: rgba(13, 14, 18, 0.62);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--glass);
+  color: var(--white);
+  border: 1px solid var(--tint-active);
 }
 
 .badge--follow {
   left: 10px;
   top: 10px;
-  background: rgba(255, 122, 69, 0.94);
+  background: var(--accent-solid);
   color: var(--accent-ink);
 }
 
@@ -380,7 +380,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tint);
   color: var(--text);
   display: grid;
   place-items: center;
@@ -393,7 +393,7 @@
 }
 
 .rail__btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--tint-active);
 }
 
 .rail__btn:disabled {
@@ -437,7 +437,7 @@
 .workcard:hover .workcard__media,
 .workcard:focus-visible .workcard__media {
   transform: scale(1.06);
-  box-shadow: 0 26px 56px -22px rgba(0, 0, 0, 0.85);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .workcard:hover .poster img,
@@ -468,7 +468,7 @@
   right: 0;
   bottom: 0;
   height: 3px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--tint-active);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   overflow: hidden;
   z-index: 2;
@@ -542,8 +542,8 @@
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: rgba(255, 255, 255, 0.94);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+  color: var(--on-image);
+  text-shadow: var(--shadow-text);
 }
 
 .epcard__bar {
@@ -552,7 +552,7 @@
   right: 0;
   bottom: 0;
   height: 4px;
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--tint-strong);
   z-index: 2;
 }
 
@@ -560,7 +560,7 @@
   display: block;
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  transition: width 320ms var(--ease);
+  transition: width var(--dur-slow) var(--ease);
 }
 
 .epcard__fill--dl {
@@ -599,7 +599,7 @@
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 5;
+  z-index: var(--z-rail);
 }
 
 .epcard--compact .epcard__num {
@@ -613,32 +613,32 @@
   right: 0;
   min-width: 176px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface-3);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-pop);
   display: flex;
   flex-direction: column;
-  z-index: 30;
+  z-index: var(--z-menu);
 }
 
 .menu button {
   text-align: left;
   padding: 9px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   color: var(--text);
 }
 
 .menu button:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--tint-hover);
 }
 
 /* ---------- 弹层 ---------- */
 .sheet {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-sheet);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -652,8 +652,8 @@
 .sheet__backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(6, 7, 10, 0.72);
-  backdrop-filter: blur(10px);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--blur-sm));
 }
 
 .sheet__panel {
@@ -699,7 +699,7 @@
   gap: 10px;
   padding: 14px 22px;
   border-top: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--tint-subtle);
 }
 
 /* ---------- Toast ---------- */
@@ -707,7 +707,7 @@
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 80;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -721,7 +721,7 @@
   gap: 10px;
   max-width: 360px;
   padding: 12px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface-3);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-pop);
@@ -762,7 +762,7 @@
 
 .skeleton {
   border-radius: var(--radius-card);
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+  background: linear-gradient(90deg, var(--tint-subtle), var(--tint-hover), var(--tint-subtle));
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
@@ -780,9 +780,9 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  border: 2px solid var(--tint-strong);
   border-top-color: var(--accent);
-  animation: spin 700ms linear infinite;
+  animation: spin var(--dur-image) linear infinite;
 }
 
 @keyframes spin {
@@ -794,17 +794,17 @@
 /* ---------- 进度条 ---------- */
 .meter {
   height: 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-pill);
+  background: var(--tint-active);
   overflow: hidden;
 }
 
 .meter__fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  transition: width 320ms var(--ease);
+  transition: width var(--dur-slow) var(--ease);
 }
 
 .meter__fill--dl {

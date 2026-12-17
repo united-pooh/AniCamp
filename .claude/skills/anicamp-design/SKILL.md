@@ -1,0 +1,54 @@
+---
+name: anicamp-design
+description: AniCamp 前端设计规范——在 web/ 下新增或修改任何界面（页面、组件、样式）时使用。统一圆角、透明度、动效、配色与组件用法，保证多个 agent 写出来的界面是同一个产品。
+---
+
+# AniCamp 设计规范
+
+完整契约见 `docs/design-system.md`；取值唯一来源是 `web/src/styles/tokens.css`。
+**改样式前先跑一遍 `npm run check:design`（在 `web/` 下），它会拦下绕过 token 的裸值。**
+
+## 概念：夜晚营地
+
+深色底是夜色，强调色是篝火暖橙。**强调色只用在主操作与进度上。**
+
+## 五条硬规则
+
+1. **一个强调色**：`--accent` 只给主按钮 / 进度条 / 选中态 / 状态点。别的元素用 `--text-dim` 或 `--tint-*`。
+2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
+3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
+4. **动效走 token**：位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`。`prefers-reduced-motion` 下位移降为瞬时。
+5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player）；0–3 留给组件内部叠放。
+
+## 常用取值
+
+- 底色：`--bg` → `--surface` → `--surface-2` → `--surface-3` 逐级提亮
+- 文字：`--text` / `--text-dim` / `--text-faint`；压在图片上用 `--on-image` / `--on-image-dim` / `--text-soft`
+- 阴影：`--shadow-card`（常态）/ `--shadow-card-hover` / `--shadow-pop`（弹层）/ `--shadow-glow`（强调）
+- 模糊：`--blur-sm`（徽标）/ `--blur-md`（侧栏、弹层）/ `--blur-lg`（卡片铺底）/ `--blur-hero`
+
+## 组件怎么选
+
+- 一屏只有一个主操作 → `.btn.btn--primary`；图片上的次操作 → `.btn--ghost`；列表内 → `.btn--subtle`
+- 任何封面/剧照位 → `<Poster>`；只有竖版封面却要 16:9 → 用 `wideArt()` 拿 `{src, backdrop}` 传进去，**不要硬裁**
+- 横向内容条 → `<Rail>`（自带翻页与方向键）
+- 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
+- 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
+- 一次性反馈 → `useToast().push(msg, kind)`
+
+## 禁止
+
+- 第二种强调色；卡片描边；裸 rgba / hex / px 圆角 / ms 时长 / blur 数值 / 应用级 z-index
+- 把竖版封面硬裁成 16:9
+- 为了好看造假进度或假状态
+
+## 提交前自检
+
+```bash
+cd web
+npm run check:design   # 裸值守卫
+npm run build          # tsc + vite
+node scripts/shots.mjs # 桌面 + 手机截图，看一眼没坏
+```
+
+再问自己：焦点环还在吗？Esc 能关弹层吗？文字压在图上看得清吗？手机上溢出了吗？reduced-motion 降级了吗？
