@@ -1,0 +1,123 @@
+package store
+
+import "encoding/json"
+
+const taskSelect = `SELECT t.id, t.work_id, t.episode_id, t.release_id, t.downloader, t.external_id,
+ t.save_path, t.status, t.progress, t.speed_bps, t.downloaded_bytes, t.total_bytes, t.error,
+ t.files_json, t.is_collection, t.created_at, t.updated_at,
+ w.title_cn, e.title, e.ep_no, e.type, r.subgroup, r.resolution
+ FROM tasks t
+ JOIN works w ON w.id = t.work_id
+ JOIN episodes e ON e.id = t.episode_id
+ JOIN releases r ON r.id = t.release_id`
+
+func scanTask(sc rowScanner) (*Task, error) {
+	var t Task
+	var files string
+	var coll int
+	var created, updated string
+	err := sc.Scan(&t.ID, &t.WorkID, &t.EpisodeID, &t.ReleaseID, &t.Downloader, &t.ExternalID,
+		&t.SavePath, &t.Status, &t.Progress, &t.SpeedBps, &t.DownloadedBytes, &t.TotalBytes, &t.Error,
+		&files, &coll, &created, &updated,
+		&t.WorkTitle, &t.EpisodeTitle, &t.EpisodeNo, &t.EpisodeType, &t.Subgroup, &t.Resolution)
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(files), &t.Files)
+	if t.Files == nil {
+		t.Files = []string{}
+	}
+	t.IsCollection = coll == 1
+	t.CreatedAt, t.UpdatedAt = mustTime(created), mustTime(updated)
+	return &t, nil
+}
+
+func (s *Store) InsertTask(t *Task) (int64, error) {
+	files := marshalJSON(t.Files)
+	ts := now()
+	res, err := s.db.Exec(
+		`INSERT INTO tasks (work_id, episode_id, release_id, downloader, external_id, save_path,
+		 status, progress, speed_bps, downloaded_bytes, total_bytes, error, files_json, is_collection,
+		 created_at, updated_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.WorkID, t.EpisodeID, t.ReleaseID, t.Downloader, t.ExternalID, t.SavePath,
+		t.Status, t.Progress, t.SpeedBps, t.DownloadedBytes, t.TotalBytes, t.Error, files,
+		boolInt(t.IsCollection), ts, ts)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// UpdateTaskState 只更新运行时状态，不动绑定关系。
+func (s *Store) UpdateTaskState(t *Task) error {
+	_, err := s.db.Exec(
+		`UPDATE tasks SET status = ?, progress = ?, speed_bps = ?, downloaded_bytes = ?, total_bytes = ?,
+		 error = ?, updated_at = ? WHERE id = ?`,
+		t.Status, t.Progress, t.SpeedBps, t.DownloadedBytes, t.TotalBytes, t.Error, now(), t.ID)
+	return err
+}
+
+func (s *Store) GetTask(id int64) (*Task, error) {
+	t, err := scanTask(s.db.QueryRow(taskSelect+` WHERE t.id = ?`, id))
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return t, err
+}
+
+func (s *Store) ListTasks(status string) ([]Task, error) {
+	q := taskSelect
+	var args []any
+	if status != "" {
+		q += ` WHERE t.status = ?`
+		args = append(args, status)
+	}
+	q += ` ORDER BY t.id DESC`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+// ActiveTasks 返回需要轮询的任务（等待中 / 下载中 / 已暂停）。
+func (s *Store) ActiveTasks() ([]Task, error) {
+	rows, err := s.db.Query(taskSelect + ` WHERE t.status IN ('waiting','downloading','paused') ORDER BY t.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteTask(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM tasks WHERE id = ?`, id)
+	return err
+}
+
+// TaskForRelease 取某版本最近一次任务（用于判断是否重复下发）。
+func (s *Store) TaskForRelease(releaseID int64) (*Task, error) {
+	t, err := scanTask(s.db.QueryRow(taskSelect+` WHERE t.release_id = ? ORDER BY t.id DESC LIMIT 1`, releaseID))
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return t, err
+}

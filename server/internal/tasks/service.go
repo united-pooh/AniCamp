@@ -1,0 +1,461 @@
+// Package tasks 负责任务生命周期（D2）：创建（此时定归档路径）→ 进行中 → 完成入库。
+//
+// 完成时做三件事：按资源角色分流（C4）、写索引（C3）、把文件绑到章节（B4）。
+// 任何文件都不改名、不搬移。
+package tasks
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/store"
+)
+
+const hashSizeCap = 64 << 20
+
+type Service struct {
+	st     *store.Store
+	reg    *downloader.Registry
+	rootFn func() (string, error)
+
+	mu       sync.Mutex
+	indexing map[int64]bool
+}
+
+func New(st *store.Store, reg *downloader.Registry, rootFn func() (string, error)) *Service {
+	return &Service{st: st, reg: reg, rootFn: rootFn, indexing: map[int64]bool{}}
+}
+
+type CreateRequest struct {
+	WorkID      int64    `json:"workId"`
+	EpisodeID   int64    `json:"episodeId"`
+	ReleaseID   int64    `json:"releaseId"`
+	Downloader  string   `json:"downloader"`
+	Collection  bool     `json:"collection"`
+	Files       []string `json:"files"` // 合集清单（相对路径）；留空则按单集合成
+	SavePath    string   `json:"savePath"`
+}
+
+// Start 启动后台轮询。
+func (s *Service) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = s.Tick(ctx)
+			}
+		}
+	}()
+}
+
+// Create 下发任务。归档路径在这里算死（§6 归档前置），之后不再搬移。
+func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, error) {
+	work, err := s.st.GetWork(req.WorkID)
+	if err != nil {
+		return nil, err
+	}
+	ep, err := s.st.GetEpisode(req.EpisodeID)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := s.st.GetRelease(req.ReleaseID)
+	if err != nil {
+		return nil, err
+	}
+	if rel.EpisodeID != ep.ID {
+		return nil, fmt.Errorf("版本与剧集不匹配")
+	}
+
+	name := req.Downloader
+	if name == "" {
+		name = "fake"
+	}
+	adapter, err := s.reg.Get(name)
+	if err != nil {
+		return nil, err
+	}
+
+	savePath := strings.TrimSpace(req.SavePath)
+	if savePath == "" {
+		root, err := s.rootFn()
+		if err != nil {
+			return nil, err
+		}
+		savePath = archive.WorkDir(root, work.SeriesName, work.TitleCN)
+	}
+
+	files := req.Files
+	if len(files) == 0 {
+		files = []string{SynthFileName(work, ep, rel)}
+	}
+	classified := archive.ClassifyAll(files)
+	isCollection := req.Collection || archive.IsCollection(classified)
+
+	taskName := fmt.Sprintf("%s - %s", work.TitleCN, releaseLabel(ep, rel))
+	externalID, err := adapter.Add(ctx, downloader.AddRequest{
+		Name:     taskName,
+		SavePath: savePath,
+		Magnet:   rel.Magnet,
+		TorrentURL: rel.TorrentURL,
+		Category: "anicamp",
+		Files:    files,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	t := &store.Task{
+		WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: rel.ID,
+		Downloader: name, ExternalID: externalID, SavePath: savePath,
+		Status: string(downloader.StatusDownloading), Files: files, IsCollection: isCollection,
+	}
+	id, err := s.st.InsertTask(t)
+	if err != nil {
+		return nil, err
+	}
+	t.ID = id
+
+	// D4：字幕组偏好记为作品级（一部番记住其字幕组）。
+	if rel.Subgroup != "" && rel.Subgroup != work.SubgroupPref {
+		_ = s.st.SetSubgroupPref(work.ID, rel.Subgroup)
+	}
+	return s.st.GetTask(id)
+}
+
+// SynthFileName 为单集任务合成一个符合发布惯例的文件名（种子里的原始名）。
+func SynthFileName(work *store.Work, ep *store.Episode, rel *store.Release) string {
+	season := archive.SeasonFromTitle(work.TitleRomaji, work.TitleCN, work.TitleOrig)
+	title := work.TitleRomaji
+	if title == "" {
+		title = work.TitleCN
+	}
+	res := rel.Resolution
+	if res == "" {
+		res = "1080p"
+	}
+	switch {
+	case ep.Type == store.EpSP:
+		return fmt.Sprintf("[%s] %s - SP%02d [%s].mkv", rel.Subgroup, title, int(ep.EpNo), res)
+	case ep.Type == store.EpOP:
+		return fmt.Sprintf("[%s] %s - NCOP [%s].mkv", rel.Subgroup, title, res)
+	case ep.Type == store.EpED:
+		return fmt.Sprintf("[%s] %s - NCED [%s].mkv", rel.Subgroup, title, res)
+	case ep.Type == store.EpPV:
+		return fmt.Sprintf("[%s] %s - PV%02d [%s].mkv", rel.Subgroup, title, int(ep.EpNo), res)
+	default:
+		return fmt.Sprintf("[%s] %s - S%02dE%02d [%s].mkv", rel.Subgroup, title, season, int(ep.EpNo), res)
+	}
+}
+
+func releaseLabel(ep *store.Episode, rel *store.Release) string {
+	kind := "E"
+	switch ep.Type {
+	case store.EpSP:
+		kind = "SP"
+	case store.EpOP:
+		kind = "OP"
+	case store.EpED:
+		kind = "ED"
+	case store.EpPV:
+		kind = "PV"
+	}
+	return fmt.Sprintf("%s%02d · %s %s", kind, int(ep.EpNo), rel.Subgroup, rel.Resolution)
+}
+
+// Tick 轮询进行中的任务；完成即入库。
+func (s *Service) Tick(ctx context.Context) error {
+	active, err := s.st.ActiveTasks()
+	if err != nil {
+		return err
+	}
+	for i := range active {
+		t := active[i]
+		if t.Status == string(downloader.StatusPaused) {
+			continue
+		}
+		adapter, err := s.reg.Get(t.Downloader)
+		if err != nil {
+			t.Status = string(downloader.StatusFailed)
+			t.Error = err.Error()
+			_ = s.st.UpdateTaskState(&t)
+			continue
+		}
+		remote, err := adapter.Get(ctx, t.ExternalID)
+		if err != nil {
+			t.Status = string(downloader.StatusFailed)
+			t.Error = "下载器中已无此任务：" + err.Error()
+			_ = s.st.UpdateTaskState(&t)
+			continue
+		}
+		t.Status = string(remote.Status)
+		t.Progress = remote.Progress
+		t.SpeedBps = remote.SpeedBps
+		t.DownloadedBytes = remote.DownloadedBytes
+		t.TotalBytes = remote.TotalBytes
+		t.Error = remote.Error
+		if err := s.st.UpdateTaskState(&t); err != nil {
+			return err
+		}
+		if remote.Status == downloader.StatusCompleted {
+			if err := s.index(ctx, &t, adapter); err != nil {
+				t.Status = string(downloader.StatusFailed)
+				t.Error = "入库失败：" + err.Error()
+				_ = s.st.UpdateTaskState(&t)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.Adapter) error {
+	s.mu.Lock()
+	if s.indexing[t.ID] {
+		s.mu.Unlock()
+		return nil
+	}
+	s.indexing[t.ID] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.indexing, t.ID)
+		s.mu.Unlock()
+	}()
+
+	work, err := s.st.GetWork(t.WorkID)
+	if err != nil {
+		return err
+	}
+	files, err := adapter.Files(ctx, t.ExternalID)
+	if err != nil {
+		return err
+	}
+	episodes, err := s.st.ListEpisodes(work.ID)
+	if err != nil {
+		return err
+	}
+	existing, err := s.st.ListFilesByWork(work.ID)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, f := range existing {
+		seen[f.RelPath] = true
+	}
+
+	season := archive.SeasonFromTitle(work.TitleRomaji, work.TitleCN, work.TitleOrig)
+	mains := 0
+	for _, c := range archive.ClassifyAll(files) {
+		if c.Role == "ignored" {
+			continue // C6：不入库、不展示，文件留在原地
+		}
+		if seen[c.RelPath] {
+			continue
+		}
+		if c.Role == "main" {
+			mains++
+		}
+		// NCOP/NCED 这类没写编号的附加内容按 1 号算，避免出现 OP00。
+		epNo := c.EpisodeNo
+		if epNo == 0 && c.Role != "main" {
+			epNo = 1
+		}
+		epID, err := s.resolveEpisode(work, episodes, t, c, epNo)
+		if err != nil {
+			return err
+		}
+		full := filepath.Join(t.SavePath, filepath.FromSlash(c.RelPath))
+		size, hash := statAndHash(full)
+		kind := c.Kind
+		if kind == archive.KindOther {
+			kind = archive.KindMain
+		}
+		if _, err := s.st.InsertFile(&store.File{
+			WorkID: work.ID, EpisodeID: epID, ReleaseID: t.ReleaseID,
+			Role: c.Role, RelPath: c.RelPath,
+			LogicalName: archive.LogicalName(work.TitleCN, season, kind, epNo),
+			SizeBytes:   size, Hash: hash, TaskID: t.ID,
+		}); err != nil {
+			return err
+		}
+		// 新建的章节要参与后续匹配
+		if epID > 0 {
+			if e, err := s.st.GetEpisode(epID); err == nil {
+				episodes = append(episodes, *e)
+			}
+		}
+	}
+	_ = mains
+
+	return s.WriteManifest(work, t.SavePath)
+}
+
+// resolveEpisode 把一条文件绑到章节；找不到就按文件登记一个章节（B4）。
+func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *store.Task, c archive.Classified, epNo float64) (int64, error) {
+	wantType := store.EpMain
+	switch c.Role {
+	case "sp":
+		wantType = store.EpSP
+	case "extra":
+		wantType = store.EpExtra
+		switch c.Kind {
+		case archive.KindOP:
+			wantType = store.EpOP
+		case archive.KindED:
+			wantType = store.EpED
+		case archive.KindPV:
+			wantType = store.EpPV
+		}
+	}
+
+	// 单集任务且文件名里没有集号：直接绑到任务所属的那一集。
+	if c.Role == "main" && epNo == 0 && !t.IsCollection {
+		return t.EpisodeID, nil
+	}
+	for _, e := range episodes {
+		if e.Type == wantType && epNo > 0 && e.EpNo == epNo {
+			return e.ID, nil
+		}
+	}
+	// 章节表里没有：登记一条，UI 仍然按索引展示。
+	title := fmt.Sprintf("第 %s 话", trimFloat(epNo))
+	sort := epNo
+	switch wantType {
+	case store.EpSP:
+		title = fmt.Sprintf("SP%02d", int(epNo))
+		sort = 100 + epNo
+	case store.EpOP:
+		title = fmt.Sprintf("OP%02d", int(epNo))
+		sort = 200 + epNo
+	case store.EpED:
+		title = fmt.Sprintf("ED%02d", int(epNo))
+		sort = 300 + epNo
+	case store.EpPV:
+		title = fmt.Sprintf("PV%02d", int(epNo))
+		sort = 400 + epNo
+	case store.EpExtra:
+		title = filepath.Base(c.RelPath)
+		sort = 500 + epNo
+	}
+	if epNo == 0 {
+		title = filepath.Base(c.RelPath)
+	}
+	id, err := s.st.UpsertEpisode(&store.Episode{
+		WorkID: work.ID, Type: wantType, Sort: sort, EpNo: epNo, Title: title,
+	})
+	return id, err
+}
+
+func trimFloat(f float64) string {
+	if f == float64(int64(f)) {
+		return fmt.Sprintf("%d", int64(f))
+	}
+	return fmt.Sprintf("%.1f", f)
+}
+
+// WriteManifest 把 DB 索引镜像到作品目录。
+func (s *Service) WriteManifest(work *store.Work, workDir string) error {
+	entries, err := s.st.ManifestForWork(work.ID)
+	if err != nil {
+		return err
+	}
+	return archive.WriteManifest(workDir, work, entries, time.Now().UTC().Format(time.RFC3339))
+}
+
+func statAndHash(path string) (int64, string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, ""
+	}
+	size := info.Size()
+	if size == 0 || size > hashSizeCap {
+		return size, ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return size, ""
+	}
+	defer f.Close()
+	h := sha1.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return size, ""
+	}
+	return size, hex.EncodeToString(h.Sum(nil))
+}
+
+// ---- 任务操作 ----
+
+func (s *Service) Pause(ctx context.Context, id int64) error {
+	t, err := s.st.GetTask(id)
+	if err != nil {
+		return err
+	}
+	adapter, err := s.reg.Get(t.Downloader)
+	if err != nil {
+		return err
+	}
+	if err := adapter.Pause(ctx, t.ExternalID); err != nil {
+		return err
+	}
+	t.Status = string(downloader.StatusPaused)
+	t.SpeedBps = 0
+	return s.st.UpdateTaskState(t)
+}
+
+func (s *Service) Resume(ctx context.Context, id int64) error {
+	t, err := s.st.GetTask(id)
+	if err != nil {
+		return err
+	}
+	adapter, err := s.reg.Get(t.Downloader)
+	if err != nil {
+		return err
+	}
+	if err := adapter.Resume(ctx, t.ExternalID); err != nil {
+		return err
+	}
+	t.Status = string(downloader.StatusDownloading)
+	t.Error = ""
+	return s.st.UpdateTaskState(t)
+}
+
+// Retry 失败任务重试（D2 失败：重试 / 更换源）。
+func (s *Service) Retry(ctx context.Context, id int64) error { return s.Resume(ctx, id) }
+
+// Remove 删除任务。默认不删源文件（C8），deleteFiles=true 时才删索引里登记的那些文件。
+func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error {
+	t, err := s.st.GetTask(id)
+	if err != nil {
+		return err
+	}
+	if adapter, err := s.reg.Get(t.Downloader); err == nil {
+		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
+	}
+	if deleteFiles {
+		files, _ := s.st.ListFilesByWork(t.WorkID)
+		for _, f := range files {
+			if f.TaskID != t.ID {
+				continue
+			}
+			_ = os.Remove(filepath.Join(t.SavePath, filepath.FromSlash(f.RelPath)))
+		}
+		_ = s.st.DeleteFilesByTask(t.ID)
+		if work, err := s.st.GetWork(t.WorkID); err == nil {
+			_ = s.WriteManifest(work, t.SavePath)
+		}
+	}
+	return s.st.DeleteTask(id)
+}
