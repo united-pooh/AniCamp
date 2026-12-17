@@ -1,0 +1,58 @@
+/* 设计语言：夜晚营地。
+   深色底是夜色，强调色是篝火的暖橙——只用在主操作与进度上（手册 §7.4）。 */
+:root {
+  /* 底色层级 */
+  --bg: #0d0e12;
+  --surface: #12141a;
+  --surface-2: #1a1d25;
+  --surface-3: #232733;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  /* 文字 */
+  --text: #f4f1ec;
+  --text-dim: #9da4b4;
+  --text-faint: #6b7385;
+
+  /* 强调色：篝火 */
+  --accent: #ff7a45;
+  --accent-2: #ffb547;
+  --accent-ink: #1c0d05;
+  --accent-soft: rgba(255, 122, 69, 0.14);
+  --accent-glow: rgba(255, 122, 69, 0.35);
+
+  /* 语义色 */
+  --ok: #5bd69b;
+  --warn: #ffb547;
+  --danger: #ff6b6b;
+
+  /* 形状 */
+  --radius-card: 12px;
+  --radius-sheet: 18px;
+  --radius-pill: 999px;
+
+  /* 阴影 */
+  --shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 30px 80px -24px rgba(0, 0, 0, 0.9);
+  --shadow-glow: 0 12px 40px -16px var(--accent-glow);
+
+  /* 动效 */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur: 200ms;
+  --dur-slow: 420ms;
+
+  /* 布局 */
+  --sidebar-w: 232px;
+  --gutter: clamp(20px, 3.2vw, 48px);
+  --rail-gap: 16px;
+
+  /* 字体 */
+  --font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+}
+
+/* 细颗粒噪点：让大片深色不发死 */
+:root {
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}

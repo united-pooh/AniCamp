@@ -1,0 +1,134 @@
+export const WEEKDAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+const SEASON_ZH: Record<string, string> = {
+  WINTER: '冬季',
+  SPRING: '春季',
+  SUMMER: '夏季',
+  FALL: '秋季',
+}
+
+export function seasonLabel(season: string, year: number): string {
+  const zh = SEASON_ZH[season?.toUpperCase()] ?? ''
+  if (!zh) return year ? String(year) : ''
+  return year ? `${year} ${zh}` : zh
+}
+
+export function pad2(n: number): string {
+  return String(Math.floor(n)).padStart(2, '0')
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '—'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = bytes
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`
+}
+
+export function formatDuration(sec: number): string {
+  if (!sec || sec <= 0) return '0:00'
+  const s = Math.floor(sec)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  if (h > 0) return `${h}:${pad2(m)}:${pad2(r)}`
+  return `${m}:${pad2(r)}`
+}
+
+export function formatRemain(position: number, duration: number): string {
+  const remain = Math.max(0, duration - position)
+  return `剩 ${formatDuration(remain)}`
+}
+
+export function pct(part: number, whole: number): number {
+  if (!whole || whole <= 0) return 0
+  return Math.min(100, Math.max(0, (part / whole) * 100))
+}
+
+/** 集号标签：正片 E05、特别篇 SP01、OP01、ED01、PV01。 */
+export function epLabel(type: number, epNo: number): string {
+  const n = pad2(epNo)
+  switch (type) {
+    case 1:
+      return `SP${n}`
+    case 2:
+      return `OP${n}`
+    case 3:
+      return `ED${n}`
+    case 4:
+      return `PV${n}`
+    case 5:
+      return `EX${n}`
+    default:
+      return `E${n}`
+  }
+}
+
+export function formatDate(iso: string): string {
+  if (!iso) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!m) return iso
+  return `${Number(m[2])}月${Number(m[3])}日`
+}
+
+export function formatDateFull(iso: string): string {
+  if (!iso) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!m) return iso
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
+}
+
+export function relativeTime(iso: string): string {
+  if (!iso) return ''
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return ''
+  const diff = (Date.now() - t) / 1000
+  if (diff < 60) return '刚刚'
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
+  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`
+  return formatDateFull(iso.slice(0, 10))
+}
+
+/** 没有 accentColor 时，按标题派生一个稳定的色相。 */
+export function deriveAccent(seed: string): string {
+  let h = 0
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360
+  return `hsl(${h} 58% 54%)`
+}
+
+export function accentOf(seed: string, accent?: string): string {
+  return accent && accent.startsWith('#') ? accent : deriveAccent(seed)
+}
+
+export function statusLabel(status: string): string {
+  switch (status) {
+    case 'downloading':
+      return '下载中'
+    case 'waiting':
+      return '等待中'
+    case 'paused':
+      return '已暂停'
+    case 'completed':
+      return '已完成'
+    case 'failed':
+      return '失败'
+    default:
+      return status
+  }
+}
+
+export function langLabel(lang: string): string {
+  switch (lang) {
+    case 'zh-Hans':
+      return '简体'
+    case 'zh-Hant':
+      return '繁体'
+    default:
+      return lang || '其它'
+  }
+}

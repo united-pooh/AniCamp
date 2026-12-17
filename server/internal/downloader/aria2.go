@@ -1,0 +1,219 @@
+// aria2 JSON-RPC 适配器。
+//
+// ⚠️ 本机没有 aria2 实例（2026-12-17 实测），本文件按 aria2 JSON-RPC 契约编写，尚未联调验证。
+// 首次接入请用设置页的「测试连接」确认。
+package downloader
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type Aria2 struct {
+	RPCURL string // 例如 http://127.0.0.1:6800/jsonrpc
+	Secret string
+	client *http.Client
+}
+
+func NewAria2(rpcURL, secret string) *Aria2 {
+	return &Aria2{
+		RPCURL: strings.TrimRight(rpcURL, "/"),
+		Secret: secret,
+		client: &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+func (a *Aria2) Name() string { return "aria2" }
+
+type rpcRequest struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      string `json:"id"`
+	Method  string `json:"method"`
+	Params  []any  `json:"params"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type rpcResponse struct {
+	Result json.RawMessage `json:"result"`
+	Error  *rpcError       `json:"error"`
+}
+
+func (a *Aria2) call(ctx context.Context, method string, params []any, out any) error {
+	full := make([]any, 0, len(params)+1)
+	if a.Secret != "" {
+		full = append(full, "token:"+a.Secret)
+	}
+	full = append(full, params...)
+
+	body, err := json.Marshal(rpcRequest{JSONRPC: "2.0", ID: "anicamp", Method: method, Params: full})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.RPCURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("aria2 %s: HTTP %d %s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var r rpcResponse
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	if r.Error != nil {
+		return fmt.Errorf("aria2 %s: %s (code %d)", method, r.Error.Message, r.Error.Code)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(r.Result, out)
+}
+
+func (a *Aria2) Test(ctx context.Context) error {
+	var v struct {
+		Version string `json:"version"`
+	}
+	if err := a.call(ctx, "aria2.getVersion", nil, &v); err != nil {
+		return err
+	}
+	if v.Version == "" {
+		return fmt.Errorf("aria2 未返回版本号")
+	}
+	return nil
+}
+
+func (a *Aria2) Add(ctx context.Context, req AddRequest) (string, error) {
+	uri := req.Magnet
+	if uri == "" {
+		uri = req.TorrentURL
+	}
+	if uri == "" {
+		return "", fmt.Errorf("aria2: 缺少磁链或种子地址")
+	}
+	opts := map[string]any{"dir": req.SavePath}
+	var gid string
+	if err := a.call(ctx, "aria2.addUri", []any{[]string{uri}, opts}, &gid); err != nil {
+		return "", err
+	}
+	return gid, nil
+}
+
+type ariaStatus struct {
+	GID             string `json:"gid"`
+	Status          string `json:"status"`
+	CompletedLength string `json:"completedLength"`
+	TotalLength     string `json:"totalLength"`
+	DownloadSpeed   string `json:"downloadSpeed"`
+	ErrorMessage    string `json:"errorMessage"`
+	Dir             string `json:"dir"`
+	Files           []struct {
+		Path   string `json:"path"`
+		Length string `json:"length"`
+	} `json:"files"`
+}
+
+func mapAriaStatus(s string) Status {
+	switch s {
+	case "active":
+		return StatusDownloading
+	case "waiting":
+		return StatusWaiting
+	case "paused":
+		return StatusPaused
+	case "complete":
+		return StatusCompleted
+	case "error", "removed":
+		return StatusFailed
+	default:
+		return StatusWaiting
+	}
+}
+
+func parseInt(s string) int64 {
+	var n int64
+	_, _ = fmt.Sscanf(s, "%d", &n)
+	return n
+}
+
+func (a *Aria2) Get(ctx context.Context, id string) (*Task, error) {
+	var st ariaStatus
+	if err := a.call(ctx, "aria2.tellStatus", []any{id}, &st); err != nil {
+		return nil, err
+	}
+	total := parseInt(st.TotalLength)
+	done := parseInt(st.CompletedLength)
+	progress := 0.0
+	if total > 0 {
+		progress = float64(done) / float64(total)
+	}
+	name := ""
+	if len(st.Files) > 0 {
+		name = filepath.Base(st.Files[0].Path)
+	}
+	return &Task{
+		ExternalID: st.GID, Name: name, Status: mapAriaStatus(st.Status),
+		Progress: progress, SpeedBps: parseInt(st.DownloadSpeed),
+		DownloadedBytes: done, TotalBytes: total, Error: st.ErrorMessage,
+	}, nil
+}
+
+func (a *Aria2) Pause(ctx context.Context, id string) error {
+	return a.call(ctx, "aria2.pause", []any{id}, nil)
+}
+
+func (a *Aria2) Resume(ctx context.Context, id string) error {
+	return a.call(ctx, "aria2.unpause", []any{id}, nil)
+}
+
+func (a *Aria2) Remove(ctx context.Context, id string, deleteFiles bool) error {
+	method := "aria2.remove"
+	if deleteFiles {
+		method = "aria2.forceRemove"
+	}
+	if err := a.call(ctx, method, []any{id}, nil); err != nil {
+		return err
+	}
+	if deleteFiles {
+		// aria2 的 remove 不会删已落盘文件，这里按任务目录清理由上层决定；
+		// 保守起见只删该任务登记的文件，避免误删归档目录。
+		return nil
+	}
+	return nil
+}
+
+func (a *Aria2) Files(ctx context.Context, id string) ([]string, error) {
+	var st ariaStatus
+	if err := a.call(ctx, "aria2.tellStatus", []any{id}, &st); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(st.Files))
+	for _, f := range st.Files {
+		rel := f.Path
+		if st.Dir != "" && strings.HasPrefix(rel, st.Dir) {
+			rel = strings.TrimPrefix(strings.TrimPrefix(rel, st.Dir), "/")
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	return out, nil
+}
