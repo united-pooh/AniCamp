@@ -51,5 +51,6 @@ E1 直放 · E2 播放器（版本切换 / 下一集）· E3 进度与上次看�
 - [ ] B2 作品关联合并（把一部作品的下载 / 进度并到另一部）
 - [ ] §8.1 系列页批量下发（逐部选字幕组）
 - [ ] D5 订阅规则里的集数区间
-- [ ] .gitignore 加 /deploy/（compose 的运行数据目录）；chore/gitignore 分支仍待 rebase
-- [ ] 跑一遍 web/scripts/shots.mjs 看手机布局；更新 README / memory/verify.md 的运行说明
+- [ ] 跑一遍 web/scripts/shots.mjs 看手机布局（build 与设计检查已过，截图未复跑）
+- [x] .gitignore 加 /deploy/（compose 的运行数据目录）；chore/gitignore 分支待 rebase 后合入
+- [x] 更新 memory/verify.md 的运行说明；提交规范与 commit-msg 守卫落地（docs/commit-convention.md）

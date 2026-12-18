@@ -39,4 +39,11 @@ npm run dev          # 开发期 5173，/api 代理到 8099
 cd server && GOPROXY=https://goproxy.cn,direct go vet ./... && go test ./...
 cd web && npm run build
 cd web && node scripts/e2e.mjs http://localhost:8099
+node scripts/check-commit.mjs --message "✨ feat(web): 我的追番页"   # 提交规范守卫自测
 ```
+
+## 提交规范（2026-12-18）
+
+- 约定式提交 + gitmoji 置前，标题与正文中文：见 `docs/commit-convention.md`。
+- 守卫：`.githooks/commit-msg` → `scripts/check-commit.mjs`；仓库已设 `core.hooksPath=.githooks`，
+  新克隆后要手动再设一次。`git commit --no-verify` 可临时跳过。
