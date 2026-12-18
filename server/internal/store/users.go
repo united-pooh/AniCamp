@@ -160,3 +160,13 @@ func (s *Store) PruneSessions() error {
 	_, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at < ?`, now())
 	return err
 }
+
+// FirstUserID 返回第一个用户（单管理员场景下的后台任务用）。
+func (s *Store) FirstUserID() (int64, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM users ORDER BY id LIMIT 1`).Scan(&id)
+	if err == sqlErrNoRows {
+		return 0, nil
+	}
+	return id, err
+}

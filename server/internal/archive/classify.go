@@ -23,7 +23,7 @@ const (
 // Classified 是一条种子内文件的分流结果。
 type Classified struct {
 	RelPath   string  `json:"relPath"`
-	Role      string  `json:"role"` // main / sp / extra / ignored
+	Role      string  `json:"role"` // main / sp / extra / sub / ignored
 	Kind      Kind    `json:"kind"`
 	EpisodeNo float64 `json:"episodeNo"`
 }
@@ -50,13 +50,13 @@ var (
 		".url": true, ".htm": true, ".html": true, ".xml": true, ".json": true,
 	}
 
-	tokenSep        = regexp.MustCompile(`[\s\.\-_,\[\]\(\)\{\}【】（）「」『』]+`)
-	extraTokenRe    = regexp.MustCompile(`^(nc(op|ed)|op|ed|pv|cm|iv|menu|preview|trailer|teaser|creditless|opening|ending|logo)\d*$`)
-	spTokenRe       = regexp.MustCompile(`^(sp|ova|oad|special|specials|recap)\d*$`)
-	spChineseRe     = regexp.MustCompile(`(特別編|特别篇|総集編|总集篇|番外)`)
-	extraChineseRe  = regexp.MustCompile(`(无字幕片头|无字幕片尾|片头|片尾|预告|菜单)`)
-	trailingDigits  = regexp.MustCompile(`(\d{1,3}(?:\.\d)?)$`)
-	epPatterns      = []*regexp.Regexp{
+	tokenSep       = regexp.MustCompile(`[\s\.\-_,\[\]\(\)\{\}【】（）「」『』]+`)
+	extraTokenRe   = regexp.MustCompile(`^(nc(op|ed)|op|ed|pv|cm|iv|menu|preview|trailer|teaser|creditless|opening|ending|logo)\d*$`)
+	spTokenRe      = regexp.MustCompile(`^(sp|ova|oad|special|specials|recap)\d*$`)
+	spChineseRe    = regexp.MustCompile(`(特別編|特别篇|総集編|总集篇|番外)`)
+	extraChineseRe = regexp.MustCompile(`(无字幕片头|无字幕片尾|片头|片尾|预告|菜单)`)
+	trailingDigits = regexp.MustCompile(`(\d{1,3}(?:\.\d)?)$`)
+	epPatterns     = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)s\d{1,2}e(\d{1,3}(?:\.\d)?)`),
 		regexp.MustCompile(`(?i)\bep\.?\s*(\d{1,3}(?:\.\d)?)`),
 		regexp.MustCompile(`第\s*(\d{1,3}(?:\.\d)?)\s*[话話集]`),
@@ -107,8 +107,17 @@ func Classify(relPath string) Classified {
 	ext := strings.ToLower(path.Ext(base))
 	stem := strings.TrimSuffix(base, path.Ext(base))
 
-	// 1) 忽略：CDs / Scans 目录、音频、图片、文本、字幕
-	if hasIgnoreDir(clean) || ignoreExt[ext] || subtitleExt[ext] {
+	// 1) 忽略：CDs / Scans 目录、音频、图片、文本
+	if hasIgnoreDir(clean) || ignoreExt[ext] {
+		return c
+	}
+	// 外挂字幕（E5）：按集号绑到正片，播放时作为字幕轨道；图形字幕（sub/idx/sup）浏览器放不了，仍忽略。
+	if subtitleExt[ext] {
+		switch ext {
+		case ".ass", ".ssa", ".srt", ".vtt":
+			c.Role, c.Kind = "sub", KindMain
+			c.EpisodeNo = extractEpisodeNo(stem)
+		}
 		return c
 	}
 	if !videoExt[ext] {

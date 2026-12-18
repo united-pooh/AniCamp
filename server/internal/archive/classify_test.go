@@ -69,7 +69,8 @@ func TestClassifyEpisodeNumbers(t *testing.T) {
 		{"[Group] Title [1080p][2024].mkv", "main", 0}, // 不能把分辨率/年份当集号
 		{"Extras/PV01.mkv", "extra", 1},
 		{"Specials/OVA 2.mkv", "sp", 2},
-		{"[Group] Title - 01.ass", "ignored", 0},
+		{"[Group] Title - 01.ass", "sub", 1},
+		{"[Group] Title - 01.sup", "ignored", 0},
 		{"readme.txt", "ignored", 0},
 	}
 	for _, c := range cases {
@@ -105,5 +106,20 @@ func TestWorkDirAndSanitize(t *testing.T) {
 	}
 	if got := WorkDir("/archive", "", "A/B:C"); got != "/archive/A B C" {
 		t.Errorf("WorkDir sanitize = %q", got)
+	}
+}
+
+func TestSeasonFromChineseTitle(t *testing.T) {
+	cases := map[string]int{
+		"黑色五叶草 第二季":   2,
+		"药屋少女的呢喃 第3季": 3,
+		"某作品 第十二期":    12,
+		"赛博朋克：边缘行者 2": 2,
+		"间谍过家家":       1,
+	}
+	for in, want := range cases {
+		if got := SeasonFromTitle(in); got != want {
+			t.Errorf("SeasonFromTitle(%q) = %d, want %d", in, got, want)
+		}
 	}
 }

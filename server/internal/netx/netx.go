@@ -1,0 +1,126 @@
+// Package netx 管 AniCamp 对外发请求用的 HTTP 客户端（D28）。
+//
+// 两类客户端：
+//   - 数据源客户端：蜜柑 / 自定义 RSS / bgm / TMDB / AniList / AniSkip / bangumi-data，
+//     配置了代理时一律走代理，代理不可达直接报错，不退回直连。
+//   - 下载器客户端：qB / aria2 永远直连，也不读系统代理环境变量。
+package netx
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Proxy 是设置页「网络与代理」里配置的全局代理。
+type Proxy struct {
+	URL      string `json:"url"` // http://host:port、https://host:port、socks5://host:port；空 = 不用代理
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (p Proxy) Enabled() bool { return strings.TrimSpace(p.URL) != "" }
+
+// Parse 校验代理地址并带上账号密码。
+func (p Proxy) Parse() (*url.URL, error) {
+	raw := strings.TrimSpace(p.URL)
+	if raw == "" {
+		return nil, nil
+	}
+	if !strings.Contains(raw, "://") {
+		return nil, fmt.Errorf("代理地址要带协议，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("代理地址无效：%w", err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil, fmt.Errorf("不支持的代理协议 %q，只支持 HTTP / HTTPS / SOCKS5", u.Scheme)
+	}
+	if u.Host == "" {
+		return nil, errors.New("代理地址缺少主机和端口")
+	}
+	if p.Username != "" {
+		u.User = url.UserPassword(p.Username, p.Password)
+	}
+	return u, nil
+}
+
+func baseTransport() *http.Transport {
+	return &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+	}
+}
+
+// Direct 返回不走任何代理（包括环境变量）的客户端，给下载器用。
+func Direct(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: baseTransport(), Timeout: timeout}
+}
+
+// Hub 持有当前的数据源客户端；改了代理设置后整体换掉。
+type Hub struct {
+	mu     sync.RWMutex
+	proxy  Proxy
+	client *http.Client
+}
+
+func NewHub() *Hub {
+	h := &Hub{}
+	_ = h.SetProxy(Proxy{})
+	return h
+}
+
+// SetProxy 换代理。地址无效时保持原状并返回错误。
+func (h *Hub) SetProxy(p Proxy) error {
+	u, err := p.Parse()
+	if err != nil {
+		return err
+	}
+	tr := baseTransport()
+	if u != nil {
+		tr.Proxy = http.ProxyURL(u)
+	}
+	h.mu.Lock()
+	h.proxy = p
+	h.client = &http.Client{Transport: tr, Timeout: 90 * time.Second}
+	h.mu.Unlock()
+	return nil
+}
+
+// Client 返回数据源客户端。
+func (h *Hub) Client() *http.Client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.client
+}
+
+func (h *Hub) Proxy() Proxy {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.proxy
+}
+
+// Do 发请求；配置了代理时把错误标成「经代理」，方便用户判断是代理还是源站的问题。
+func (h *Hub) Do(req *http.Request) (*http.Response, error) {
+	resp, err := h.Client().Do(req)
+	if err != nil && h.Proxy().Enabled() {
+		return nil, fmt.Errorf("经代理访问 %s 失败：%w", req.URL.Host, err)
+	}
+	return resp, err
+}

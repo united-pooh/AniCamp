@@ -2,102 +2,143 @@ package store
 
 import (
 	"encoding/json"
-	"strings"
 )
 
 // ---- 章节（B4）----
 
-func (s *Store) UpsertEpisode(e *Episode) (int64, error) {
-	var id int64
-	err := s.db.QueryRow(
-		`SELECT id FROM episodes WHERE work_id = ? AND type = ? AND sort = ?`,
-		e.WorkID, e.Type, e.Sort).Scan(&id)
-	if err == nil {
-		_, err = s.db.Exec(`UPDATE episodes SET ep_no = ?, title = ?, summary = ?, duration_sec = ?, air_date = ? WHERE id = ?`,
-			e.EpNo, e.Title, e.Summary, e.DurationSec, e.AirDate, id)
-		return id, err
-	}
-	if err != sqlErrNoRows {
-		return 0, err
-	}
-	res, err := s.db.Exec(
-		`INSERT INTO episodes (work_id, bgm_ep_id, type, sort, ep_no, title, summary, duration_sec, air_date)
-		 VALUES (?,?,?,?,?,?,?,?,?)`,
-		e.WorkID, 0, e.Type, e.Sort, e.EpNo, e.Title, e.Summary, e.DurationSec, e.AirDate)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
-}
+const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url`
 
-func (s *Store) ListEpisodes(workID int64) ([]Episode, error) {
-	rows, err := s.db.Query(
-		`SELECT id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date
-		 FROM episodes WHERE work_id = ? ORDER BY type, sort, id`, workID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Episode
-	for rows.Next() {
-		var e Episode
-		if err := rows.Scan(&e.ID, &e.WorkID, &e.Type, &e.Sort, &e.EpNo, &e.Title, &e.Summary, &e.DurationSec, &e.AirDate); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) GetEpisode(id int64) (*Episode, error) {
+func scanEpisode(sc rowScanner) (*Episode, error) {
 	var e Episode
-	err := s.db.QueryRow(
-		`SELECT id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date FROM episodes WHERE id = ?`, id).
-		Scan(&e.ID, &e.WorkID, &e.Type, &e.Sort, &e.EpNo, &e.Title, &e.Summary, &e.DurationSec, &e.AirDate)
-	if err == sqlErrNoRows {
-		return nil, ErrNotFound
-	}
+	err := sc.Scan(&e.ID, &e.WorkID, &e.Type, &e.Sort, &e.EpNo, &e.Title, &e.Summary, &e.DurationSec, &e.AirDate,
+		&e.BgmEpID, &e.TitleOrig, &e.AirAt, &e.StillURL)
 	if err != nil {
 		return nil, err
 	}
 	return &e, nil
 }
 
-// ---- 版本 / 字幕组（D4）----
-
-func (s *Store) UpsertRelease(r *Release) (int64, error) {
+// UpsertEpisode 以 bgm 章节 ID（有时）或（作品, 类型, 排序）为自然键。
+// 放送时刻与剧照只在传入非空时覆盖，避免同步章节表时冲掉 AniList / TMDB 补来的数据。
+func (s *Store) UpsertEpisode(e *Episode) (int64, error) {
 	var id int64
-	err := s.db.QueryRow(
-		`SELECT id FROM releases WHERE episode_id = ? AND subgroup = ? AND resolution = ? AND codec = ?`,
-		r.EpisodeID, r.Subgroup, r.Resolution, r.Codec).Scan(&id)
+	var err error
+	if e.BgmEpID > 0 {
+		err = s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND bgm_ep_id = ?`, e.WorkID, e.BgmEpID).Scan(&id)
+		if err == sqlErrNoRows {
+			err = s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND type = ? AND sort = ? AND bgm_ep_id = 0`,
+				e.WorkID, e.Type, e.Sort).Scan(&id)
+		}
+	} else {
+		// 没有 bgm 章节 ID 的是入库时登记的兜底章节：只和兜底章节合并，绝不覆盖 bgm 的章节。
+		err = s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND type = ? AND sort = ? AND bgm_ep_id = 0`,
+			e.WorkID, e.Type, e.Sort).Scan(&id)
+	}
 	if err == nil {
-		_, err = s.db.Exec(
-			`UPDATE releases SET lang = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?, published_at = ?, is_default = ? WHERE id = ?`,
-			r.Lang, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), id)
+		_, err = s.db.Exec(`UPDATE episodes SET bgm_ep_id = CASE WHEN ?>0 THEN ? ELSE bgm_ep_id END,
+			type = ?, sort = ?, ep_no = ?, title = ?, title_orig = ?, summary = ?, duration_sec = ?, air_date = ?,
+			air_at = CASE WHEN ? <> '' THEN ? ELSE air_at END,
+			still_url = CASE WHEN ? <> '' THEN ? ELSE still_url END
+			WHERE id = ?`,
+			e.BgmEpID, e.BgmEpID, e.Type, e.Sort, e.EpNo, e.Title, e.TitleOrig, e.Summary, e.DurationSec, e.AirDate,
+			e.AirAt, e.AirAt, e.StillURL, e.StillURL, id)
 		return id, err
 	}
 	if err != sqlErrNoRows {
 		return 0, err
 	}
 	res, err := s.db.Exec(
-		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url, published_at, is_default)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
-		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault))
+		`INSERT INTO episodes (work_id, bgm_ep_id, type, sort, ep_no, title, title_orig, summary, duration_sec, air_date, air_at, still_url)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.WorkID, e.BgmEpID, e.Type, e.Sort, e.EpNo, e.Title, e.TitleOrig, e.Summary, e.DurationSec, e.AirDate, e.AirAt, e.StillURL)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
+func (s *Store) SetEpisodeAirAt(id int64, airAt string) error {
+	_, err := s.db.Exec(`UPDATE episodes SET air_at = ? WHERE id = ?`, airAt, id)
+	return err
+}
+
+func (s *Store) SetEpisodeStill(id int64, still string) error {
+	_, err := s.db.Exec(`UPDATE episodes SET still_url = ? WHERE id = ?`, still, id)
+	return err
+}
+
+func (s *Store) ListEpisodes(workID int64) ([]Episode, error) {
+	rows, err := s.db.Query(`SELECT `+episodeColumns+` FROM episodes WHERE work_id = ? ORDER BY type, sort, id`, workID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Episode
+	for rows.Next() {
+		e, err := scanEpisode(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetEpisode(id int64) (*Episode, error) {
+	e, err := scanEpisode(s.db.QueryRow(`SELECT `+episodeColumns+` FROM episodes WHERE id = ?`, id))
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return e, err
+}
+
+// ---- 版本 / 字幕组（D4）----
+
+// UpsertRelease 以种子 infohash（有时）或（集, 字幕组, 分辨率, 编码）为自然键。
+// 返回 (id, 是否新出现)。
+func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
+	var id int64
+	var err error
+	if r.Infohash != "" {
+		err = s.db.QueryRow(`SELECT id FROM releases WHERE episode_id = ? AND infohash = ?`, r.EpisodeID, r.Infohash).Scan(&id)
+	} else {
+		err = s.db.QueryRow(
+			`SELECT id FROM releases WHERE episode_id = ? AND subgroup = ? AND resolution = ? AND codec = ? AND infohash = ''`,
+			r.EpisodeID, r.Subgroup, r.Resolution, r.Codec).Scan(&id)
+	}
+	if err == nil {
+		_, err = s.db.Exec(
+			`UPDATE releases SET subgroup = ?, lang = ?, resolution = ?, codec = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?,
+			 published_at = ?, is_default = ?, title = ?, origin = ? WHERE id = ?`,
+			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL,
+			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, id)
+		return id, false, err
+	}
+	if err != sqlErrNoRows {
+		return 0, false, err
+	}
+	res, err := s.db.Exec(
+		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url,
+		   published_at, is_default, title, infohash, origin, first_seen_at)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
+		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now())
+	if err != nil {
+		return 0, false, err
+	}
+	id, err = res.LastInsertId()
+	return id, true, err
+}
+
+const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
+ r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at`
+
 func (s *Store) GetRelease(id int64) (*Release, error) {
 	var r Release
 	var def int
-	err := s.db.QueryRow(
-		`SELECT id, episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url, published_at, is_default
-		 FROM releases WHERE id = ?`, id).
+	err := s.db.QueryRow(`SELECT `+releaseColumns+` FROM releases r WHERE r.id = ?`, id).
 		Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def)
+			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -111,15 +152,14 @@ func (s *Store) GetRelease(id int64) (*Release, error) {
 // ListReleasesForWork 一次取回作品下所有集的候选版本，并附带下载/任务状态。
 func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
 	rows, err := s.db.Query(
-		`SELECT r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
-		        r.magnet, r.torrent_url, r.published_at, r.is_default,
+		`SELECT `+releaseColumns+`,
 		        (SELECT COUNT(*) FROM files f WHERE f.release_id = r.id) AS downloaded,
 		        COALESCE((SELECT t.id FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), 0),
 		        COALESCE((SELECT t.status FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), ''),
 		        COALESCE((SELECT t.progress FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), 0)
 		 FROM releases r JOIN episodes e ON e.id = r.episode_id
 		 WHERE e.work_id = ?
-		 ORDER BY r.subgroup, r.resolution`, workID)
+		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +169,7 @@ func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
 		var r Release
 		var def, dl int
 		if err := rows.Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &dl,
+			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt, &dl,
 			&r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
 			return nil, err
 		}
@@ -224,10 +264,10 @@ func (s *Store) DeleteFilesByTask(taskID int64) error {
 
 // ManifestEntry 是写进作品目录 manifest.json 的单条记录（§6）。
 type ManifestEntry struct {
-	WorkID      int64  `json:"work_id"`
-	BgmSubject  int64  `json:"bgm_subject_id"`
-	LogicalName string `json:"logical_name"`
-	Role        string `json:"role"`
+	WorkID      int64   `json:"work_id"`
+	BgmSubject  int64   `json:"bgm_subject_id"`
+	LogicalName string  `json:"logical_name"`
+	Role        string  `json:"role"`
 	EpisodeNo   float64 `json:"episode_no"`
 	Release     struct {
 		Subgroup   string `json:"subgroup"`
@@ -235,11 +275,11 @@ type ManifestEntry struct {
 		Codec      string `json:"codec"`
 		Source     string `json:"source"`
 	} `json:"release"`
-	RelPath  string `json:"rel_path"`
-	Size     int64  `json:"size"`
-	Hash     string `json:"hash"`
-	TaskID   int64  `json:"task_id"`
-	AddedAt  string `json:"added_at"`
+	RelPath string `json:"rel_path"`
+	Size    int64  `json:"size"`
+	Hash    string `json:"hash"`
+	TaskID  int64  `json:"task_id"`
+	AddedAt string `json:"added_at"`
 }
 
 func (s *Store) ManifestForWork(workID int64) ([]ManifestEntry, error) {
@@ -276,5 +316,3 @@ func marshalJSON(v any) string {
 	}
 	return string(raw)
 }
-
-var _ = strings.TrimSpace

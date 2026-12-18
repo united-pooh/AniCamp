@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
 type Aria2 struct {
@@ -26,7 +28,7 @@ func NewAria2(rpcURL, secret string) *Aria2 {
 	return &Aria2{
 		RPCURL: strings.TrimRight(rpcURL, "/"),
 		Secret: secret,
-		client: &http.Client{Timeout: 30 * time.Second},
+		client: netx.Direct(30 * time.Second),
 	}
 }
 
@@ -104,9 +106,10 @@ func (a *Aria2) Test(ctx context.Context) error {
 }
 
 func (a *Aria2) Add(ctx context.Context, req AddRequest) (string, error) {
-	uri := req.Magnet
+	// D28：种子链接交给下载器自己下（走下载器自己的代理设置）；没有种子链接才用磁链。
+	uri := req.TorrentURL
 	if uri == "" {
-		uri = req.TorrentURL
+		uri = req.Magnet
 	}
 	if uri == "" {
 		return "", fmt.Errorf("aria2: 缺少磁链或种子地址")
@@ -120,13 +123,14 @@ func (a *Aria2) Add(ctx context.Context, req AddRequest) (string, error) {
 }
 
 type ariaStatus struct {
-	GID             string `json:"gid"`
-	Status          string `json:"status"`
-	CompletedLength string `json:"completedLength"`
-	TotalLength     string `json:"totalLength"`
-	DownloadSpeed   string `json:"downloadSpeed"`
-	ErrorMessage    string `json:"errorMessage"`
-	Dir             string `json:"dir"`
+	GID             string   `json:"gid"`
+	Status          string   `json:"status"`
+	CompletedLength string   `json:"completedLength"`
+	TotalLength     string   `json:"totalLength"`
+	DownloadSpeed   string   `json:"downloadSpeed"`
+	ErrorMessage    string   `json:"errorMessage"`
+	Dir             string   `json:"dir"`
+	FollowedBy      []string `json:"followedBy"`
 	Files           []struct {
 		Path   string `json:"path"`
 		Length string `json:"length"`
@@ -156,11 +160,27 @@ func parseInt(s string) int64 {
 	return n
 }
 
+// status 取任务状态；种子链接 / 磁链任务下完元数据后 aria2 会另起一个 gid（followedBy），跟过去。
+func (a *Aria2) status(ctx context.Context, id string) (*ariaStatus, error) {
+	for i := 0; i < 3; i++ {
+		var st ariaStatus
+		if err := a.call(ctx, "aria2.tellStatus", []any{id}, &st); err != nil {
+			return nil, err
+		}
+		if len(st.FollowedBy) == 0 {
+			return &st, nil
+		}
+		id = st.FollowedBy[0]
+	}
+	return nil, fmt.Errorf("aria2：任务 %s 跳转过多", id)
+}
+
 func (a *Aria2) Get(ctx context.Context, id string) (*Task, error) {
-	var st ariaStatus
-	if err := a.call(ctx, "aria2.tellStatus", []any{id}, &st); err != nil {
+	stp, err := a.status(ctx, id)
+	if err != nil {
 		return nil, err
 	}
+	st := *stp
 	total := parseInt(st.TotalLength)
 	done := parseInt(st.CompletedLength)
 	progress := 0.0
@@ -203,10 +223,11 @@ func (a *Aria2) Remove(ctx context.Context, id string, deleteFiles bool) error {
 }
 
 func (a *Aria2) Files(ctx context.Context, id string) ([]string, error) {
-	var st ariaStatus
-	if err := a.call(ctx, "aria2.tellStatus", []any{id}, &st); err != nil {
+	stp, err := a.status(ctx, id)
+	if err != nil {
 		return nil, err
 	}
+	st := *stp
 	out := make([]string, 0, len(st.Files))
 	for _, f := range st.Files {
 		rel := f.Path

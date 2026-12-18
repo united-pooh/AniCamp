@@ -10,10 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/media"
+	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
+	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
 const sessionCookie = "anicamp_session"
@@ -22,18 +29,47 @@ type ctxKey string
 
 const userKey ctxKey = "user"
 
-type Server struct {
-	cfg   config.Config
-	st    *store.Store
-	reg   *downloader.Registry
-	tasks *tasks.Service
-	mux   *http.ServeMux
+// Deps 是 HTTP 层依赖的各个服务。
+type Deps struct {
+	Config  config.Config
+	Store   *store.Store
+	Reg     *downloader.Registry
+	Tasks   *tasks.Service
+	Hub     *netx.Hub
+	Status  *netx.StatusBoard
+	Syncer  *catalog.Syncer
+	Sources *source.Service
+	Tracker *tracker.Tracker
+	Bgm     *bgm.Client
+	Media   *media.Service
+	Account *account.Sync
 }
 
-func New(cfg config.Config, st *store.Store, reg *downloader.Registry, svc *tasks.Service) *Server {
-	s := &Server{cfg: cfg, st: st, reg: reg, tasks: svc, mux: http.NewServeMux()}
+type Server struct {
+	cfg     config.Config
+	st      *store.Store
+	reg     *downloader.Registry
+	tasks   *tasks.Service
+	hub     *netx.Hub
+	status  *netx.StatusBoard
+	syncer  *catalog.Syncer
+	sources *source.Service
+	tracker *tracker.Tracker
+	bgm     *bgm.Client
+	media   *media.Service
+	account *account.Sync
+	mux     *http.ServeMux
+}
+
+func New(d Deps) *Server {
+	s := &Server{
+		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account,
+		mux: http.NewServeMux(),
+	}
 	s.routes()
 	s.ReloadDownloaders()
+	s.ReloadProxy()
 	return s
 }
 
@@ -52,18 +88,49 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	m.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 
-	// A4
+	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
 	m.Handle("PUT /api/v1/settings", s.auth(http.HandlerFunc(s.handlePutSettings)))
 	m.Handle("POST /api/v1/downloaders/test", s.auth(http.HandlerFunc(s.handleTestDownloader)))
+	m.Handle("POST /api/v1/proxy/test", s.auth(http.HandlerFunc(s.handleTestProxy)))
+	m.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))
+	m.Handle("POST /api/v1/catalog/sync", s.auth(http.HandlerFunc(s.handleCatalogSync)))
+	m.Handle("POST /api/v1/library/verify", s.auth(http.HandlerFunc(s.handleVerifyLibrary)))
+	m.Handle("POST /api/v1/backup", s.auth(http.HandlerFunc(s.handleBackup)))
+	m.Handle("GET /api/v1/backups", s.auth(http.HandlerFunc(s.handleListBackups)))
+	m.Handle("GET /api/v1/backups/{name}", s.auth(http.HandlerFunc(s.handleDownloadBackup)))
+	m.Handle("POST /api/v1/account/bgm/sync", s.auth(http.HandlerFunc(s.handleAccountSync)))
 
-	// B / F
+	// F1 首页：我的追番 + 放送日历（§8.3 / §8.4）
 	m.Handle("GET /api/v1/home", s.auth(http.HandlerFunc(s.handleHome)))
+	m.Handle("POST /api/v1/home/seen", s.auth(http.HandlerFunc(s.handleHomeSeen)))
+	m.Handle("POST /api/v1/tracker/refresh", s.auth(http.HandlerFunc(s.handleTrackerRefresh)))
+	m.Handle("GET /api/v1/pending", s.auth(http.HandlerFunc(s.handlePending)))
+
+	// B 作品 / 系列
 	m.Handle("GET /api/v1/works", s.auth(http.HandlerFunc(s.handleListWorks)))
 	m.Handle("GET /api/v1/works/{id}", s.auth(http.HandlerFunc(s.handleWorkDetail)))
-	m.Handle("POST /api/v1/works/{id}/follow", s.auth(http.HandlerFunc(s.handleFollow)))
+	m.Handle("PUT /api/v1/works/{id}/collection", s.auth(http.HandlerFunc(s.handleSetCollection)))
+	m.Handle("PUT /api/v1/works/{id}/favorite", s.auth(http.HandlerFunc(s.handleSetFavorite)))
+	m.Handle("PUT /api/v1/works/{id}/prefs", s.auth(http.HandlerFunc(s.handleWorkPrefs)))
+	m.Handle("GET /api/v1/works/{id}/sources", s.auth(http.HandlerFunc(s.handleWorkSources)))
+	m.Handle("GET /api/v1/works/{id}/credits", s.auth(http.HandlerFunc(s.handleCredits)))
+	m.Handle("PUT /api/v1/works/{id}/sources/mikan", s.auth(http.HandlerFunc(s.handleSetMikan)))
+	m.Handle("POST /api/v1/works/{id}/sources/rss", s.auth(http.HandlerFunc(s.handleAddRSS)))
+	m.Handle("DELETE /api/v1/works/{id}/sources/rss/{rid}", s.auth(http.HandlerFunc(s.handleDeleteRSS)))
+	m.Handle("POST /api/v1/works/{id}/refresh", s.auth(http.HandlerFunc(s.handleRefreshWork)))
+	m.Handle("DELETE /api/v1/works/{id}", s.auth(http.HandlerFunc(s.handleDeleteWork)))
+	m.Handle("GET /api/v1/mikan/search", s.auth(http.HandlerFunc(s.handleMikanSearch)))
+	m.Handle("GET /api/v1/bgm/search", s.auth(http.HandlerFunc(s.handleBgmSearch)))
+	m.Handle("POST /api/v1/bgm/import", s.auth(http.HandlerFunc(s.handleBgmImport)))
 	m.Handle("GET /api/v1/series", s.auth(http.HandlerFunc(s.handleListSeries)))
 	m.Handle("GET /api/v1/series/{id}", s.auth(http.HandlerFunc(s.handleSeriesDetail)))
+	m.Handle("PUT /api/v1/series/{id}", s.auth(http.HandlerFunc(s.handleEditSeries)))
+	m.Handle("POST /api/v1/series/{id}/merge", s.auth(http.HandlerFunc(s.handleMergeSeries)))
+	m.Handle("DELETE /api/v1/series/{id}/works/{workId}", s.auth(http.HandlerFunc(s.handleRemoveFromSeries)))
+	m.Handle("POST /api/v1/series", s.auth(http.HandlerFunc(s.handleCreateSeries)))
+	m.Handle("GET /api/v1/episodes/{id}/cover", s.auth(http.HandlerFunc(s.handleEpisodeCover)))
+	m.Handle("GET /api/v1/img", s.auth(http.HandlerFunc(s.handleImage)))
 
 	// D
 	m.Handle("GET /api/v1/tasks", s.auth(http.HandlerFunc(s.handleListTasks)))
@@ -75,7 +142,15 @@ func (s *Server) routes() {
 
 	// C / E
 	m.Handle("GET /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleFileInfo)))
+	m.Handle("PUT /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleRemapFile)))
+	m.Handle("DELETE /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleDeleteFile)))
 	m.Handle("GET /api/v1/files/{id}/stream", s.auth(http.HandlerFunc(s.handleStream)))
+	m.Handle("GET /api/v1/files/{id}/probe", s.auth(http.HandlerFunc(s.handleProbe)))
+	m.Handle("GET /api/v1/files/{id}/hls/{name}", s.auth(http.HandlerFunc(s.handleHLS)))
+	m.Handle("GET /api/v1/files/{id}/subtitles/{track}", s.auth(http.HandlerFunc(s.handleSubtitle)))
+	m.Handle("GET /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleGetSkips)))
+	m.Handle("POST /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleSetSkip)))
+	m.Handle("DELETE /api/v1/files/{id}/skips/{kind}", s.auth(http.HandlerFunc(s.handleDeleteSkip)))
 	m.Handle("POST /api/v1/progress", s.auth(http.HandlerFunc(s.handleProgress)))
 	m.Handle("POST /api/v1/progress/mark", s.auth(http.HandlerFunc(s.handleMarkProgress)))
 	m.Handle("POST /api/v1/progress/reset", s.auth(http.HandlerFunc(s.handleResetProgress)))

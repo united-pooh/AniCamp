@@ -28,6 +28,9 @@ type Service struct {
 	reg    *downloader.Registry
 	rootFn func() (string, error)
 
+	// Preparse 经数据源客户端拉 .torrent 取文件清单（D3 种子内容预解析）；nil 时按单集合成。
+	Preparse func(ctx context.Context, torrentURL string) ([]string, error)
+
 	mu       sync.Mutex
 	indexing map[int64]bool
 }
@@ -37,13 +40,13 @@ func New(st *store.Store, reg *downloader.Registry, rootFn func() (string, error
 }
 
 type CreateRequest struct {
-	WorkID      int64    `json:"workId"`
-	EpisodeID   int64    `json:"episodeId"`
-	ReleaseID   int64    `json:"releaseId"`
-	Downloader  string   `json:"downloader"`
-	Collection  bool     `json:"collection"`
-	Files       []string `json:"files"` // 合集清单（相对路径）；留空则按单集合成
-	SavePath    string   `json:"savePath"`
+	WorkID     int64    `json:"workId"`
+	EpisodeID  int64    `json:"episodeId"`
+	ReleaseID  int64    `json:"releaseId"`
+	Downloader string   `json:"downloader"`
+	Collection bool     `json:"collection"`
+	Files      []string `json:"files"` // 合集清单（相对路径）；留空则按单集合成
+	SavePath   string   `json:"savePath"`
 }
 
 // Start 启动后台轮询。
@@ -91,14 +94,27 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 
 	savePath := strings.TrimSpace(req.SavePath)
 	if savePath == "" {
+		// 一个番一个目录（§6）：已经下过的沿用原目录，后来改名或聚出系列都不会分到两处。
+		savePath, err = s.st.LatestSavePath(work.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if savePath == "" {
 		root, err := s.rootFn()
 		if err != nil {
 			return nil, err
 		}
-		savePath = archive.WorkDir(root, work.SeriesName, work.TitleCN)
+		// 目录名用 bgm 中文主名（D24），不用手动改过的显示名。
+		savePath = archive.WorkDir(root, work.SeriesName, work.TitleAuto)
 	}
 
 	files := req.Files
+	if len(files) == 0 && rel.TorrentURL != "" && s.Preparse != nil {
+		if list, err := s.Preparse(ctx, rel.TorrentURL); err == nil && len(list) > 0 {
+			files = list
+		}
+	}
 	if len(files) == 0 {
 		files = []string{SynthFileName(work, ep, rel)}
 	}
@@ -107,12 +123,13 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 
 	taskName := fmt.Sprintf("%s - %s", work.TitleCN, releaseLabel(ep, rel))
 	externalID, err := adapter.Add(ctx, downloader.AddRequest{
-		Name:     taskName,
-		SavePath: savePath,
-		Magnet:   rel.Magnet,
+		Name:       taskName,
+		SavePath:   savePath,
+		Magnet:     rel.Magnet,
 		TorrentURL: rel.TorrentURL,
-		Category: "anicamp",
-		Files:    files,
+		Infohash:   rel.Infohash,
+		Category:   "anicamp",
+		Files:      files,
 	})
 	if err != nil {
 		return nil, err
@@ -270,7 +287,7 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 		}
 		// NCOP/NCED 这类没写编号的附加内容按 1 号算，避免出现 OP00。
 		epNo := c.EpisodeNo
-		if epNo == 0 && c.Role != "main" {
+		if epNo == 0 && c.Role != "main" && c.Role != "sub" {
 			epNo = 1
 		}
 		epID, err := s.resolveEpisode(work, episodes, t, c, epNo)
@@ -283,10 +300,21 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 		if kind == archive.KindOther {
 			kind = archive.KindMain
 		}
+		// 标准名用绑定到的那一集的集号（不是文件名里可能是绝对集数的那个）
+		logicalNo := epNo
+		if epID > 0 {
+			if e, err := s.st.GetEpisode(epID); err == nil && e.EpNo > 0 {
+				logicalNo = e.EpNo
+			}
+		}
+		logical := archive.LogicalName(work.TitleCN, season, kind, logicalNo)
+		if c.Role == "sub" {
+			logical += " · 字幕"
+		}
 		if _, err := s.st.InsertFile(&store.File{
 			WorkID: work.ID, EpisodeID: epID, ReleaseID: t.ReleaseID,
 			Role: c.Role, RelPath: c.RelPath,
-			LogicalName: archive.LogicalName(work.TitleCN, season, kind, epNo),
+			LogicalName: logical,
 			SizeBytes:   size, Hash: hash, TaskID: t.ID,
 		}); err != nil {
 			return err
@@ -321,13 +349,21 @@ func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *
 		}
 	}
 
-	// 单集任务且文件名里没有集号：直接绑到任务所属的那一集。
-	if c.Role == "main" && epNo == 0 && !t.IsCollection {
+	// 单集任务：正片 / 字幕直接绑到下发时选的那一集。文件名里的集号可能是跨季的绝对集数（第三季第 1 集写成 49），不能拿来找集。
+	if (c.Role == "main" || c.Role == "sub") && !t.IsCollection && t.EpisodeID > 0 {
 		return t.EpisodeID, nil
 	}
-	for _, e := range episodes {
-		if e.Type == wantType && epNo > 0 && e.EpNo == epNo {
-			return e.ID, nil
+	if epNo > 0 {
+		for _, e := range episodes {
+			if e.Type == wantType && e.EpNo == epNo {
+				return e.ID, nil
+			}
+		}
+		// 合集里的绝对集数按 bgm 的排序号对上
+		for _, e := range episodes {
+			if e.Type == wantType && e.Sort == epNo {
+				return e.ID, nil
+			}
 		}
 	}
 	// 章节表里没有：登记一条，UI 仍然按索引展示。

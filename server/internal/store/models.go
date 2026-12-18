@@ -38,9 +38,10 @@ type User struct {
 }
 
 type Series struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Works []Work `json:"works,omitempty"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Locked bool   `json:"locked"` // 手动编辑过（B3），自动聚类不再改动
+	Works  []Work `json:"works,omitempty"`
 }
 
 type Work struct {
@@ -70,7 +71,48 @@ type Work struct {
 	Format        string   `json:"format"`
 	Status        string   `json:"status"`
 	SubgroupPref  string   `json:"subgroupPref"`
-	Followed      bool     `json:"followed"`
+
+	TitleAuto        string            `json:"titleAuto"`     // 同步得到的中文主名（D24），改名后仍保留
+	TitleOverride    string            `json:"titleOverride"` // B2 手动改名
+	MikanID          int64             `json:"mikanId"`
+	TmdbID           string            `json:"tmdbId"` // bangumi-data 格式：tv/123、tv/123/season/2、movie/123
+	MalID            int64             `json:"malId"`
+	AirEnd           string            `json:"airEnd"`
+	AutoDownload     bool              `json:"autoDownload"`
+	Excludes         []string          `json:"excludes"`
+	SourceState      string            `json:"sourceState"` // '' 未对应 / ok / pending 待确认
+	SourceCandidates []SourceCandidate `json:"sourceCandidates"`
+	SourceError      string            `json:"sourceError"`
+	ReleasesAt       string            `json:"releasesAt"`
+	SyncedAt         string            `json:"syncedAt"`
+	EpisodesAt       string            `json:"episodesAt"`
+
+	// 按用户装饰（D26）
+	Collection string `json:"collection"` // wish / doing / collect / on_hold / dropped / ''
+	Favorite   bool   `json:"favorite"`
+}
+
+// SourceCandidate 是「待确认」时给用户挑的蜜柑番剧候选（D25）。
+type SourceCandidate struct {
+	MikanID int64  `json:"mikanId"`
+	Title   string `json:"title"`
+}
+
+// 收藏状态（D26），取值与 bgm CollectionType 一一对应：1 想看 / 2 看过 / 3 在看 / 4 搁置 / 5 抛弃。
+const (
+	ColWish    = "wish"
+	ColCollect = "collect"
+	ColDoing   = "doing"
+	ColOnHold  = "on_hold"
+	ColDropped = "dropped"
+)
+
+func ValidCollection(s string) bool {
+	switch s {
+	case "", ColWish, ColCollect, ColDoing, ColOnHold, ColDropped:
+		return true
+	}
+	return false
 }
 
 type Episode struct {
@@ -83,6 +125,10 @@ type Episode struct {
 	Summary     string  `json:"summary"`
 	DurationSec int     `json:"durationSec"`
 	AirDate     string  `json:"airDate"` // YYYY-MM-DD，空串=未知
+	BgmEpID     int64   `json:"bgmEpId"`
+	TitleOrig   string  `json:"titleOrig"` // 日文原标题（D24：中文缺失时做副标题）
+	AirAt       string  `json:"airAt"`     // 精确放送时刻 RFC3339（AniList），空串 = 只有日期
+	StillURL    string  `json:"stillUrl"`  // TMDB 剧照原图地址（D22）
 }
 
 type Release struct {
@@ -98,6 +144,10 @@ type Release struct {
 	TorrentURL  string  `json:"torrentUrl"`
 	PublishedAt string  `json:"publishedAt"`
 	IsDefault   bool    `json:"isDefault"`
+	Title       string  `json:"title"` // 种子原始标题，只在字幕组弹层里显示（D25）
+	Infohash    string  `json:"infohash"`
+	Origin      string  `json:"origin"` // mikan / rss:<id> / demo
+	FirstSeenAt string  `json:"firstSeenAt"`
 	Downloaded  bool    `json:"downloaded"` // 该版本是否已有本地文件
 	TaskID      int64   `json:"taskId"`
 	TaskStatus  string  `json:"taskStatus"`
@@ -138,13 +188,13 @@ type Task struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 
 	// 展示用冗余字段
-	WorkTitle    string `json:"workTitle"`
-	EpisodeTitle string `json:"episodeTitle"`
+	WorkTitle    string  `json:"workTitle"`
+	EpisodeTitle string  `json:"episodeTitle"`
 	EpisodeNo    float64 `json:"episodeNo"`
 	EpisodeType  int     `json:"episodeType"`
-	Subgroup     string `json:"subgroup"`
-	Resolution   string `json:"resolution"`
-	LogicalName  string `json:"logicalName"`
+	Subgroup     string  `json:"subgroup"`
+	Resolution   string  `json:"resolution"`
+	LogicalName  string  `json:"logicalName"`
 }
 
 type Progress struct {

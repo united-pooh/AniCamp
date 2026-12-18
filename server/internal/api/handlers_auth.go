@@ -2,13 +2,13 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
-	"github.com/united-pooh/anicamp/server/internal/meta/seed"
+	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -82,18 +82,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 首次设置后预置几集演示下载，让首页/详情页的卡片状态一开始就能看到。
-	demoSeeded := false
-	if files, _ := s.st.CountFiles(); files == 0 {
-		demoSeeded = true
-		go func(uid int64) {
-			if err := seed.DemoDownloads(context.Background(), s.st, s.tasks, uid); err != nil {
-				log.Printf("演示数据预置失败：%v", err)
-			}
-		}(u.ID)
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "demoSeeded": demoSeeded})
+	// 首次设置后立刻同步一次当季放送表（之前可能因为还没用户而跳过）。
+	s.syncer.Trigger(context.Background())
+	writeJSON(w, http.StatusOK, map[string]any{"user": u})
 }
 
 type loginReq struct {
@@ -144,16 +135,39 @@ type downloaderSettings struct {
 }
 
 type settingsPayload struct {
-	ArchiveRoot string             `json:"archiveRoot"`
-	Downloaders downloaderSettings `json:"downloaders"`
-	BgmToken    string             `json:"bgmToken"`
+	ArchiveRoot    string             `json:"archiveRoot"`
+	Downloaders    downloaderSettings `json:"downloaders"`
+	BgmToken       string             `json:"bgmToken"`
+	TmdbKey        string             `json:"tmdbKey"`
+	Proxy          netx.Proxy         `json:"proxy"`
+	MikanDomain    string             `json:"mikanDomain"`
+	PollMinutes    int                `json:"pollMinutes"`
+	GlobalExcludes []string           `json:"globalExcludes"`
+	AutoSkip       bool               `json:"autoSkip"`
 }
 
 func (s *Server) loadSettings() settingsPayload {
 	var p settingsPayload
 	p.ArchiveRoot, _ = s.st.GetSetting("archiveRoot")
 	p.BgmToken, _ = s.st.GetSetting("bgmToken")
+	p.TmdbKey, _ = s.st.GetSetting("tmdbKey")
+	p.MikanDomain, _ = s.st.GetSetting("mikanDomain")
+	if p.MikanDomain == "" {
+		p.MikanDomain = "mikanani.me"
+	}
+	poll, _ := s.st.GetSetting("pollMinutes")
+	p.PollMinutes, _ = strconv.Atoi(poll)
+	if p.PollMinutes <= 0 {
+		p.PollMinutes = 30
+	}
+	auto, _ := s.st.GetSetting("autoSkip")
+	p.AutoSkip = auto == "true"
 	_ = s.st.GetJSON("downloaders", &p.Downloaders)
+	_ = s.st.GetJSON("proxy", &p.Proxy)
+	_ = s.st.GetJSON("globalExcludes", &p.GlobalExcludes)
+	if p.GlobalExcludes == nil {
+		p.GlobalExcludes = []string{}
+	}
 	if p.Downloaders.Active == "" {
 		p.Downloaders.Active = "fake"
 	}
@@ -175,15 +189,28 @@ func (s *Server) ReloadDownloaders() {
 	}
 }
 
+// ReloadProxy 把设置里的代理装到数据源客户端上（D28）。
+func (s *Server) ReloadProxy() {
+	var p netx.Proxy
+	_ = s.st.GetJSON("proxy", &p)
+	_ = s.hub.SetProxy(p)
+}
+
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	p := s.loadSettings()
 	files, _ := s.st.CountFiles()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"archiveRoot": p.ArchiveRoot,
-		"downloaders": p.Downloaders,
-		"available":   s.reg.Names(),
-		"bgmToken":    p.BgmToken,
-		"hasData":     files > 0,
+		"archiveRoot":    p.ArchiveRoot,
+		"downloaders":    p.Downloaders,
+		"available":      s.reg.Names(),
+		"bgmToken":       p.BgmToken,
+		"tmdbKey":        p.TmdbKey,
+		"proxy":          p.Proxy,
+		"mikanDomain":    p.MikanDomain,
+		"pollMinutes":    p.PollMinutes,
+		"globalExcludes": p.GlobalExcludes,
+		"autoSkip":       p.AutoSkip,
+		"hasData":        files > 0,
 	})
 }
 
@@ -200,19 +227,50 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.st.SetSetting("archiveRoot", p.ArchiveRoot); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	p.Proxy.URL = strings.TrimSpace(p.Proxy.URL)
+	if _, err := p.Proxy.Parse(); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.st.SetJSON("downloaders", p.Downloaders); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	if p.PollMinutes != 0 && p.PollMinutes < 5 {
+		writeErr(w, http.StatusBadRequest, "轮询间隔最少 5 分钟")
 		return
 	}
-	if err := s.st.SetSetting("bgmToken", strings.TrimSpace(p.BgmToken)); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	domain := strings.TrimSpace(p.MikanDomain)
+	domain = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://"), "/")
+	if strings.ContainsAny(domain, " /") {
+		writeErr(w, http.StatusBadRequest, "蜜柑镜像域名只填域名，例如 mikanani.me")
 		return
+	}
+	excludes := []string{}
+	for _, e := range p.GlobalExcludes {
+		if e = strings.TrimSpace(e); e != "" {
+			excludes = append(excludes, e)
+		}
+	}
+
+	sets := []struct{ k, v string }{
+		{"archiveRoot", p.ArchiveRoot},
+		{"bgmToken", strings.TrimSpace(p.BgmToken)},
+		{"tmdbKey", strings.TrimSpace(p.TmdbKey)},
+		{"mikanDomain", domain},
+		{"pollMinutes", strconv.Itoa(p.PollMinutes)},
+		{"autoSkip", strconv.FormatBool(p.AutoSkip)},
+	}
+	for _, kv := range sets {
+		if err := s.st.SetSetting(kv.k, kv.v); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	for k, v := range map[string]any{"downloaders": p.Downloaders, "proxy": p.Proxy, "globalExcludes": excludes} {
+		if err := s.st.SetJSON(k, v); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 	}
 	s.ReloadDownloaders()
+	s.ReloadProxy()
 	s.handleGetSettings(w, r)
 }
 
