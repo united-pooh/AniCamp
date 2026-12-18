@@ -18,7 +18,12 @@ COPY server/ ./
 RUN go build -trimpath -ldflags="-s -w" -o /out/anicamp ./cmd/anicamp
 
 FROM debian:bookworm-slim
-RUN apt-get update \
+# 国内构建可传 --build-arg APT_MIRROR=mirrors.ustc.edu.cn（deb.debian.org 不通时）
+ARG APT_MIRROR=""
+RUN if [ -n "$APT_MIRROR" ]; then \
+      sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=server /out/anicamp /usr/local/bin/anicamp
