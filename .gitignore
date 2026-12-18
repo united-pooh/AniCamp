@@ -22,3 +22,6 @@ config.yaml
 
 # 本地 Agent 状态（只留本地，不入库）
 memory/
+
+# Python 缓存（验证脚本）
+__pycache__/
