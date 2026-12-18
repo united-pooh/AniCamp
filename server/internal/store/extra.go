@@ -40,3 +40,24 @@ func (s *Store) DeleteAllProgress() error {
 	_, err := s.db.Exec(`DELETE FROM progress`)
 	return err
 }
+
+// FileCountsByTask 返回每个任务已入库的文件数。
+// 任务删除弹层用它判断「只删任务」是否安全：文件靠 task.save_path 定位归档目录，
+// 任务没了，文件就失去路径（播放会失效）。
+func (s *Store) FileCountsByTask() (map[int64]int, error) {
+	rows, err := s.db.Query(`SELECT task_id, COUNT(*) FROM files WHERE task_id > 0 GROUP BY task_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var id int64
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}

@@ -259,7 +259,7 @@ func (s *Syncer) workFromSubject(sub *meta.Subject, o importOpts) *store.Work {
 		TitleOrig:    sub.Name,
 		CoverURL:     firstNonEmpty(sub.Images.Large, sub.Images.Common, sub.Images.Medium),
 		AirDate:      sub.Date,
-		Summary:      strings.TrimSpace(sub.Summary),
+		Summary:      meta.PlainText(sub.Summary),
 		Rating:       sub.Rating.Score,
 		Popularity:   sub.Collection.Doing + sub.Collection.Collect + sub.Collection.Wish,
 		Studio:       firstNonEmpty(sub.InfoboxValue("动画制作"), sub.InfoboxValue("制作")),
@@ -363,7 +363,7 @@ func (s *Syncer) syncEpisodes(ctx context.Context, workID, bgmID int64) error {
 		if _, err := s.st.UpsertEpisode(&store.Episode{
 			WorkID: workID, BgmEpID: e.ID, Type: typ, Sort: e.Sort, EpNo: epNo,
 			Title: strings.TrimSpace(e.NameCN), TitleOrig: strings.TrimSpace(e.Name),
-			Summary: strings.TrimSpace(e.Desc), DurationSec: e.DurationSeconds, AirDate: e.Airdate,
+			Summary: meta.PlainText(e.Desc), DurationSec: e.DurationSeconds, AirDate: e.Airdate,
 		}); err != nil {
 			return err
 		}
