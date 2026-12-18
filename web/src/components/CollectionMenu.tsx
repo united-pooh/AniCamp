@@ -80,6 +80,11 @@ export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
     })
   }, [at, anchor])
 
+  // 首次定位前是 visibility: hidden，focus() 要等定位生效后再调用（§7 焦点移入菜单）
+  useEffect(() => {
+    if (pos) ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [pos])
+
   useEffect(() => {
     const onDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node
@@ -91,7 +96,6 @@ export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
     document.addEventListener('mousedown', onDown)
     document.addEventListener('touchstart', onDown)
     document.addEventListener('keydown', onKey)
-    ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('touchstart', onDown)
