@@ -7,9 +7,10 @@ services:
   anicamp:
     build:
       context: .
-      # 国内构建可改成 https://goproxy.cn,direct
+      # 国内构建：GOPROXY 改成 https://goproxy.cn,direct，APT_MIRROR 填 mirrors.ustc.edu.cn
       args:
         GOPROXY: https://proxy.golang.org,direct
+        APT_MIRROR: ""
     image: anicamp:latest
     container_name: anicamp
     restart: unless-stopped
@@ -22,6 +23,7 @@ services:
       - /path/to/anime:/data/archive # 归档根：改成宿主机上的番剧目录
 
   # 可选：和 AniCamp 挂同一个归档目录的 qBittorrent。设置页下载器地址填 http://qbittorrent:8081
+  # 下载器必须跑在 UTF-8 locale 下（linuxserver 镜像默认就是）；否则中文目录 / 文件名会被写成「.」，入库对不上。
   # qbittorrent:
   #   image: lscr.io/linuxserver/qbittorrent:latest
   #   container_name: qbittorrent
