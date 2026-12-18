@@ -1193,12 +1193,6 @@
   border-left: 1px solid var(--line-strong);
 }
 
-.statusbtn .menu {
-  top: calc(100% + 6px);
-  left: 0;
-  right: auto;
-}
-
 .textarea {
   min-height: 84px;
   padding-top: var(--space-2);
