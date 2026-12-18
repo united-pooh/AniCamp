@@ -121,3 +121,13 @@ func (s *Store) TaskForRelease(releaseID int64) (*Task, error) {
 	}
 	return t, err
 }
+
+// LatestSavePath 返回这部作品最近一个任务的归档目录（没有时为空串）。
+func (s *Store) LatestSavePath(workID int64) (string, error) {
+	var p string
+	err := s.db.QueryRow(`SELECT save_path FROM tasks WHERE work_id = ? AND save_path <> '' ORDER BY id DESC LIMIT 1`, workID).Scan(&p)
+	if err == sqlErrNoRows {
+		return "", nil
+	}
+	return p, err
+}

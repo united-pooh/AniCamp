@@ -1,19 +1,20 @@
-// Package bgm 是 bgm.tv 元数据源（D3 主源）。
+// Package bgm 是 bgm.tv 元数据源（D3 主源）与账号同步接口（A5 / D16）。
 //
-// 端点依据官方 open-api/v0.yaml（2026-12-17 拉取核对）：
+// 端点依据官方 open-api/v0.yaml（2026-12-17 拉取核对，2026-12-18 实测 /calendar 与 /v0/episodes 可用）：
 //
-//	GET /v0/subjects/{subject_id}            条目
-//	GET /v0/subjects/{subject_id}/subjects   关联条目
-//	GET /v0/episodes?subject_id=&type=&limit=&offset   章节（分页，limit ≤ 200）
-//	GET /calendar                            每日放送（legacy 公共接口，不在 v0 spec 里）
-//
-// 认证：Bearer token 可选（不带 token 时看不到 NSFW 与个人收藏）。
-//
-// ⚠️ 本机到 api.bgm.tv 的连接不通（2026-12-17 实测：DNS 正常、TCP 失败），
-// 因此本文件只做了契约层面的实现，尚未真机联调；切片一的数据来自 AniList 种子。
+//	GET  /calendar                                      每日放送（legacy 公共接口）
+//	GET  /v0/subjects/{id}                              条目
+//	GET  /v0/subjects/{id}/subjects                     关联条目
+//	GET  /v0/episodes?subject_id=&limit=&offset=        章节（分页，limit ≤ 200）
+//	POST /v0/search/subjects                            条目搜索（实验性）
+//	GET  /v0/me                                         当前 token 对应的用户
+//	GET  /v0/users/{username}/collections               用户收藏
+//	POST /v0/users/-/collections/{subject_id}           新增或修改条目收藏
+//	PATCH /v0/users/-/collections/{subject_id}/episodes 批量修改章节收藏
 package bgm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,54 +23,101 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/meta"
+	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
 const DefaultBaseURL = "https://api.bgm.tv"
 
+// SourceName 是 netx.StatusBoard 里的数据源名。
+const SourceName = "bgm.tv"
+
 type Client struct {
 	BaseURL   string
-	Token     string
 	UserAgent string
-	HTTP      *http.Client
+	hub       *netx.Hub
+	status    *netx.StatusBoard
+	token     func() string
 }
 
-func New(token string) *Client {
+func New(hub *netx.Hub, status *netx.StatusBoard, token func() string) *Client {
 	return &Client{
 		BaseURL:   DefaultBaseURL,
-		Token:     token,
-		UserAgent: "AniCamp/0.1 (self-hosted anime hub)",
-		HTTP:      &http.Client{Timeout: 20 * time.Second},
+		UserAgent: "AniCamp/0.3 (self-hosted anime hub)",
+		hub:       hub,
+		status:    status,
+		token:     token,
 	}
 }
 
-func (c *Client) Name() string { return "bgm.tv" }
+func (c *Client) Name() string { return SourceName }
 
-func (c *Client) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+path, nil)
+func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, rd)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
 	req.Header.Set("Accept", "application/json")
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.HTTP.Do(req)
+	if c.token != nil {
+		if t := strings.TrimSpace(c.token()); t != "" {
+			req.Header.Set("Authorization", "Bearer "+t)
+		}
+	}
+	resp, err := c.hub.Do(req)
 	if err != nil {
+		c.status.Report(SourceName, c.hub.Proxy().Enabled(), err)
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
+		c.status.Report(SourceName, c.hub.Proxy().Enabled(), err)
 		return err
 	}
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("bgm %s: HTTP %d %s", path, resp.StatusCode, strings.TrimSpace(string(raw)))
+		err := &HTTPError{Path: path, Status: resp.StatusCode, Body: strings.TrimSpace(string(raw))}
+		// 404 是条目不存在之类的业务结果，不算数据源故障。
+		if resp.StatusCode != http.StatusNotFound {
+			c.status.Report(SourceName, c.hub.Proxy().Enabled(), err)
+		}
+		return err
+	}
+	c.status.Report(SourceName, c.hub.Proxy().Enabled(), nil)
+	if out == nil || len(raw) == 0 {
+		return nil
 	}
 	return json.Unmarshal(raw, out)
+}
+
+type HTTPError struct {
+	Path   string
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string {
+	body := e.Body
+	if len(body) > 200 {
+		body = body[:200]
+	}
+	return fmt.Sprintf("bgm %s：HTTP %d %s", e.Path, e.Status, body)
+}
+
+func (c *Client) get(ctx context.Context, path string, out any) error {
+	return c.do(ctx, http.MethodGet, path, nil, out)
 }
 
 func (c *Client) Subject(ctx context.Context, id int64) (*meta.Subject, error) {
@@ -109,9 +157,23 @@ func (c *Client) Episodes(ctx context.Context, subjectID int64) ([]meta.Episode,
 }
 
 func (c *Client) Relations(ctx context.Context, subjectID int64) ([]meta.Relation, error) {
-	var out []meta.Relation
-	if err := c.get(ctx, "/v0/subjects/"+strconv.FormatInt(subjectID, 10)+"/subjects", &out); err != nil {
+	var raw []struct {
+		ID       int64       `json:"id"`
+		Type     int         `json:"type"`
+		Name     string      `json:"name"`
+		NameCN   string      `json:"name_cn"`
+		Images   meta.Images `json:"images"`
+		Relation string      `json:"relation"`
+	}
+	if err := c.get(ctx, "/v0/subjects/"+strconv.FormatInt(subjectID, 10)+"/subjects", &raw); err != nil {
 		return nil, err
+	}
+	out := make([]meta.Relation, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, meta.Relation{
+			Subject:  meta.SlimSubject{ID: r.ID, Type: r.Type, Name: r.Name, NameCN: r.NameCN, Images: r.Images},
+			Relation: r.Relation,
+		})
 	}
 	return out, nil
 }
@@ -124,4 +186,154 @@ func (c *Client) Calendar(ctx context.Context) ([]meta.CalendarDay, error) {
 	return out, nil
 }
 
+// SearchAnime 按关键字搜动画条目（B6 远程搜索）。
+func (c *Client) SearchAnime(ctx context.Context, keyword string, limit int) ([]meta.Subject, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	body := map[string]any{
+		"keyword": keyword,
+		"sort":    "match",
+		"filter":  map[string]any{"type": []int{2}},
+	}
+	var resp struct {
+		Data []meta.Subject `json:"data"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v0/search/subjects?limit="+strconv.Itoa(limit), body, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
 var _ meta.Provider = (*Client)(nil)
+
+// ---- 账号同步（A5 / D16）----
+
+type Me struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
+}
+
+func (c *Client) Me(ctx context.Context) (*Me, error) {
+	var me Me
+	if err := c.get(ctx, "/v0/me", &me); err != nil {
+		return nil, err
+	}
+	return &me, nil
+}
+
+// UserCollection 是用户的一条条目收藏。Type：1 想看 / 2 看过 / 3 在看 / 4 搁置 / 5 抛弃。
+type UserCollection struct {
+	SubjectID int64 `json:"subject_id"`
+	Type      int   `json:"type"`
+	EpStatus  int   `json:"ep_status"`
+	Subject   struct {
+		Name   string      `json:"name"`
+		NameCN string      `json:"name_cn"`
+		Images meta.Images `json:"images"`
+	} `json:"subject"`
+}
+
+func (c *Client) Collections(ctx context.Context, username string) ([]UserCollection, error) {
+	const limit = 100
+	var out []UserCollection
+	for offset := 0; ; offset += limit {
+		q := url.Values{
+			"subject_type": {"2"},
+			"limit":        {strconv.Itoa(limit)},
+			"offset":       {strconv.Itoa(offset)},
+		}
+		var page struct {
+			Total int              `json:"total"`
+			Data  []UserCollection `json:"data"`
+		}
+		if err := c.get(ctx, "/v0/users/"+url.PathEscape(username)+"/collections?"+q.Encode(), &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Data...)
+		if len(page.Data) < limit || len(out) >= page.Total {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (c *Client) SetCollection(ctx context.Context, subjectID int64, typ int) error {
+	return c.do(ctx, http.MethodPost, "/v0/users/-/collections/"+strconv.FormatInt(subjectID, 10),
+		map[string]any{"type": typ}, nil)
+}
+
+// MarkEpisodes 把若干章节标成看过（type 2）或取消（type 0）。
+func (c *Client) MarkEpisodes(ctx context.Context, subjectID int64, episodeIDs []int64, typ int) error {
+	if len(episodeIDs) == 0 {
+		return nil
+	}
+	return c.do(ctx, http.MethodPatch, "/v0/users/-/collections/"+strconv.FormatInt(subjectID, 10)+"/episodes",
+		map[string]any{"episode_id": episodeIDs, "type": typ}, nil)
+}
+
+// CollectionType 与本地收藏状态的互转。
+func CollectionType(status string) int {
+	switch status {
+	case "wish":
+		return 1
+	case "collect":
+		return 2
+	case "doing":
+		return 3
+	case "on_hold":
+		return 4
+	case "dropped":
+		return 5
+	}
+	return 0
+}
+
+func CollectionStatus(typ int) string {
+	switch typ {
+	case 1:
+		return "wish"
+	case 2:
+		return "collect"
+	case 3:
+		return "doing"
+	case 4:
+		return "on_hold"
+	case 5:
+		return "dropped"
+	}
+	return ""
+}
+
+// ---- 人物 / 角色（B1；作品页详情区 staff、cast）----
+
+type Person struct {
+	ID       int64       `json:"id"`
+	Name     string      `json:"name"`
+	Relation string      `json:"relation"` // 导演 / 系列构成 / 人物设定 …
+	Images   meta.Images `json:"images"`
+}
+
+type Character struct {
+	ID       int64       `json:"id"`
+	Name     string      `json:"name"`
+	Relation string      `json:"relation"` // 主角 / 配角 / 客串
+	Images   meta.Images `json:"images"`
+	Actors   []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"actors"`
+}
+
+func (c *Client) Persons(ctx context.Context, subjectID int64) ([]Person, error) {
+	var out []Person
+	err := c.get(ctx, "/v0/subjects/"+strconv.FormatInt(subjectID, 10)+"/persons", &out)
+	return out, err
+}
+
+func (c *Client) Characters(ctx context.Context, subjectID int64) ([]Character, error) {
+	var out []Character
+	err := c.get(ctx, "/v0/subjects/"+strconv.FormatInt(subjectID, 10)+"/characters", &out)
+	return out, err
+}

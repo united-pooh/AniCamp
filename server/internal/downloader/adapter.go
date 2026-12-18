@@ -29,6 +29,7 @@ type AddRequest struct {
 	SavePath   string   `json:"savePath"`
 	Magnet     string   `json:"magnet"`
 	TorrentURL string   `json:"torrentUrl"`
+	Infohash   string   `json:"infohash"`
 	Category   string   `json:"category"`
 	Files      []string `json:"files"` // 预解析的种子文件清单（相对路径），合集分流用
 }

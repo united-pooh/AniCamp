@@ -7,6 +7,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -40,8 +41,103 @@ func (s *Store) DB() *sql.DB { return s.db }
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 func (s *Store) migrate() error {
-	_, err := s.db.Exec(schema)
-	return err
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	var version int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	for i := version; i < len(migrations); i++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		for _, stmt := range migrations[i] {
+			if _, err := tx.Exec(stmt); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
+			}
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrations[i] 把库从版本 i 升到 i+1。只追加，不改已发布的条目。
+var migrations = [][]string{
+	// v0.3：bgm 真实数据、收藏状态、下载源对应、更新检测、封面、跳过片头片尾。
+	{
+		`ALTER TABLE works ADD COLUMN title_override TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN mikan_id INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN tmdb_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN mal_id INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN air_end TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN auto_download INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN exclude_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE works ADD COLUMN source_state TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN source_candidates TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE works ADD COLUMN source_error TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN releases_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN synced_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE works ADD COLUMN episodes_at TEXT NOT NULL DEFAULT ''`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_works_bgm ON works(bgm_subject_id) WHERE bgm_subject_id > 0`,
+		`ALTER TABLE series ADD COLUMN locked INTEGER NOT NULL DEFAULT 0`,
+
+		`ALTER TABLE episodes ADD COLUMN title_orig TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE episodes ADD COLUMN air_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE episodes ADD COLUMN still_url TEXT NOT NULL DEFAULT ''`,
+
+		`ALTER TABLE releases ADD COLUMN title TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE releases ADD COLUMN infohash TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE releases ADD COLUMN origin TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE releases ADD COLUMN first_seen_at TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_releases_hash ON releases(infohash)`,
+
+		`CREATE TABLE IF NOT EXISTS collections (
+		   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		   work_id    INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   status     TEXT NOT NULL DEFAULT '',
+		   favorite   INTEGER NOT NULL DEFAULT 0,
+		   updated_at TEXT NOT NULL,
+		   PRIMARY KEY (user_id, work_id)
+		 )`,
+		`INSERT OR IGNORE INTO collections (user_id, work_id, status, favorite, updated_at)
+		   SELECT user_id, work_id, 'doing', 0, created_at FROM follows`,
+
+		`CREATE TABLE IF NOT EXISTS work_rss (
+		   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		   work_id    INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   url        TEXT NOT NULL,
+		   is_backup  INTEGER NOT NULL DEFAULT 0,
+		   created_at TEXT NOT NULL
+		 )`,
+
+		`CREATE TABLE IF NOT EXISTS board_marks (
+		   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		   episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+		   grp        TEXT NOT NULL,
+		   since      TEXT NOT NULL,
+		   PRIMARY KEY (user_id, episode_id, grp)
+		 )`,
+
+		`CREATE TABLE IF NOT EXISTS skip_segments (
+		   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		   file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+		   kind       TEXT NOT NULL,
+		   start_sec  REAL NOT NULL,
+		   end_sec    REAL NOT NULL,
+		   source     TEXT NOT NULL,
+		   created_at TEXT NOT NULL,
+		   UNIQUE (file_id, kind, source)
+		 )`,
+	},
 }
 
 const schema = `

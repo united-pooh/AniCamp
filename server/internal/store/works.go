@@ -4,23 +4,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type WorkFilter struct {
-	Season   string
-	Tag      string
-	Query    string
-	Weekday  int
-	Followed bool
-	UserID   int64
-	Limit    int
+	Season     string
+	Tag        string
+	Query      string
+	Weekday    int
+	Airing     bool
+	Collection string // 收藏状态筛选（D26）
+	Favorite   bool
+	UserID     int64
+	Limit      int
+	OrderBy    string // "" 热度 / "air" 放送时间
 }
 
 const workColumns = `w.id, COALESCE(w.series_id,0), COALESCE(s.name,''), w.sort_order,
  w.bgm_subject_id, w.anilist_id, w.title_cn, w.title_orig, w.title_romaji,
  w.cover_url, w.banner_url, w.accent_color, w.year, w.season, w.air_date, w.weekday, w.air_time,
  w.episodes_count, w.summary, w.tags, w.rating, w.popularity,
- w.studio, w.format, w.status, w.subgroup_pref`
+ w.studio, w.format, w.status, w.subgroup_pref,
+ w.title_override, w.mikan_id, w.tmdb_id, w.mal_id, w.air_end, w.auto_download, w.exclude_json,
+ w.source_state, w.source_candidates, w.source_error, w.releases_at, w.synced_at, w.episodes_at`
 
 const workFrom = `FROM works w LEFT JOIN series s ON s.id = w.series_id`
 
@@ -28,25 +34,42 @@ type rowScanner interface{ Scan(dest ...any) error }
 
 func scanWork(sc rowScanner) (*Work, error) {
 	var w Work
-	var tags string
+	var tags, excludes, candidates string
+	var auto int
 	err := sc.Scan(
 		&w.ID, &w.SeriesID, &w.SeriesName, &w.SortOrder,
 		&w.BgmSubjectID, &w.AnilistID, &w.TitleCN, &w.TitleOrig, &w.TitleRomaji,
 		&w.CoverURL, &w.BannerURL, &w.AccentColor, &w.Year, &w.Season, &w.AirDate, &w.Weekday, &w.AirTime,
 		&w.EpisodesCount, &w.Summary, &tags, &w.Rating, &w.Popularity,
 		&w.Studio, &w.Format, &w.Status, &w.SubgroupPref,
+		&w.TitleOverride, &w.MikanID, &w.TmdbID, &w.MalID, &w.AirEnd, &auto, &excludes,
+		&w.SourceState, &candidates, &w.SourceError, &w.ReleasesAt, &w.SyncedAt, &w.EpisodesAt,
 	)
 	if err != nil {
 		return nil, err
+	}
+	w.AutoDownload = auto == 1
+	w.TitleAuto = w.TitleCN
+	if w.TitleOverride != "" {
+		w.TitleCN = w.TitleOverride
 	}
 	_ = json.Unmarshal([]byte(tags), &w.Tags)
 	if w.Tags == nil {
 		w.Tags = []string{}
 	}
+	_ = json.Unmarshal([]byte(excludes), &w.Excludes)
+	if w.Excludes == nil {
+		w.Excludes = []string{}
+	}
+	_ = json.Unmarshal([]byte(candidates), &w.SourceCandidates)
+	if w.SourceCandidates == nil {
+		w.SourceCandidates = []SourceCandidate{}
+	}
 	return &w, nil
 }
 
-// UpsertWork 以 anilist_id（>0 时）或 bgm_subject_id 为自然键做插入或更新。
+// UpsertWork 以 bgm_subject_id（>0 时）或 anilist_id 为自然键做插入或更新。
+// 只更新元数据字段；用户侧的字段（改名、偏好、自动下载、下载源对应）不动。
 func (s *Store) UpsertWork(w *Work) (int64, error) {
 	tags, err := json.Marshal(w.Tags)
 	if err != nil {
@@ -56,10 +79,10 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 
 	var existing int64
 	switch {
-	case w.AnilistID > 0:
-		err = s.db.QueryRow(`SELECT id FROM works WHERE anilist_id = ?`, w.AnilistID).Scan(&existing)
 	case w.BgmSubjectID > 0:
 		err = s.db.QueryRow(`SELECT id FROM works WHERE bgm_subject_id = ?`, w.BgmSubjectID).Scan(&existing)
+	case w.AnilistID > 0:
+		err = s.db.QueryRow(`SELECT id FROM works WHERE anilist_id = ?`, w.AnilistID).Scan(&existing)
 	default:
 		err = s.db.QueryRow(`SELECT id FROM works WHERE title_cn = ? AND year = ?`, w.TitleCN, w.Year).Scan(&existing)
 	}
@@ -69,16 +92,31 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 
 	if existing > 0 {
 		_, err = s.db.Exec(`UPDATE works SET
-			series_id = COALESCE(NULLIF(?,0), series_id),
-			bgm_subject_id = CASE WHEN ?>0 THEN ? ELSE bgm_subject_id END,
-			title_cn = ?, title_orig = ?, title_romaji = ?, cover_url = ?, banner_url = ?, accent_color = ?,
-			year = ?, season = ?, air_date = ?, weekday = ?, air_time = ?, episodes_count = ?, summary = ?, tags = ?,
-			rating = ?, popularity = ?, studio = ?, format = ?, status = ?, updated_at = ?
+			anilist_id = CASE WHEN ?>0 THEN ? ELSE anilist_id END,
+			title_cn = ?, title_orig = ?, title_romaji = ?, cover_url = ?,
+			banner_url = CASE WHEN ? <> '' THEN ? ELSE banner_url END,
+			accent_color = CASE WHEN ? <> '' THEN ? ELSE accent_color END,
+			year = ?, season = ?, air_date = ?, weekday = ?,
+			air_time = CASE WHEN ? <> '' THEN ? ELSE air_time END,
+			episodes_count = ?, summary = ?, tags = ?,
+			rating = ?, popularity = ?, studio = ?, format = ?, status = ?,
+			mikan_id = CASE WHEN ?>0 AND mikan_id = 0 THEN ? ELSE mikan_id END,
+			tmdb_id = CASE WHEN ? <> '' THEN ? ELSE tmdb_id END,
+			mal_id = CASE WHEN ?>0 THEN ? ELSE mal_id END,
+			air_end = ?, synced_at = ?, updated_at = ?
 			WHERE id = ?`,
-			w.SeriesID, w.BgmSubjectID, w.BgmSubjectID,
-			w.TitleCN, w.TitleOrig, w.TitleRomaji, w.CoverURL, w.BannerURL, w.AccentColor,
-			w.Year, w.Season, w.AirDate, w.Weekday, w.AirTime, w.EpisodesCount, w.Summary, string(tags),
-			w.Rating, w.Popularity, w.Studio, w.Format, w.Status, ts, existing,
+			w.AnilistID, w.AnilistID,
+			w.TitleCN, w.TitleOrig, w.TitleRomaji, w.CoverURL,
+			w.BannerURL, w.BannerURL,
+			w.AccentColor, w.AccentColor,
+			w.Year, w.Season, w.AirDate, w.Weekday,
+			w.AirTime, w.AirTime,
+			w.EpisodesCount, w.Summary, string(tags),
+			w.Rating, w.Popularity, w.Studio, w.Format, w.Status,
+			w.MikanID, w.MikanID,
+			w.TmdbID, w.TmdbID,
+			w.MalID, w.MalID,
+			w.AirEnd, ts, ts, existing,
 		)
 		return existing, err
 	}
@@ -86,11 +124,13 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 	res, err := s.db.Exec(`INSERT INTO works
 		(series_id, sort_order, bgm_subject_id, anilist_id, title_cn, title_orig, title_romaji,
 		 cover_url, banner_url, accent_color, year, season, air_date, weekday, air_time, episodes_count,
-		 summary, tags, rating, popularity, studio, format, status, subgroup_pref, created_at, updated_at)
-		VALUES (NULLIF(?,0),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 summary, tags, rating, popularity, studio, format, status, subgroup_pref,
+		 mikan_id, tmdb_id, mal_id, air_end, synced_at, created_at, updated_at)
+		VALUES (NULLIF(?,0),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		w.SeriesID, w.SortOrder, w.BgmSubjectID, w.AnilistID, w.TitleCN, w.TitleOrig, w.TitleRomaji,
 		w.CoverURL, w.BannerURL, w.AccentColor, w.Year, w.Season, w.AirDate, w.Weekday, w.AirTime, w.EpisodesCount,
-		w.Summary, string(tags), w.Rating, w.Popularity, w.Studio, w.Format, w.Status, w.SubgroupPref, ts, ts,
+		w.Summary, string(tags), w.Rating, w.Popularity, w.Studio, w.Format, w.Status, w.SubgroupPref,
+		w.MikanID, w.TmdbID, w.MalID, w.AirEnd, ts, ts, ts,
 	)
 	if err != nil {
 		return 0, err
@@ -100,6 +140,15 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 
 func (s *Store) GetWork(id int64) (*Work, error) {
 	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.id = ?`, id)
+	w, err := scanWork(row)
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return w, err
+}
+
+func (s *Store) WorkByBgm(bgmID int64) (*Work, error) {
+	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.bgm_subject_id = ?`, bgmID)
 	w, err := scanWork(row)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
@@ -118,13 +167,20 @@ func (s *Store) ListWorks(f WorkFilter) ([]Work, error) {
 		where = append(where, `w.weekday = ?`)
 		args = append(args, f.Weekday)
 	}
+	if f.Airing {
+		where = append(where, `w.status = 'RELEASING'`)
+	}
 	if f.Query != "" {
 		like := "%" + f.Query + "%"
-		where = append(where, `(w.title_cn LIKE ? OR w.title_orig LIKE ? OR w.title_romaji LIKE ? OR w.tags LIKE ?)`)
-		args = append(args, like, like, like, like)
+		where = append(where, `(w.title_cn LIKE ? OR w.title_override LIKE ? OR w.title_orig LIKE ? OR w.title_romaji LIKE ? OR w.tags LIKE ? OR COALESCE(s.name,'') LIKE ?)`)
+		args = append(args, like, like, like, like, like, like)
 	}
-	if f.Followed {
-		where = append(where, `EXISTS (SELECT 1 FROM follows fo WHERE fo.work_id = w.id AND fo.user_id = ?)`)
+	if f.Collection != "" {
+		where = append(where, `EXISTS (SELECT 1 FROM collections c WHERE c.work_id = w.id AND c.user_id = ? AND c.status = ?)`)
+		args = append(args, f.UserID, f.Collection)
+	}
+	if f.Favorite {
+		where = append(where, `EXISTS (SELECT 1 FROM collections c WHERE c.work_id = w.id AND c.user_id = ? AND c.favorite = 1)`)
 		args = append(args, f.UserID)
 	}
 	if f.Tag != "" {
@@ -136,7 +192,12 @@ func (s *Store) ListWorks(f WorkFilter) ([]Work, error) {
 	if len(where) > 0 {
 		q += ` WHERE ` + strings.Join(where, ` AND `)
 	}
-	q += ` ORDER BY w.popularity DESC, w.id ASC`
+	switch f.OrderBy {
+	case "air":
+		q += ` ORDER BY w.weekday, CASE WHEN w.air_time = '' THEN '99:99' ELSE w.air_time END, w.popularity DESC, w.id`
+	default:
+		q += ` ORDER BY w.popularity DESC, w.id ASC`
+	}
 	if f.Limit > 0 {
 		q += fmt.Sprintf(` LIMIT %d`, f.Limit)
 	}
@@ -162,30 +223,155 @@ func (s *Store) SetSubgroupPref(workID int64, subgroup string) error {
 	return err
 }
 
-func (s *Store) SetFollow(userID, workID int64, follow bool) error {
-	if follow {
-		_, err := s.db.Exec(
-			`INSERT INTO follows (user_id, work_id, created_at) VALUES (?,?,?)
-			 ON CONFLICT(user_id, work_id) DO NOTHING`, userID, workID, now())
-		return err
+// WorkPrefs 是作品级的用户设置：改名（B2）、自动下载与排除词（D27 / D5）。
+type WorkPrefs struct {
+	TitleOverride *string   `json:"titleOverride"`
+	AutoDownload  *bool     `json:"autoDownload"`
+	Excludes      *[]string `json:"excludes"`
+	SubgroupPref  *string   `json:"subgroupPref"`
+}
+
+func (s *Store) UpdateWorkPrefs(workID int64, p WorkPrefs) error {
+	if p.TitleOverride != nil {
+		if _, err := s.db.Exec(`UPDATE works SET title_override = ?, updated_at = ? WHERE id = ?`,
+			strings.TrimSpace(*p.TitleOverride), now(), workID); err != nil {
+			return err
+		}
 	}
-	_, err := s.db.Exec(`DELETE FROM follows WHERE user_id = ? AND work_id = ?`, userID, workID)
+	if p.AutoDownload != nil {
+		if _, err := s.db.Exec(`UPDATE works SET auto_download = ?, updated_at = ? WHERE id = ?`,
+			boolInt(*p.AutoDownload), now(), workID); err != nil {
+			return err
+		}
+	}
+	if p.Excludes != nil {
+		clean := []string{}
+		for _, e := range *p.Excludes {
+			if e = strings.TrimSpace(e); e != "" {
+				clean = append(clean, e)
+			}
+		}
+		if _, err := s.db.Exec(`UPDATE works SET exclude_json = ?, updated_at = ? WHERE id = ?`,
+			marshalJSON(clean), now(), workID); err != nil {
+			return err
+		}
+	}
+	if p.SubgroupPref != nil {
+		if err := s.SetSubgroupPref(workID, strings.TrimSpace(*p.SubgroupPref)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetWorkSource 记录作品与蜜柑番剧的对应结果（D25）。
+func (s *Store) SetWorkSource(workID, mikanID int64, state string, candidates []SourceCandidate, errMsg string) error {
+	if candidates == nil {
+		candidates = []SourceCandidate{}
+	}
+	_, err := s.db.Exec(`UPDATE works SET mikan_id = ?, source_state = ?, source_candidates = ?, source_error = ?, updated_at = ? WHERE id = ?`,
+		mikanID, state, marshalJSON(candidates), errMsg, now(), workID)
 	return err
 }
 
-func (s *Store) FollowedWorkIDs(userID int64) (map[int64]bool, error) {
-	rows, err := s.db.Query(`SELECT work_id FROM follows WHERE user_id = ?`, userID)
+func (s *Store) TouchReleases(workID int64, errMsg string) error {
+	_, err := s.db.Exec(`UPDATE works SET releases_at = ?, source_error = ? WHERE id = ?`, now(), errMsg, workID)
+	return err
+}
+
+func (s *Store) TouchEpisodes(workID int64) error {
+	_, err := s.db.Exec(`UPDATE works SET episodes_at = ? WHERE id = ?`, now(), workID)
+	return err
+}
+
+func (s *Store) SetAirTime(workID int64, airTime string) error {
+	_, err := s.db.Exec(`UPDATE works SET air_time = ? WHERE id = ?`, airTime, workID)
+	return err
+}
+
+func (s *Store) SetBanner(workID int64, banner string) error {
+	_, err := s.db.Exec(`UPDATE works SET banner_url = ? WHERE id = ?`, banner, workID)
+	return err
+}
+
+// DeleteWork 删除作品及其章节、版本、任务、索引、进度（外键级联）。
+func (s *Store) DeleteWork(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM works WHERE id = ?`, id)
+	return err
+}
+
+// ---- 收藏状态与最爱（D26）----
+
+type CollectionState struct {
+	Status   string `json:"status"`
+	Favorite bool   `json:"favorite"`
+}
+
+func (s *Store) Collections(userID int64) (map[int64]CollectionState, error) {
+	rows, err := s.db.Query(`SELECT work_id, status, favorite FROM collections WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]bool{}
+	out := map[int64]CollectionState{}
+	for rows.Next() {
+		var id int64
+		var c CollectionState
+		var fav int
+		if err := rows.Scan(&id, &c.Status, &fav); err != nil {
+			return nil, err
+		}
+		c.Favorite = fav == 1
+		out[id] = c
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Collection(userID, workID int64) (CollectionState, error) {
+	var c CollectionState
+	var fav int
+	err := s.db.QueryRow(`SELECT status, favorite FROM collections WHERE user_id = ? AND work_id = ?`, userID, workID).
+		Scan(&c.Status, &fav)
+	if err == sqlErrNoRows {
+		return CollectionState{}, nil
+	}
+	c.Favorite = fav == 1
+	return c, err
+}
+
+func (s *Store) SetCollectionStatus(userID, workID int64, status string) error {
+	if !ValidCollection(status) {
+		return fmt.Errorf("未知的收藏状态：%s", status)
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO collections (user_id, work_id, status, favorite, updated_at) VALUES (?,?,?,0,?)
+		 ON CONFLICT(user_id, work_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+		userID, workID, status, now())
+	return err
+}
+
+func (s *Store) SetFavorite(userID, workID int64, fav bool) error {
+	_, err := s.db.Exec(
+		`INSERT INTO collections (user_id, work_id, status, favorite, updated_at) VALUES (?,?,'',?,?)
+		 ON CONFLICT(user_id, work_id) DO UPDATE SET favorite = excluded.favorite, updated_at = excluded.updated_at`,
+		userID, workID, boolInt(fav), now())
+	return err
+}
+
+// DoingWorkIDs 返回所有用户里状态为「在看」的作品（更新检测的轮询范围，D27）。
+func (s *Store) DoingWorkIDs() ([]int64, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT work_id FROM collections WHERE status = 'doing'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		out[id] = true
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }
@@ -210,18 +396,20 @@ func (s *Store) UpsertSeries(name string) (int64, error) {
 
 func (s *Store) GetSeries(id int64) (*Series, error) {
 	var sr Series
-	err := s.db.QueryRow(`SELECT id, name FROM series WHERE id = ?`, id).Scan(&sr.ID, &sr.Name)
+	var locked int
+	err := s.db.QueryRow(`SELECT id, name, locked FROM series WHERE id = ?`, id).Scan(&sr.ID, &sr.Name, &locked)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	sr.Locked = locked == 1
 	return &sr, nil
 }
 
 func (s *Store) ListSeries() ([]Series, error) {
-	rows, err := s.db.Query(`SELECT id, name FROM series ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id, name, locked FROM series ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -229,12 +417,43 @@ func (s *Store) ListSeries() ([]Series, error) {
 	var out []Series
 	for rows.Next() {
 		var sr Series
-		if err := rows.Scan(&sr.ID, &sr.Name); err != nil {
+		var locked int
+		if err := rows.Scan(&sr.ID, &sr.Name, &locked); err != nil {
 			return nil, err
 		}
+		sr.Locked = locked == 1
 		out = append(out, sr)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) CreateSeries(name string) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO series (name, created_at) VALUES (?,?)`, name, now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) RenameSeries(id int64, name string) error {
+	_, err := s.db.Exec(`UPDATE series SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+func (s *Store) LockSeries(id int64) error {
+	_, err := s.db.Exec(`UPDATE series SET locked = 1 WHERE id = ?`, id)
+	return err
+}
+
+// MergeSeries 把 from 系列的作品并到 into 后面，并删掉 from。
+func (s *Store) MergeSeries(from, into int64) error {
+	var maxOrder int
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(sort_order),0) FROM works WHERE series_id = ?`, into).Scan(&maxOrder)
+	if _, err := s.db.Exec(`UPDATE works SET series_id = ?, sort_order = sort_order + ? WHERE series_id = ?`, into, maxOrder, from); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM series WHERE id = ?`, from)
+	return err
 }
 
 func (s *Store) WorksInSeries(seriesID int64) ([]Work, error) {
@@ -297,17 +516,20 @@ func (s *Store) ListRelations() ([]Relation, error) {
 // ---- 作品级统计（列表卡片用）----
 
 type WorkStat struct {
-	WorkID             int64   `json:"workId"`
-	TotalMain          int     `json:"totalMain"`
-	DownloadedMain     int     `json:"downloadedMain"`
-	WatchedMain        int     `json:"watchedMain"`
-	LastEpisodeID      int64   `json:"lastEpisodeId"`
-	LastFileID         int64   `json:"lastFileId"`
-	LastPositionSec    float64 `json:"lastPositionSec"`
-	LastDurationSec    float64 `json:"lastDurationSec"`
-	LastFinished       bool    `json:"lastFinished"`
-	LastUpdatedAt      string  `json:"lastUpdatedAt"`
-	AiredMain          int     `json:"airedMain"`
+	WorkID          int64   `json:"workId"`
+	TotalMain       int     `json:"totalMain"`
+	DownloadedMain  int     `json:"downloadedMain"`
+	WatchedMain     int     `json:"watchedMain"`
+	LastEpisodeID   int64   `json:"lastEpisodeId"`
+	LastFileID      int64   `json:"lastFileId"`
+	LastPositionSec float64 `json:"lastPositionSec"`
+	LastDurationSec float64 `json:"lastDurationSec"`
+	LastFinished    bool    `json:"lastFinished"`
+	LastUpdatedAt   string  `json:"lastUpdatedAt"`
+	AiredMain       int     `json:"airedMain"`
+	LatestAiredEp   float64 `json:"latestAiredEp"`   // 「更新至第 N 话」
+	LatestWatchedEp float64 `json:"latestWatchedEp"` // 「看到第 N 话」
+	NextAirAt       string  `json:"nextAirAt"`       // 下一集精确放送时刻（有 AniList 数据时）
 }
 
 func placeholders(n int) string {
@@ -317,43 +539,56 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
+// AiredSQL 是「这一集已播出」的 SQL 条件（D27）：有精确时刻按时刻；只有日期时按日本时间当天结束算。
+// 需要两个参数：当前 UTC 时刻（RFC3339）与日本时间的今天（YYYY-MM-DD）。
+const AiredSQL = `((e.air_at <> '' AND e.air_at <= ?) OR (e.air_at = '' AND e.air_date <> '' AND e.air_date < ?))`
+
+// AiredArgs 返回 AiredSQL 需要的两个参数。
+func AiredArgs(at time.Time) []any {
+	jst := time.FixedZone("JST", 9*3600)
+	return []any{at.UTC().Format(time.RFC3339), at.In(jst).Format("2006-01-02")}
+}
+
 func (s *Store) WorkStats(userID int64, workIDs []int64) (map[int64]WorkStat, error) {
 	out := map[int64]WorkStat{}
 	if len(workIDs) == 0 {
 		return out, nil
 	}
-	args := make([]any, 0, len(workIDs)+1)
+	ids := make([]any, 0, len(workIDs))
 	for _, id := range workIDs {
-		args = append(args, id)
+		ids = append(ids, id)
 	}
 	ph := placeholders(len(workIDs))
+	nowArgs := AiredArgs(time.Now())
 
-	// 本篇总数 / 已下载 / 已放送
 	q := `SELECT e.work_id,
 	   SUM(CASE WHEN e.type = 0 THEN 1 ELSE 0 END),
 	   SUM(CASE WHEN e.type = 0 AND EXISTS (SELECT 1 FROM files f WHERE f.episode_id = e.id AND f.role = 'main') THEN 1 ELSE 0 END),
-	   SUM(CASE WHEN e.type = 0 AND (e.air_date = '' OR e.air_date <= date('now')) THEN 1 ELSE 0 END)
+	   SUM(CASE WHEN e.type = 0 AND ` + AiredSQL + ` THEN 1 ELSE 0 END),
+	   COALESCE(MAX(CASE WHEN e.type = 0 AND ` + AiredSQL + ` THEN e.ep_no END), 0),
+	   COALESCE(MIN(CASE WHEN e.type = 0 AND e.air_at > ? THEN e.air_at END), '')
 	  FROM episodes e WHERE e.work_id IN (` + ph + `) GROUP BY e.work_id`
+	args := append(append(append(append([]any{}, nowArgs...), nowArgs...), nowArgs[0]), ids...)
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var st WorkStat
-		var total, dl, aired int
-		if err := rows.Scan(&st.WorkID, &total, &dl, &aired); err != nil {
+		if err := rows.Scan(&st.WorkID, &st.TotalMain, &st.DownloadedMain, &st.AiredMain, &st.LatestAiredEp, &st.NextAirAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		st.TotalMain, st.DownloadedMain, st.AiredMain = total, dl, aired
 		out[st.WorkID] = st
 	}
 	rows.Close()
 
-	// 进度：每部作品取最近一条
-	pArgs := append([]any{userID}, args...)
-	pq := `SELECT p.work_id, p.episode_id, p.file_id, p.position_sec, p.duration_sec, p.finished, p.updated_at
-	   FROM progress p WHERE p.user_id = ? AND p.work_id IN (` + ph + `) ORDER BY p.updated_at ASC`
+	// 进度：每部作品取最近一条；已看完的正片计数并记最大集号。
+	pArgs := append([]any{userID}, ids...)
+	pq := `SELECT p.work_id, p.episode_id, p.file_id, p.position_sec, p.duration_sec, p.finished, p.updated_at,
+	          COALESCE(e.type, -1), COALESCE(e.ep_no, 0)
+	   FROM progress p LEFT JOIN episodes e ON e.id = p.episode_id
+	   WHERE p.user_id = ? AND p.work_id IN (` + ph + `) ORDER BY p.updated_at ASC`
 	prows, err := s.db.Query(pq, pArgs...)
 	if err != nil {
 		return nil, err
@@ -361,16 +596,19 @@ func (s *Store) WorkStats(userID int64, workIDs []int64) (map[int64]WorkStat, er
 	defer prows.Close()
 	for prows.Next() {
 		var workID, epID, fileID int64
-		var pos, dur float64
-		var fin int
+		var pos, dur, epNo float64
+		var fin, typ int
 		var updated string
-		if err := prows.Scan(&workID, &epID, &fileID, &pos, &dur, &fin, &updated); err != nil {
+		if err := prows.Scan(&workID, &epID, &fileID, &pos, &dur, &fin, &updated, &typ, &epNo); err != nil {
 			return nil, err
 		}
 		st := out[workID]
 		st.WorkID = workID
-		if fin == 1 && epID > 0 {
+		if fin == 1 && typ == EpMain {
 			st.WatchedMain++
+			if epNo > st.LatestWatchedEp {
+				st.LatestWatchedEp = epNo
+			}
 		}
 		// ASC 遍历，最后一条即最近
 		st.LastEpisodeID, st.LastFileID = epID, fileID
@@ -380,4 +618,51 @@ func (s *Store) WorkStats(userID int64, workIDs []int64) (map[int64]WorkStat, er
 		out[workID] = st
 	}
 	return out, prows.Err()
+}
+
+// LockedSeriesIDs 返回手动编辑过的系列（B3），自动聚类不再改动它们。
+func (s *Store) LockedSeriesIDs() (map[int64]bool, error) {
+	rows, err := s.db.Query(`SELECT id FROM series WHERE locked = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetWorkStatus(workID int64, status string) error {
+	_, err := s.db.Exec(`UPDATE works SET status = ?, updated_at = ? WHERE id = ?`, status, now(), workID)
+	return err
+}
+
+// LegacyWorkIDs 返回切片一 AniList 演示种子留下的作品（没有 bgm 条目 ID）。
+func (s *Store) LegacyWorkIDs() ([]int64, error) {
+	rows, err := s.db.Query(`SELECT id FROM works WHERE bgm_subject_id = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// DeleteEmptySeries 清掉没有作品的系列。
+func (s *Store) DeleteEmptySeries() error {
+	_, err := s.db.Exec(`DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM works WHERE series_id IS NOT NULL)`)
+	return err
 }

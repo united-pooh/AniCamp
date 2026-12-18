@@ -1,0 +1,324 @@
+package source
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/store"
+)
+
+// Service 负责「作品 → 下载源」的对应（D25）和拉取发布写进库。
+type Service struct {
+	st     *store.Store
+	mikan  *Mikan
+	rss    *RSS
+	hub    *netx.Hub
+	status *netx.StatusBoard
+
+	globalExcludes func() []string
+
+	mu       sync.Mutex
+	inflight map[int64]chan struct{}
+}
+
+func NewService(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, mikanDomain func() string, globalExcludes func() []string) *Service {
+	return &Service{
+		st:             st,
+		mikan:          NewMikan(hub, status, mikanDomain),
+		rss:            NewRSS(hub, status),
+		hub:            hub,
+		status:         status,
+		globalExcludes: globalExcludes,
+		inflight:       map[int64]chan struct{}{},
+	}
+}
+
+func (s *Service) Mikan() *Mikan { return s.mikan }
+
+var reNormalize = regexp.MustCompile(`[\s\p{P}\p{S}]+`)
+
+func normalizeTitle(t string) string {
+	return strings.ToLower(reNormalize.ReplaceAllString(t, ""))
+}
+
+// MapWork 给作品找对应的蜜柑番剧：bangumi-data 里的蜜柑 ID → 用中文名搜蜜柑 → 对不上进「待确认」。
+func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
+	if w.SourceState == "ok" && w.MikanID > 0 {
+		return nil
+	}
+	if w.MikanID > 0 {
+		return s.st.SetWorkSource(w.ID, w.MikanID, "ok", nil, "")
+	}
+	var cands []Candidate
+	var lastErr error
+	for _, kw := range uniqueNonEmpty(w.TitleAuto, w.TitleCN, w.TitleOrig) {
+		c, err := s.mikan.Search(ctx, kw)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(c) > 0 {
+			cands = c
+			break
+		}
+	}
+	if len(cands) == 0 && lastErr != nil {
+		_ = s.st.SetWorkSource(w.ID, 0, "", nil, "搜索蜜柑失败："+lastErr.Error())
+		return lastErr
+	}
+	want := map[string]bool{}
+	for _, t := range []string{w.TitleAuto, w.TitleCN, w.TitleOrig} {
+		if t != "" {
+			want[normalizeTitle(t)] = true
+		}
+	}
+	for _, c := range cands {
+		if want[normalizeTitle(c.Title)] {
+			return s.st.SetWorkSource(w.ID, c.MikanID, "ok", nil, "")
+		}
+	}
+	if len(cands) == 1 {
+		return s.st.SetWorkSource(w.ID, cands[0].MikanID, "ok", nil, "")
+	}
+	if len(cands) > 8 {
+		cands = cands[:8]
+	}
+	sc := make([]store.SourceCandidate, 0, len(cands))
+	for _, c := range cands {
+		sc = append(sc, store.SourceCandidate{MikanID: c.MikanID, Title: c.Title})
+	}
+	msg := "蜜柑上有多个同名番剧，请选一个"
+	if len(sc) == 0 {
+		msg = "蜜柑上没搜到这部番，可以手动填蜜柑番剧 ID 或加一条自定义 RSS"
+	}
+	return s.st.SetWorkSource(w.ID, 0, "pending", sc, msg)
+}
+
+// ConfirmSource 用户在待确认里选定（或手动填）蜜柑番剧 ID。mikanID = 0 表示清除对应。
+func (s *Service) ConfirmSource(workID, mikanID int64) error {
+	if mikanID <= 0 {
+		return s.st.SetWorkSource(workID, 0, "", nil, "")
+	}
+	return s.st.SetWorkSource(workID, mikanID, "ok", nil, "")
+}
+
+func (s *Service) SearchMikan(ctx context.Context, keyword string) ([]Candidate, error) {
+	return s.mikan.Search(ctx, keyword)
+}
+
+func uniqueNonEmpty(vals ...string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+// RefreshResult 是一次拉取的结果。
+type RefreshResult struct {
+	WorkID      int64           `json:"workId"`
+	Items       int             `json:"items"`
+	New         []store.Release `json:"new"`
+	Matched     int             `json:"matched"`
+	Unmatched   int             `json:"unmatched"`
+	Collections int             `json:"collections"`
+	Excluded    int             `json:"excluded"`
+	Errors      []string        `json:"errors"`
+}
+
+// Refresh 拉这部作品所有下载源的发布并写进库。同一作品同时只跑一份。
+func (s *Service) Refresh(ctx context.Context, workID int64) (*RefreshResult, error) {
+	s.mu.Lock()
+	if ch, ok := s.inflight[workID]; ok {
+		s.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return &RefreshResult{WorkID: workID}, nil
+	}
+	ch := make(chan struct{})
+	s.inflight[workID] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.inflight, workID)
+		close(ch)
+		s.mu.Unlock()
+	}()
+
+	w, err := s.st.GetWork(workID)
+	if err != nil {
+		return nil, err
+	}
+	res := &RefreshResult{WorkID: workID, New: []store.Release{}, Errors: []string{}}
+
+	if w.SourceState != "ok" {
+		if err := s.MapWork(ctx, w); err != nil {
+			res.Errors = append(res.Errors, err.Error())
+		}
+		if w, err = s.st.GetWork(workID); err != nil {
+			return nil, err
+		}
+	}
+
+	type sourced struct {
+		Item
+		origin string
+	}
+	var all []sourced
+	if w.SourceState == "ok" && w.MikanID > 0 {
+		items, err := s.mikan.Bangumi(ctx, w.MikanID)
+		if err != nil {
+			res.Errors = append(res.Errors, "蜜柑："+err.Error())
+		}
+		for _, it := range items {
+			all = append(all, sourced{it, "mikan"})
+		}
+	}
+	feeds, _ := s.st.ListWorkRSS(workID)
+	for _, f := range feeds {
+		items, err := s.rss.Fetch(ctx, f.URL)
+		if err != nil {
+			res.Errors = append(res.Errors, RSSSourceName(f.URL)+"："+err.Error())
+			continue
+		}
+		for _, it := range items {
+			all = append(all, sourced{it, fmt.Sprintf("rss:%d", f.ID)})
+		}
+	}
+	res.Items = len(all)
+
+	excludes := compileExcludes(append(append([]string{}, s.globalExcludes()...), w.Excludes...))
+	eps, err := s.st.ListEpisodes(workID)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, it := range all {
+		key := it.Infohash
+		if key == "" {
+			key = it.Title
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if excluded(excludes, it.Title) {
+			res.Excluded++
+			continue
+		}
+		p := ParseTitle(it.Title)
+		if p.IsCollection {
+			res.Collections++
+			continue
+		}
+		ep := matchEpisode(eps, p.EpNo)
+		if ep == nil {
+			res.Unmatched++
+			continue
+		}
+		subgroup := it.Subgroup
+		if subgroup == "" || strings.Contains(subgroup, "不明") {
+			if p.Subgroup != "" {
+				subgroup = p.Subgroup
+			}
+		}
+		if subgroup == "" {
+			subgroup = "未知字幕组"
+		}
+		rel := store.Release{
+			EpisodeID: ep.ID, Subgroup: subgroup, Lang: p.Lang, Resolution: p.Resolution, Codec: p.Codec,
+			Source: p.Source, SizeBytes: it.SizeBytes, Magnet: it.Magnet, TorrentURL: it.TorrentURL,
+			Title: it.Title, Infohash: it.Infohash, Origin: it.origin,
+		}
+		if !it.PublishedAt.IsZero() {
+			rel.PublishedAt = it.PublishedAt.UTC().Format(time.RFC3339)
+		}
+		id, isNew, err := s.st.UpsertRelease(&rel)
+		if err != nil {
+			return nil, err
+		}
+		res.Matched++
+		if isNew {
+			rel.ID = id
+			res.New = append(res.New, rel)
+		}
+	}
+	errMsg := ""
+	if len(res.Errors) > 0 {
+		errMsg = strings.Join(res.Errors, "；")
+	}
+	if err := s.st.TouchReleases(workID, errMsg); err != nil {
+		return nil, err
+	}
+	if len(res.Errors) > 0 && res.Items == 0 {
+		return res, errors.New(errMsg)
+	}
+	return res, nil
+}
+
+func matchEpisode(eps []store.Episode, n float64) *store.Episode {
+	if n <= 0 {
+		return nil
+	}
+	for i := range eps {
+		if eps[i].Type == store.EpMain && eps[i].EpNo == n {
+			return &eps[i]
+		}
+	}
+	for i := range eps {
+		if eps[i].Type == store.EpMain && eps[i].Sort == n {
+			return &eps[i]
+		}
+	}
+	return nil
+}
+
+type excluder struct {
+	re  *regexp.Regexp
+	sub string
+}
+
+// compileExcludes 把排除词编成规则：能当正则就当正则（不区分大小写），否则按子串。
+func compileExcludes(words []string) []excluder {
+	var out []excluder
+	for _, w := range words {
+		w = strings.TrimSpace(w)
+		if w == "" {
+			continue
+		}
+		if re, err := regexp.Compile("(?i)" + w); err == nil {
+			out = append(out, excluder{re: re})
+		} else {
+			out = append(out, excluder{sub: strings.ToLower(w)})
+		}
+	}
+	return out
+}
+
+func excluded(rules []excluder, title string) bool {
+	lower := strings.ToLower(title)
+	for _, r := range rules {
+		if r.re != nil && r.re.MatchString(title) {
+			return true
+		}
+		if r.sub != "" && strings.Contains(lower, r.sub) {
+			return true
+		}
+	}
+	return false
+}

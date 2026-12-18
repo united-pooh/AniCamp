@@ -141,7 +141,19 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 	if f.EpisodeID > 0 {
 		ep, _ = s.st.GetEpisode(f.EpisodeID)
 	}
-	versions, _ := s.st.ListFilesByEpisode(f.EpisodeID)
+	all, _ := s.st.ListFilesByEpisode(f.EpisodeID)
+	versions := []store.File{}
+	subs := []store.File{}
+	for _, v := range all {
+		if v.Role == "sub" {
+			// 外挂字幕只配同一个任务（同一版本）下载下来的那些
+			if v.TaskID == f.TaskID {
+				subs = append(subs, v)
+			}
+			continue
+		}
+		versions = append(versions, v)
+	}
 
 	var progress *store.Progress
 	if list, err := s.st.ProgressForWork(u.ID, work.ID); err == nil {
@@ -163,11 +175,18 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			files, _ := s.st.ListFilesByEpisode(e.ID)
-			if len(files) == 0 {
+			var nextFile int64
+			for _, nf := range files {
+				if nf.Role == store.RoleMain {
+					nextFile = nf.ID
+					break
+				}
+			}
+			if nextFile == 0 {
 				continue
 			}
 			next = &nextEpisode{
-				EpisodeID: e.ID, FileID: files[0].ID,
+				EpisodeID: e.ID, FileID: nextFile,
 				Label: fmt.Sprintf("E%02d", int(e.EpNo)), Title: e.Title,
 			}
 			break
@@ -181,6 +200,8 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 		"versions": versions,
 		"progress": progress,
 		"next":     next,
+		"subFiles": subs,
+		"autoSkip": s.loadSettings().AutoSkip,
 	})
 }
 
@@ -293,6 +314,7 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "缺少作品或剧集")
 		return
 	}
+	before := s.episodeFinished(u.ID, req.WorkID, req.EpisodeID)
 	if err := s.st.UpsertProgress(&store.Progress{
 		UserID: u.ID, WorkID: req.WorkID, EpisodeID: req.EpisodeID, FileID: req.FileID,
 		PositionSec: req.PositionSec, DurationSec: req.DurationSec, Finished: req.Finished,
@@ -300,7 +322,33 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	if req.Finished && !before {
+		s.pushEpisode(req.WorkID, req.EpisodeID, true)
+	}
+	auto := s.autoCollection(u.ID, req.WorkID, req.PositionSec > 0 || req.Finished)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto})
+}
+
+func (s *Server) episodeFinished(userID, workID, episodeID int64) bool {
+	list, _ := s.st.ProgressForWork(userID, workID)
+	for _, p := range list {
+		if p.EpisodeID == episodeID {
+			return p.Finished
+		}
+	}
+	return false
+}
+
+func (s *Server) pushEpisode(workID, episodeID int64, finished bool) {
+	work, err := s.st.GetWork(workID)
+	if err != nil {
+		return
+	}
+	ep, err := s.st.GetEpisode(episodeID)
+	if err != nil {
+		return
+	}
+	s.account.PushEpisode(work, ep, finished)
 }
 
 func (s *Server) handleMarkProgress(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +366,9 @@ func (s *Server) handleMarkProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.pushEpisode(req.WorkID, req.EpisodeID, req.Finished)
+	auto := s.autoCollection(u.ID, req.WorkID, false)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto})
 }
 
 func (s *Server) handleResetProgress(w http.ResponseWriter, r *http.Request) {

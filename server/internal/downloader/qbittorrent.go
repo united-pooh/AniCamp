@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
 type QBit struct {
@@ -36,7 +38,7 @@ func NewQBit(baseURL, username, password string) *QBit {
 		BaseURL:  strings.TrimRight(baseURL, "/"),
 		Username: username,
 		Password: password,
-		client:   &http.Client{Jar: jar, Timeout: 30 * time.Second},
+		client:   withJar(netx.Direct(30*time.Second), jar),
 	}
 }
 
@@ -158,12 +160,15 @@ func (q *QBit) Add(ctx context.Context, req AddRequest) (string, error) {
 	if req.Category != "" {
 		_ = w.WriteField("category", req.Category)
 	}
-	if req.Magnet != "" {
-		_ = w.WriteField("urls", req.Magnet)
+	// D28：种子链接交给下载器自己下（走 qB 自己的代理设置）；没有种子链接才用磁链。
+	uri := req.TorrentURL
+	if uri == "" {
+		uri = req.Magnet
 	}
-	if req.TorrentURL != "" {
-		_ = w.WriteField("urls", req.TorrentURL)
+	if uri == "" {
+		return "", fmt.Errorf("qBittorrent：缺少种子链接或磁链")
 	}
+	_ = w.WriteField("urls", uri)
 	if err := w.Close(); err != nil {
 		return "", err
 	}
@@ -171,7 +176,10 @@ func (q *QBit) Add(ctx context.Context, req AddRequest) (string, error) {
 		return "", err
 	}
 
-	// 磁链可直接从 URI 取 infohash；种子文件则按分类 + 名字回查。
+	// 已知 infohash（蜜柑 / 磁链）直接用；否则按分类 + 名字回查。
+	if req.Infohash != "" {
+		return strings.ToLower(req.Infohash), nil
+	}
 	if h := magnetHash(req.Magnet); h != "" {
 		return h, nil
 	}
@@ -297,4 +305,9 @@ func (q *QBit) Files(ctx context.Context, id string) ([]string, error) {
 		out = append(out, filepath.ToSlash(it.Name))
 	}
 	return out, nil
+}
+
+func withJar(c *http.Client, jar http.CookieJar) *http.Client {
+	c.Jar = jar
+	return c
 }

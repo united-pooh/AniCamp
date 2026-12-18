@@ -6,6 +6,7 @@ package meta
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 )
 
@@ -30,19 +31,53 @@ type Tag struct {
 
 // Subject 是条目（作品）。
 type Subject struct {
-	ID            int64    `json:"id"`
-	Type          int      `json:"type"`
-	Name          string   `json:"name"`
-	NameCN        string   `json:"name_cn"`
-	Summary       string   `json:"summary"`
-	Date          string   `json:"date"`
-	Platform      string   `json:"platform"`
-	Images        Images   `json:"images"`
-	Eps           int      `json:"eps"`
-	TotalEpisodes int      `json:"total_episodes"`
-	Rating        Rating   `json:"rating"`
-	Tags          []Tag    `json:"tags"`
-	MetaTags      []string `json:"meta_tags"`
+	ID            int64         `json:"id"`
+	Type          int           `json:"type"`
+	Name          string        `json:"name"`
+	NameCN        string        `json:"name_cn"`
+	Summary       string        `json:"summary"`
+	Date          string        `json:"date"`
+	Platform      string        `json:"platform"`
+	Images        Images        `json:"images"`
+	Eps           int           `json:"eps"`
+	TotalEpisodes int           `json:"total_episodes"`
+	Rating        Rating        `json:"rating"`
+	Tags          []Tag         `json:"tags"`
+	MetaTags      []string      `json:"meta_tags"`
+	Infobox       []InfoboxItem `json:"infobox"`
+	Collection    struct {
+		Wish    int `json:"wish"`
+		Collect int `json:"collect"`
+		Doing   int `json:"doing"`
+		OnHold  int `json:"on_hold"`
+		Dropped int `json:"dropped"`
+	} `json:"collection"`
+}
+
+// InfoboxItem 是 bgm 条目的 wiki 信息框条目；value 可能是字符串也可能是 [{k?, v}] 数组。
+type InfoboxItem struct {
+	Key   string          `json:"key"`
+	Value json.RawMessage `json:"value"`
+}
+
+// InfoboxValue 取信息框里某个键的文本值（数组取第一项）。
+func (s *Subject) InfoboxValue(key string) string {
+	for _, it := range s.Infobox {
+		if it.Key != key {
+			continue
+		}
+		var str string
+		if json.Unmarshal(it.Value, &str) == nil {
+			return strings.TrimSpace(str)
+		}
+		var arr []struct {
+			V string `json:"v"`
+		}
+		if json.Unmarshal(it.Value, &arr) == nil && len(arr) > 0 {
+			return strings.TrimSpace(arr[0].V)
+		}
+	}
+	return ""
 }
 
 // Episode 是章节表条目。type 沿用 bgm EpType：0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV。

@@ -1,0 +1,372 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/media"
+	"github.com/united-pooh/anicamp/server/internal/store"
+)
+
+// filePath 返回文件在磁盘上的完整路径，并校验它在归档根内。
+func (s *Server) filePath(id int64) (*store.File, string, int, error) {
+	f, dir, err := s.st.FilePath(id)
+	if err != nil {
+		return nil, "", http.StatusNotFound, errors.New("文件不存在")
+	}
+	full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
+	root, _ := s.st.GetSetting("archiveRoot")
+	if !withinRoot(root, full) {
+		return nil, "", http.StatusForbidden, errors.New("文件不在归档根目录内")
+	}
+	if _, err := os.Stat(full); err != nil {
+		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上（索引与文件不一致）")
+	}
+	return f, full, 0, nil
+}
+
+// ---- D22 剧集封面 ----
+
+func (s *Server) handleEpisodeCover(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	ep, err := s.st.GetEpisode(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "剧集不存在")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	p, err := s.media.EpisodeCover(ctx, ep)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, media.ErrNoCover) {
+			code = http.StatusNotFound
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeFile(w, r, p)
+}
+
+// handleImage 中转 bgm / TMDB 的图片（走数据源代理并缓存），浏览器直连图床不通时海报也能显示。
+func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("u")
+	if !media.AllowedImage(raw) {
+		writeErr(w, http.StatusBadRequest, "只中转 bgm / TMDB 图床的图片")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	p, err := s.media.Image(ctx, raw)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=604800")
+	http.ServeFile(w, r, p)
+}
+
+// ---- E1 探测 / 转码 ----
+
+func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	info, err := s.media.Probe(r.Context(), full)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	name := r.PathValue("name")
+	if name != "index.m3u8" && !(strings.HasPrefix(name, "seg") && strings.HasSuffix(name, ".ts") && !strings.ContainsAny(name, "/\\")) {
+		writeErr(w, http.StatusBadRequest, "分片名无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	dir, err := s.media.HLSPath(ctx, id, full, audio)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	target := filepath.Join(dir, name)
+	if name != "index.m3u8" {
+		// 分片可能还在生成：稍等一下
+		for i := 0; i < 60; i++ {
+			if info, err := os.Stat(target); err == nil && info.Size() > 0 {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		w.Header().Set("Content-Type", "video/mp2t")
+	} else {
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeFile(w, r, target)
+}
+
+// ---- E5 字幕 ----
+
+// handleSubtitle：track = e<N> 内封第 N 条字幕；f<ID> 外挂字幕文件。
+func (s *Server) handleSubtitle(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	track := r.PathValue("track")
+	var src, key string
+	index := -1
+	switch {
+	case strings.HasPrefix(track, "e"):
+		n, err := strconv.Atoi(strings.TrimSuffix(track[1:], ".vtt"))
+		if err != nil || n < 0 {
+			writeErr(w, http.StatusBadRequest, "字幕轨道无效")
+			return
+		}
+		_, full, code, err := s.filePath(id)
+		if err != nil {
+			writeErr(w, code, err.Error())
+			return
+		}
+		src, index, key = full, n, strconv.FormatInt(id, 10)+"-e"+strconv.Itoa(n)
+	case strings.HasPrefix(track, "f"):
+		subID, err := strconv.ParseInt(strings.TrimSuffix(track[1:], ".vtt"), 10, 64)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "字幕文件无效")
+			return
+		}
+		sf, full, code, err := s.filePath(subID)
+		if err != nil {
+			writeErr(w, code, err.Error())
+			return
+		}
+		if sf.Role != "sub" {
+			writeErr(w, http.StatusBadRequest, "不是字幕文件")
+			return
+		}
+		src, key = full, "f"+strconv.FormatInt(subID, 10)
+	default:
+		writeErr(w, http.StatusBadRequest, "字幕轨道无效")
+		return
+	}
+	p, err := s.media.Subtitle(r.Context(), key, src, index)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	http.ServeFile(w, r, p)
+}
+
+// ---- D23 / E4 跳过片头片尾 ----
+
+func (s *Server) handleGetSkips(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	f, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	work, err := s.st.GetWork(f.WorkID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "作品不存在")
+		return
+	}
+	var ep *store.Episode
+	if f.EpisodeID > 0 {
+		ep, _ = s.st.GetEpisode(f.EpisodeID)
+	}
+	duration, _ := strconv.ParseFloat(r.URL.Query().Get("duration"), 64)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	segs, err := s.media.SkipsFor(ctx, f, full, work, ep, duration)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"segments": segs, "autoSkip": s.loadSettings().AutoSkip})
+}
+
+func (s *Server) handleSetSkip(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	var req struct {
+		Kind            string  `json:"kind"`
+		StartSec        float64 `json:"startSec"`
+		EndSec          float64 `json:"endSec"`
+		ApplyToSubgroup bool    `json:"applyToSubgroup"`
+	}
+	if err := readJSON(r, &req); err != nil || (req.Kind != "op" && req.Kind != "ed") || req.EndSec <= req.StartSec || req.StartSec < 0 {
+		writeErr(w, http.StatusBadRequest, "区间无效：需要 op / ed，且结束晚于开始")
+		return
+	}
+	if _, _, err := s.st.FilePath(id); err != nil {
+		writeErr(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	targets := []int64{id}
+	if req.ApplyToSubgroup {
+		sibs, _ := s.st.SiblingFiles(id)
+		for _, sf := range sibs {
+			targets = append(targets, sf.ID)
+		}
+	}
+	for _, fid := range targets {
+		if err := s.st.UpsertSkip(store.SkipSegment{FileID: fid, Kind: req.Kind, StartSec: req.StartSec, EndSec: req.EndSec, Source: store.SkipManual}); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"applied": len(targets)})
+}
+
+func (s *Server) handleDeleteSkip(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	kind := r.PathValue("kind")
+	if kind != "op" && kind != "ed" {
+		writeErr(w, http.StatusBadRequest, "只能删 op / ed")
+		return
+	}
+	if err := s.st.DeleteSkip(id, kind, store.SkipManual); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- B2 手动映射剧集 / C8 删除版本 ----
+
+func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	var req struct {
+		EpisodeID int64 `json:"episodeId"`
+	}
+	if err := readJSON(r, &req); err != nil || req.EpisodeID <= 0 {
+		writeErr(w, http.StatusBadRequest, "要绑定的剧集无效")
+		return
+	}
+	f, dir, err := s.st.FilePath(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	ep, err := s.st.GetEpisode(req.EpisodeID)
+	if err != nil || ep.WorkID != f.WorkID {
+		writeErr(w, http.StatusBadRequest, "剧集不属于这部作品")
+		return
+	}
+	work, err := s.st.GetWork(f.WorkID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "作品不存在")
+		return
+	}
+	role, kind := store.RoleMain, archive.KindMain
+	switch ep.Type {
+	case store.EpSP:
+		role, kind = store.RoleSP, archive.KindSP
+	case store.EpOP:
+		role, kind = store.RoleExtra, archive.KindOP
+	case store.EpED:
+		role, kind = store.RoleExtra, archive.KindED
+	case store.EpPV, store.EpExtra:
+		role, kind = store.RoleExtra, archive.KindPV
+	}
+	if f.Role == "sub" {
+		role = "sub"
+	}
+	season := archive.SeasonFromTitle(work.TitleCN, work.TitleOrig)
+	logical := archive.LogicalName(work.TitleCN, season, kind, ep.EpNo)
+	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if dir != "" {
+		_ = s.tasks.WriteManifest(work, dir)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "logicalName": logical})
+}
+
+// handleDeleteFile 删除一个版本：默认只删索引，deleteFile=true 才删磁盘文件（C8 二次确认在前端）。
+func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	f, dir, err := s.st.FilePath(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	if r.URL.Query().Get("deleteFile") == "true" {
+		full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
+		root, _ := s.st.GetSetting("archiveRoot")
+		if !withinRoot(root, full) {
+			writeErr(w, http.StatusForbidden, "文件不在归档根目录内，拒绝删除")
+			return
+		}
+		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+			writeErr(w, http.StatusInternalServerError, "删除文件失败："+err.Error())
+			return
+		}
+	}
+	if err := s.st.DeleteFile(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if work, err := s.st.GetWork(f.WorkID); err == nil && dir != "" {
+		_ = s.tasks.WriteManifest(work, dir)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
