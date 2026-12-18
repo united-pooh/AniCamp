@@ -1,0 +1,6 @@
+#!/bin/sh
+# 提交守卫：约定式提交 + gitmoji（docs/commit-convention.md）。
+# 启用：git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+exec node scripts/check-commit.mjs "$1"
