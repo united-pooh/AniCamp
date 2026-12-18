@@ -111,6 +111,13 @@ img {
   font-variant-numeric: tabular-nums;
 }
 
+.clamp-1 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
 .clamp-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;

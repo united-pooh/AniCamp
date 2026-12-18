@@ -327,6 +327,24 @@
   color: var(--accent-ink);
 }
 
+/* 「我的追番」右上角：本组集数 */
+.badge--corner {
+  right: 8px;
+  top: 8px;
+  background: var(--glass-strong);
+  color: var(--on-image);
+  border: 1px solid var(--tint-active);
+}
+
+.badge--fav {
+  right: 8px;
+  bottom: 10px;
+  width: 22px;
+  padding: 0;
+  background: var(--glass);
+  color: var(--on-image);
+}
+
 .badge--inline {
   position: static;
   height: 20px;
@@ -595,6 +613,24 @@
   font-size: 12.5px;
 }
 
+.epcard__orig {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.epcard__summary {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.epcard--highlight .epcard__media {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    var(--shadow-glow);
+}
+
 .epcard__menu {
   position: absolute;
   top: 0;
@@ -632,6 +668,21 @@
 
 .menu button:hover {
   background: var(--tint-hover);
+}
+
+.menu__item--active {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.menu__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line-strong);
+}
+
+.ctxwrap {
+  position: relative;
 }
 
 /* ---------- 弹层 ---------- */
@@ -726,6 +777,18 @@
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-pop);
   font-size: 13.5px;
+}
+
+.toast__action {
+  margin-left: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.toast__action:hover {
+  background: var(--tint-hover);
 }
 
 .toast__dot {

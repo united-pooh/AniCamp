@@ -1,13 +1,23 @@
 import type {
+  BgmHit,
+  CollectionStatus,
   ContinueItem,
+  Diagnostics,
   FileInfo,
   HomePayload,
+  MediaProbe,
+  ProbeResult,
+  Proxy,
+  RefreshResult,
   Series,
   Settings,
+  SkipSegment,
+  SourceCandidate,
   Task,
   User,
   Work,
   WorkDetail,
+  WorkSources,
 } from './types'
 
 export class ApiError extends Error {
@@ -40,18 +50,38 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body?: unknown) =>
   req<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 
+const put = <T>(path: string, body: unknown) => req<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+
+const del = <T>(path: string) => req<T>(path, { method: 'DELETE' })
+
 export const api = {
   me: () => req<{ setupRequired: boolean; user: User | null }>('/auth/me'),
   setup: (b: { username: string; password: string; archiveRoot: string }) =>
-    post<{ user: User; demoSeeded: boolean }>('/auth/setup', b),
+    post<{ user: User }>('/auth/setup', b),
   login: (b: { username: string; password: string }) => post<{ user: User }>('/auth/login', b),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
 
   settings: () => req<Settings>('/settings'),
   putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
   testDownloader: (name: string) => post<{ ok: boolean; error?: string }>('/downloaders/test', { name }),
+  testProxy: (proxy?: Proxy) => post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy }),
+  diagnostics: () => req<Diagnostics>('/diagnostics'),
+  syncCatalog: () => post<{ started: boolean }>('/catalog/sync'),
+  verifyLibrary: () =>
+    post<{
+      checked: number
+      manifests: number
+      missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
+    }>('/library/verify'),
+  backup: () => post<{ name: string; size: number }>('/backup'),
+  backups: () => req<{ backups: { name: string; size: number; modTime: string }[]; dir: string }>('/backups'),
+  syncAccount: () =>
+    post<{ username: string; remote: number; adopted: number; imported: number; kept: number }>('/account/bgm/sync'),
 
   home: () => req<HomePayload>('/home'),
+  homeSeen: (at: string) => post<{ ok: boolean }>('/home/seen', { at }),
+  refreshTracker: () => post<{ queued: boolean }>('/tracker/refresh'),
+  pending: () => req<{ works: Work[] }>('/pending'),
   works: (params: Record<string, string | number | boolean | undefined> = {}) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) {
@@ -61,9 +91,34 @@ export const api = {
     return req<{ works: Work[] }>(`/works${s ? `?${s}` : ''}`)
   },
   work: (id: number) => req<WorkDetail>(`/works/${id}`),
-  follow: (id: number, follow: boolean) => post<{ followed: boolean }>(`/works/${id}/follow`, { follow }),
+  setCollection: (id: number, status: CollectionStatus) =>
+    put<{ status: CollectionStatus }>(`/works/${id}/collection`, { status }),
+  setFavorite: (id: number, favorite: boolean) => put<{ favorite: boolean }>(`/works/${id}/favorite`, { favorite }),
+  workPrefs: (
+    id: number,
+    b: { titleOverride?: string; autoDownload?: boolean; excludes?: string[]; subgroupPref?: string },
+  ) => put<Work>(`/works/${id}/prefs`, b),
+  workSources: (id: number) => req<WorkSources>(`/works/${id}/sources`),
+  credits: (id: number) =>
+    req<{
+      staff: { name: string; relation: string }[]
+      cast: { character: string; relation: string; actors: string[]; image: string }[]
+    }>(`/works/${id}/credits`),
+  setMikan: (id: number, mikanId: number) => put<WorkSources>(`/works/${id}/sources/mikan`, { mikanId }),
+  addRSS: (id: number, url: string, isBackup: boolean) =>
+    post<WorkSources>(`/works/${id}/sources/rss`, { url, isBackup }),
+  deleteRSS: (id: number, rid: number) => del<WorkSources>(`/works/${id}/sources/rss/${rid}`),
+  refreshWork: (id: number) => post<RefreshResult>(`/works/${id}/refresh`),
+  deleteWork: (id: number) => del<{ ok: boolean }>(`/works/${id}`),
+  mikanSearch: (q: string) => req<{ candidates: SourceCandidate[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
+  bgmSearch: (q: string) => req<{ results: BgmHit[] }>(`/bgm/search?q=${encodeURIComponent(q)}`),
+  bgmImport: (bgmId: number) => post<{ workId: number }>('/bgm/import', { bgmId }),
   series: () => req<{ series: Series[] }>('/series'),
   seriesDetail: (id: number) => req<Series>(`/series/${id}`),
+  editSeries: (id: number, b: { name?: string; workIds?: number[] }) => put<Series>(`/series/${id}`, b),
+  mergeSeries: (id: number, from: number) => post<Series>(`/series/${id}/merge`, { from }),
+  removeFromSeries: (id: number, workId: number) => del<{ ok: boolean }>(`/series/${id}/works/${workId}`),
+  createSeries: (name: string, workIds: number[]) => post<{ id: number }>('/series', { name, workIds }),
 
   tasks: (status?: string) => req<{ tasks: Task[] }>(`/tasks${status ? `?status=${status}` : ''}`),
   createTask: (b: {
@@ -79,6 +134,14 @@ export const api = {
     req<{ ok: boolean }>(`/tasks/${id}?deleteFiles=${deleteFiles}`, { method: 'DELETE' }),
 
   fileInfo: (id: number) => req<FileInfo>(`/files/${id}`),
+  probe: (id: number) => req<MediaProbe>(`/files/${id}/probe`),
+  skips: (id: number, duration: number) =>
+    req<{ segments: SkipSegment[]; autoSkip: boolean }>(`/files/${id}/skips?duration=${Math.round(duration)}`),
+  setSkip: (id: number, b: { kind: 'op' | 'ed'; startSec: number; endSec: number; applyToSubgroup: boolean }) =>
+    post<{ applied: number }>(`/files/${id}/skips`, b),
+  deleteSkip: (id: number, kind: 'op' | 'ed') => del<{ ok: boolean }>(`/files/${id}/skips/${kind}`),
+  remapFile: (id: number, episodeId: number) => put<{ ok: boolean }>(`/files/${id}`, { episodeId }),
+  deleteFile: (id: number, deleteFile: boolean) => del<{ ok: boolean }>(`/files/${id}?deleteFile=${deleteFile}`),
 
   progress: (b: {
     workId: number
@@ -87,9 +150,9 @@ export const api = {
     positionSec: number
     durationSec: number
     finished: boolean
-  }) => post<{ ok: boolean }>('/progress', b),
+  }) => post<{ ok: boolean; autoCollection: CollectionStatus }>('/progress', b),
   markProgress: (b: { workId: number; episodeId: number; finished: boolean }) =>
-    post<{ ok: boolean }>('/progress/mark', b),
+    post<{ ok: boolean; autoCollection: CollectionStatus }>('/progress/mark', b),
   resetProgress: (b: { workId: number; episodeId: number }) => post<{ ok: boolean }>('/progress/reset', b),
   continueWatching: () => req<{ items: ContinueItem[] }>('/continue'),
 
@@ -97,3 +160,6 @@ export const api = {
 }
 
 export const streamUrl = (fileId: number) => `/api/v1/files/${fileId}/stream`
+export const hlsUrl = (fileId: number, audio = 0) => `/api/v1/files/${fileId}/hls/index.m3u8?audio=${audio}`
+export const subtitleUrl = (fileId: number, track: string) => `/api/v1/files/${fileId}/subtitles/${track}`
+export const backupUrl = (name: string) => `/api/v1/backups/${encodeURIComponent(name)}`

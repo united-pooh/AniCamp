@@ -128,7 +128,44 @@ export function langLabel(lang: string): string {
       return '简体'
     case 'zh-Hant':
       return '繁体'
+    case 'zh-Hans+zh-Hant':
+      return '简繁'
+    case 'ja':
+      return '生肉'
     default:
-      return lang || '其它'
+      return '其它'
   }
 }
+
+/** 单集主标题（D24）：有中文用中文，没有显示「第 N 话」；附加内容用 OP01 这类标签。 */
+export function episodeTitle(ep: { type: number; epNo: number; title: string }): string {
+  if (ep.title) return ep.title
+  if (ep.type === 0) return `第 ${Number.isInteger(ep.epNo) ? ep.epNo : ep.epNo.toFixed(1)} 话`
+  return epLabel(ep.type, ep.epNo)
+}
+
+/** 只有中文标题缺失时才显示日文副标题（D24 / Q2）。 */
+export function episodeSubtitle(ep: { title: string; titleOrig: string }): string {
+  return ep.title ? '' : ep.titleOrig
+}
+
+/** 放送时刻：有精确时刻显示到分钟（本地时区），只有日期显示日期。 */
+export function formatAir(airAt: string, airDate: string): string {
+  if (airAt) {
+    const d = new Date(airAt)
+    if (!Number.isNaN(d.getTime())) {
+      return `${d.getMonth() + 1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+    }
+  }
+  return airDate ? formatDate(airDate) : ''
+}
+
+export const COLLECTION_LABEL: Record<string, string> = {
+  wish: '想看',
+  doing: '在看',
+  collect: '看过',
+  on_hold: '搁置',
+  dropped: '抛弃',
+}
+
+export const COLLECTION_ORDER = ['doing', 'wish', 'collect', 'on_hold', 'dropped'] as const

@@ -1,6 +1,9 @@
-// 主流程冒烟（§5.1）：点未下载集 → 选字幕组 → 下发 → 卡片进入下载中 → 完成后变已下载。
+// 追番主流程冒烟（§5.1 / §8.3）：
+// 放送日历里挑一部有蜜柑对应的番 → 设为在看 → 等蜜柑拉到字幕组 → 点未下载集 → 选字幕组下发 →
+// 下载中 → 完成后变已下载 → 首页「我的追番」出现在「待看」。
 //
 // 用法：node scripts/e2e.mjs [baseUrl]
+// 需要：服务端能连上 bgm 与蜜柑（或在设置里配好代理），下载器用演示下载器（fake）。
 import { chromium } from 'playwright-core'
 
 const BASE = process.argv[2] ?? 'http://localhost:8099'
@@ -15,6 +18,14 @@ const problems = []
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
 
 const step = (msg) => console.log(`• ${msg}`)
+const api = (path, init) =>
+  page.evaluate(
+    async ([p, i]) => {
+      const res = await fetch(`/api/v1${p}`, { credentials: 'same-origin', ...i })
+      return res.json()
+    },
+    [path, init],
+  )
 
 try {
   await page.goto(BASE, { waitUntil: 'networkidle' })
@@ -24,58 +35,66 @@ try {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
+  await page.waitForSelector('.calendar')
+  step('首页：我的追番 + 放送日历已加载')
 
-  // 找一部有未下载正片的作品
-  const workId = await page.evaluate(async () => {
-    const res = await fetch('/api/v1/works?limit=60', { credentials: 'same-origin' })
-    const data = await res.json()
-    for (const w of data.works) {
-      if (w.stat.downloadedMain > 0 && w.stat.downloadedMain < w.stat.totalMain) return w.id
-    }
-    return data.works[0]?.id ?? null
-  })
-  step(`作品 id=${workId}`)
+  // 放送日历里挑一部：有蜜柑 ID、已播出至少 1 集、还有未下载正片
+  const home = await api('/home')
+  const works = home.week.flatMap((d) => d.works)
+  const pick = works.find((w) => w.mikanId > 0 && w.stat.latestAiredEp >= 1 && w.stat.downloadedMain < w.stat.airedMain)
+  if (!pick) throw new Error('放送日历里没有可测的番（bgm 同步还没完成？）')
+  step(`作品：${pick.titleCn}（id=${pick.id}，蜜柑 #${pick.mikanId}）`)
 
-  await page.goto(`${BASE}/works/${workId}`, { waitUntil: 'networkidle' })
+  await page.goto(`${BASE}/works/${pick.id}`, { waitUntil: 'networkidle' })
   await page.waitForSelector('.work__title')
+  if (pick.collection !== 'doing') {
+    await page.click('.statusbtn > .btn:first-child')
+    step('已设为在看')
+  }
 
+  // 等蜜柑拉到发布（蜜柑较慢）
+  const t0 = Date.now()
+  let releases = 0
+  while (Date.now() - t0 < 120000) {
+    const d = await api(`/works/${pick.id}`)
+    releases = d.episodes.reduce((n, e) => n + e.releases.length, 0)
+    if (releases > 0 && !d.refreshing) break
+    await page.waitForTimeout(3000)
+  }
+  if (releases === 0) throw new Error('两分钟内没从蜜柑拉到发布（网络 / 代理？）')
+  step(`从蜜柑拉到 ${releases} 条发布，用时 ${Math.round((Date.now() - t0) / 1000)} 秒`)
+
+  await page.reload({ waitUntil: 'networkidle' })
   const missing = page.locator('.epcard--missing .epcard__hit').first()
   if ((await missing.count()) === 0) throw new Error('没有未下载的剧集可测')
   await missing.click()
   await page.waitForSelector('.sheet__panel')
-  step('字幕组弹层已打开')
-
-  const prefChip = await page.locator('.chip--pref').count()
-  step(`弹层内「上次使用」标记数：${prefChip}`)
+  const options = await page.locator('.sheet .rel').count()
+  step(`字幕组弹层已打开：${options} 个版本`)
+  if (options === 0) throw new Error('这一集没有字幕组发布，换一部再测')
 
   await page.click('.sheet__foot .btn--primary')
   await page.waitForSelector('.toast', { timeout: 10000 })
-  const toastText = await page.locator('.toast').first().innerText()
-  step(`Toast：${toastText.replace(/\s+/g, ' ')}`)
+  step(`Toast：${(await page.locator('.toast').first().innerText()).replace(/\s+/g, ' ')}`)
 
-  // 等卡片进入下载中
-  await page.waitForSelector('.epcard--downloading', { timeout: 15000 })
+  await page.waitForSelector('.epcard--downloading', { timeout: 30000 })
   step('卡片已进入「下载中」')
-
-  // 等完成（假下载器约十几秒）
-  await page.waitForFunction(
-    () => document.querySelectorAll('.epcard--downloading').length === 0,
-    null,
-    { timeout: 60000 },
-  )
+  await page.waitForFunction(() => document.querySelectorAll('.epcard--downloading').length === 0, null, {
+    timeout: 90000,
+  })
   step('下载完成，卡片状态已更新')
 
-  const after = await page.evaluate(async (id) => {
-    const res = await fetch(`/api/v1/works/${id}`, { credentials: 'same-origin' })
-    const d = await res.json()
-    return {
-      downloaded: d.work.stat.downloadedMain,
-      total: d.work.stat.totalMain,
-      pref: d.work.subgroupPref,
-      files: d.episodes.reduce((n, e) => n + e.files.length, 0),
-    }
-  }, workId)
-  step(`入库结果：已下载 ${after.downloaded}/${after.total} 话，索引文件 ${after.files} 个，偏好字幕组「${after.pref}」`)
+  const after = await api(`/works/${pick.id}`)
+  step(
+    `入库：已下载 ${after.work.stat.downloadedMain} 话，偏好字幕组「${after.work.subgroupPref}」，` +
+      `索引文件 ${after.episodes.reduce((n, e) => n + e.files.length, 0)} 个`,
+  )
+
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  const board = await api('/home')
+  const inReady = board.board.ready.some((c) => c.workId === pick.id)
+  step(`首页「待看」${inReady ? '已出现' : '没有出现'}这部番`)
+  if (!inReady) throw new Error('下载完成的集没有出现在「待看」')
 
   console.log(problems.length ? `\n前端报错：${problems.join(' | ')}` : '\n主流程通过，无前端报错')
 } catch (err) {

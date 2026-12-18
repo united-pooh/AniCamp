@@ -1,9 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { img } from '../lib/art'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { api } from '../api/client'
 import type { Episode, FileItem, Release } from '../api/types'
+import { CollectionMenu, useCollection } from '../components/CollectionMenu'
+import { Credits } from '../components/Credits'
+import { SourcePanel } from '../components/SourcePanel'
+import { VersionsSheet } from '../components/VersionsSheet'
+import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
 import { Icon } from '../components/Icon'
 import { Poster } from '../components/Poster'
@@ -12,7 +18,10 @@ import { Sheet } from '../components/Sheet'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
 import {
+  COLLECTION_LABEL,
   epLabel,
+  episodeTitle,
+  formatAir,
   formatDateFull,
   formatDuration,
   formatRemain,
@@ -38,15 +47,21 @@ export function WorkPage() {
     queryKey: ['work', workId],
     queryFn: () => api.work(workId),
     enabled: Number.isFinite(workId) && workId > 0,
-    // 有任务在跑时轮询，卡片会自己从「下载中」变成「已下载」
+    // 有任务在跑、或后台正在从蜜柑拉字幕组时轮询，卡片会自己更新
     refetchInterval: (query) => {
-      const eps = query.state.data?.episodes
-      const active = eps?.some((e) =>
+      const d = query.state.data
+      const active = d?.episodes?.some((e) =>
         e.releases.some((r) => r.taskStatus === 'downloading' || r.taskStatus === 'waiting'),
       )
-      return active ? 2000 : false
+      return active ? 2000 : d?.refreshing ? 3000 : false
     },
   })
+
+  const [params] = useSearchParams()
+  const highlight = useMemo(
+    () => new Set((params.get('eps') ?? '').split(',').filter(Boolean).map(Number)),
+    [params],
+  )
 
   const [category, setCategory] = useState<Category>('main')
   const [showAll, setShowAll] = useState(false)
@@ -56,6 +71,8 @@ export function WorkPage() {
   const [batchSel, setBatchSel] = useState<Set<number>>(new Set())
   const [batchSubgroup, setBatchSubgroup] = useState('')
   const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
+  const [statusMenu, setStatusMenu] = useState(false)
+  const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
 
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
   const bgOpacity = useTransform(scrollYProgress, [0, 1], [1, 0.18])
@@ -76,18 +93,15 @@ export function WorkPage() {
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
 
-  const follow = useMutation({
-    mutationFn: (next: boolean) => api.follow(workId, next),
-    onSuccess: (r) => {
-      toast.push(r.followed ? '已加入追番' : '已取消追番')
-      invalidate()
-    },
-  })
+  const collection = useCollection({ id: workId, titleCn: data?.work.titleCn ?? '' })
 
   const mark = useMutation({
     mutationFn: (b: { episodeId: number; finished: boolean }) =>
       api.markProgress({ workId, episodeId: b.episodeId, finished: b.finished }),
-    onSuccess: () => invalidate(),
+    onSuccess: (r) => {
+      if (r.autoCollection === 'collect') toast.push('正片全部看完，已自动改为「看过」', 'success')
+      invalidate()
+    },
   })
 
   const reset = useMutation({
@@ -110,6 +124,23 @@ export function WorkPage() {
 
   const current = byCategory[category]
 
+  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，并滚过去
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (!data || scrolled.current || highlight.size === 0) return
+    const idx = byCategory.main.findIndex((e) => highlight.has(e.id))
+    if (idx < 0) return
+    scrolled.current = true
+    setCategory('main')
+    if (idx >= 14) {
+      setShowAll(true)
+      setGridLimit(Math.max(GRID_STEP, idx + 8))
+    }
+    window.setTimeout(() => {
+      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 120)
+  }, [data, highlight, byCategory.main])
+
   const resume = useMemo(() => {
     const withFiles = byCategory.main.filter((e) => e.files.length > 0)
     const inProgress = withFiles.find((e) => e.progress && !e.progress.finished)
@@ -126,6 +157,12 @@ export function WorkPage() {
     () => byCategory.main.filter((e) => e.aired && e.files.length === 0 && e.releases.length > 0),
     [byCategory.main],
   )
+
+  const knownSubgroups = useMemo(() => {
+    const set = new Set<string>()
+    for (const e of episodes) for (const r of e.releases) set.add(r.subgroup)
+    return [...set].sort()
+  }, [episodes])
 
   const batchSubgroups = useMemo(() => {
     const set = new Set<string>()
@@ -196,7 +233,7 @@ export function WorkPage() {
           transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {bg ? (
-            <img src={bg} alt="" />
+            <img src={img(bg)} alt="" />
           ) : (
             <div
               style={{
@@ -260,13 +297,37 @@ export function WorkPage() {
               <Icon name="play" size={16} />
               {primaryLabel}
             </button>
+            <div className="statusbtn">
+              <button
+                type="button"
+                className={`btn btn--ghost btn--lg ${work.collection ? 'btn--active' : ''}`}
+                onClick={() => (work.collection ? setStatusMenu((v) => !v) : collection.status.mutate('doing'))}
+                aria-haspopup={work.collection ? 'menu' : undefined}
+                aria-expanded={work.collection ? statusMenu : undefined}
+              >
+                <Icon name={work.collection ? 'check' : 'plus'} size={16} />
+                {work.collection ? COLLECTION_LABEL[work.collection] : '在看'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--lg statusbtn__caret"
+                aria-label="选择收藏状态"
+                aria-haspopup="menu"
+                aria-expanded={statusMenu}
+                onClick={() => setStatusMenu((v) => !v)}
+              >
+                ⌄
+              </button>
+              {statusMenu && <CollectionMenu work={work} onClose={() => setStatusMenu(false)} />}
+            </div>
             <button
               type="button"
-              className={`btn btn--ghost btn--lg ${work.followed ? 'btn--active' : ''}`}
-              onClick={() => follow.mutate(!work.followed)}
+              className={`btn btn--ghost btn--lg ${work.favorite ? 'btn--active' : ''}`}
+              aria-pressed={work.favorite}
+              aria-label={work.favorite ? '移出最爱' : '加入最爱'}
+              onClick={() => collection.favorite.mutate(!work.favorite)}
             >
-              <Icon name={work.followed ? 'check' : 'plus'} size={16} />
-              {work.followed ? '已追番' : '追番'}
+              {work.favorite ? '♥' : '♡'}
             </button>
             <button type="button" className="btn btn--ghost btn--lg" onClick={openBatch}>
               <Icon name="tasks" size={16} />
@@ -311,7 +372,8 @@ export function WorkPage() {
         <div className="work__section-head">
           <h2 className="work__section-title">剧集</h2>
           <span className="work__section-note">
-            已放送 {byCategory.main.filter((e) => e.aired).length} / {byCategory.main.length} 话
+            {data?.refreshing ? '正在从蜜柑拉取字幕组… · ' : ''}已放送 {byCategory.main.filter((e) => e.aired).length} /{' '}
+            {byCategory.main.length} 话
           </span>
         </div>
 
@@ -373,6 +435,8 @@ export function WorkPage() {
                 onPick={setPickEp}
                 onMark={(e, finished) => mark.mutate({ episodeId: e.id, finished })}
                 onReset={(e) => reset.mutate(e.id)}
+                onVersions={setVersionsEp}
+                highlight={highlight.has(ep.id)}
               />
             ))}
           </Rail>
@@ -483,18 +547,117 @@ export function WorkPage() {
                   <dt>形式</dt>
                   <dd>{work.format || '未知'}</dd>
                   <dt>状态</dt>
-                  <dd>{work.status === 'RELEASING' ? '放送中' : work.status === 'FINISHED' ? '已完结' : work.status}</dd>
+                  <dd>
+                    {work.status === 'RELEASING'
+                      ? '放送中'
+                      : work.status === 'FINISHED'
+                        ? '已完结'
+                        : work.status === 'NOT_YET_RELEASED'
+                          ? '未开播'
+                          : work.status}
+                  </dd>
+                  {work.stat.nextAirAt && (
+                    <>
+                      <dt>下一集</dt>
+                      <dd>{formatAir(work.stat.nextAirAt, '')}</dd>
+                    </>
+                  )}
                   <dt>字幕组偏好</dt>
                   <dd>{work.subgroupPref || '尚未选择（下载时自动记住）'}</dd>
+                  <dt>bgm 条目</dt>
+                  <dd>
+                    {work.bgmSubjectId > 0 ? (
+                      <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
+                        #{work.bgmSubjectId}
+                      </a>
+                    ) : (
+                      '无'
+                    )}
+                  </dd>
                 </dl>
+              </div>
+            )}
+          </div>
+
+          <div className="accordion__item">
+            <button
+              type="button"
+              className="accordion__trigger"
+              aria-expanded={!!openInfo.credits}
+              onClick={() => setOpenInfo((s) => ({ ...s, credits: !s.credits }))}
+            >
+              <span>制作人员与声优</span>
+              <span className="accordion__chev">⌄</span>
+            </button>
+            {openInfo.credits && (
+              <div className="accordion__panel">
+                <Credits workId={work.id} />
+              </div>
+            )}
+          </div>
+
+          <div className="accordion__item">
+            <button
+              type="button"
+              className="accordion__trigger"
+              aria-expanded={!!openInfo.sources}
+              onClick={() => setOpenInfo((s) => ({ ...s, sources: !s.sources }))}
+            >
+              <span>
+                下载源
+                {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
+              </span>
+              <span className="accordion__chev">⌄</span>
+            </button>
+            {openInfo.sources && (
+              <div className="accordion__panel">
+                <SourcePanel work={work} />
+              </div>
+            )}
+          </div>
+
+          <div className="accordion__item">
+            <button
+              type="button"
+              className="accordion__trigger"
+              aria-expanded={!!openInfo.prefs}
+              onClick={() => setOpenInfo((s) => ({ ...s, prefs: !s.prefs }))}
+            >
+              <span>这部番的设置</span>
+              <span className="accordion__chev">⌄</span>
+            </button>
+            {openInfo.prefs && (
+              <div className="accordion__panel">
+                <WorkPrefsForm
+                  key={work.id}
+                  workId={work.id}
+                  titleAuto={work.titleAuto}
+                  titleOverride={work.titleOverride}
+                  subgroupPref={work.subgroupPref}
+                  autoDownload={work.autoDownload}
+                  excludes={work.excludes}
+                  subgroups={knownSubgroups}
+                  onSaved={invalidate}
+                />
               </div>
             )}
           </div>
         </div>
       </section>
 
+      <VersionsSheet
+        episode={versionsEp}
+        episodes={episodes}
+        onClose={() => setVersionsEp(null)}
+        onChanged={() => {
+          setVersionsEp(null)
+          invalidate()
+        }}
+      />
+
       <SubgroupSheet
         open={!!pickEp}
+        refreshing={data?.refreshing}
         work={work}
         episode={pickEp}
         busy={createTask.isPending}
@@ -573,7 +736,7 @@ export function WorkPage() {
                 <span className="rel__radio" aria-hidden />
                 <span>
                   <span className="rel__name">
-                    {epLabel(e.type, e.epNo)} · {e.title}
+                    {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
                   </span>
                   <span className="rel__meta">
                     {e.releases.find((r) => r.subgroup === batchSubgroup)?.resolution ?? e.releases[0]?.resolution}
@@ -582,7 +745,7 @@ export function WorkPage() {
                   </span>
                 </span>
                 <span className="rel__right">
-                  <span>{e.airDate}</span>
+                  <span>{formatAir(e.airAt, e.airDate)}</span>
                 </span>
               </button>
             )

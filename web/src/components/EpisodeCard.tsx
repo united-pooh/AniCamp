@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Episode, FileItem, Work } from '../api/types'
-import { epLabel, formatDate, pct } from '../lib/format'
+import { epLabel, episodeSubtitle, episodeTitle, formatAir, pct } from '../lib/format'
 import { wideArt } from '../lib/art'
 import { Poster } from './Poster'
 
@@ -11,12 +11,25 @@ type Props = {
   onPick: (episode: Episode) => void
   onMark: (episode: Episode, finished: boolean) => void
   onReset: (episode: Episode) => void
+  onVersions?: (episode: Episode) => void
   /** 网格里用的紧凑模式 */
   compact?: boolean
+  /** 从首页「我的追番」点进来时高亮对应的集 */
+  highlight?: boolean
 }
 
 /** 剧集卡片：五种状态（§7.2）——未下载 / 下载中 / 已下载 / 已看 / 看到一半，外加多版本徽标。 */
-export function EpisodeCard({ work, episode, onPlay, onPick, onMark, onReset, compact = false }: Props) {
+export function EpisodeCard({
+  work,
+  episode,
+  onPlay,
+  onPick,
+  onMark,
+  onReset,
+  onVersions,
+  compact = false,
+  highlight = false,
+}: Props) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -66,22 +79,29 @@ export function EpisodeCard({ work, episode, onPlay, onPick, onMark, onReset, co
   }
 
   const label = epLabel(episode.type, episode.epNo)
+  const title = episodeTitle(episode)
+  const subtitle = episodeSubtitle(episode)
+  const air = formatAir(episode.airAt, episode.airDate)
 
   return (
-    <article className={`epcard epcard--${state} ${compact ? 'epcard--compact' : ''}`}>
+    <article
+      className={`epcard epcard--${state} ${compact ? 'epcard--compact' : ''} ${highlight ? 'epcard--highlight' : ''}`}
+      id={`ep-${episode.id}`}
+    >
       <div className="epcard__media">
         <button
           type="button"
           className="epcard__hit"
           onClick={primary}
           disabled={locked}
-          aria-label={`${label} ${episode.title}，${
+          aria-label={`${label} ${title}，${
             locked ? '尚未放送' : hasFile ? '播放' : '选择字幕组下载'
           }`}
         >
           <Poster
-            src={art.src}
-            backdrop={art.backdrop}
+            src={episode.coverUrl || undefined}
+            fallbackSrc={art.src}
+            fallbackBackdrop={art.backdrop}
             title={work.titleCn}
             accent={work.accentColor}
             ratio="wide"
@@ -166,6 +186,18 @@ export function EpisodeCard({ work, episode, onPlay, onPick, onMark, onReset, co
                 >
                   重置进度
                 </button>
+                {hasFile && onVersions && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onVersions(episode)
+                    }}
+                  >
+                    管理版本…
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -175,13 +207,15 @@ export function EpisodeCard({ work, episode, onPlay, onPick, onMark, onReset, co
       <div className="epcard__meta">
         <div className="epcard__line">
           <span className="epcard__label mono">{label}</span>
-          <span className="epcard__title clamp-2">{episode.title}</span>
+          <span className="epcard__title clamp-2">{title}</span>
         </div>
+        {subtitle && <div className="epcard__orig clamp-1">{subtitle}</div>}
         <div className="epcard__sub dim">
-          {episode.airDate ? formatDate(episode.airDate) : '放送日未知'}
+          {air || '放送日未知'}
           {versions > 1 && ` · ${versions} 个版本`}
           {watchPct > 0 && !watched && ` · 已看 ${Math.round(watchPct)}%`}
         </div>
+        {!compact && episode.summary && <p className="epcard__summary clamp-2">{episode.summary}</p>}
       </div>
     </article>
   )

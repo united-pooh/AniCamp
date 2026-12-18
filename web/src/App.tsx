@@ -6,6 +6,7 @@ import { useAuth } from './lib/auth'
 import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
+import { PendingPage } from './pages/PendingPage'
 import { PlayPage } from './pages/PlayPage'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
@@ -43,6 +44,13 @@ function GuestOnly({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function SetupOnly({ children }: { children: React.ReactNode }) {
+  const { isLoading, setupRequired } = useAuth()
+  if (isLoading) return null
+  if (!setupRequired) return <Navigate to="/" replace />
+  return <>{children}</>
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={qc}>
@@ -52,9 +60,9 @@ export default function App() {
             <Route
               path="/setup"
               element={
-                <GuestOnly>
+                <SetupOnly>
                   <SetupPage />
-                </GuestOnly>
+                </SetupOnly>
               }
             />
             <Route
@@ -73,6 +81,7 @@ export default function App() {
                 <Route path="/series/:id" element={<SeriesPage />} />
                 <Route path="/works/:id" element={<WorkPage />} />
                 <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/pending" element={<PendingPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               {/* 播放页全屏，不套侧栏 */}
