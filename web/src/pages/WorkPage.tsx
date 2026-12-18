@@ -320,7 +320,7 @@ export function WorkPage() {
                 aria-expanded={statusMenu}
                 onClick={() => setStatusMenu((v) => !v)}
               >
-                ⌄
+                <Icon name="chevron-down" size={16} />
               </button>
               {statusMenu && (
                 <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} />
@@ -511,7 +511,9 @@ export function WorkPage() {
               onClick={() => setOpenInfo((s) => ({ ...s, summary: !s.summary }))}
             >
               <span>简介</span>
-              <span className="accordion__chev">⌄</span>
+              <span className="accordion__chev" aria-hidden>
+                <Icon name="chevron-down" size={16} />
+              </span>
             </button>
             {openInfo.summary && (
               <div className="accordion__panel">
@@ -537,7 +539,9 @@ export function WorkPage() {
               onClick={() => setOpenInfo((s) => ({ ...s, air: !s.air }))}
             >
               <span>放送信息</span>
-              <span className="accordion__chev">⌄</span>
+              <span className="accordion__chev" aria-hidden>
+                <Icon name="chevron-down" size={16} />
+              </span>
             </button>
             {openInfo.air && (
               <div className="accordion__panel">
@@ -593,7 +597,9 @@ export function WorkPage() {
               onClick={() => setOpenInfo((s) => ({ ...s, credits: !s.credits }))}
             >
               <span>制作人员与声优</span>
-              <span className="accordion__chev">⌄</span>
+              <span className="accordion__chev" aria-hidden>
+                <Icon name="chevron-down" size={16} />
+              </span>
             </button>
             {openInfo.credits && (
               <div className="accordion__panel">
@@ -613,7 +619,9 @@ export function WorkPage() {
                 下载源
                 {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
               </span>
-              <span className="accordion__chev">⌄</span>
+              <span className="accordion__chev" aria-hidden>
+                <Icon name="chevron-down" size={16} />
+              </span>
             </button>
             {openInfo.sources && (
               <div className="accordion__panel">
@@ -630,7 +638,9 @@ export function WorkPage() {
               onClick={() => setOpenInfo((s) => ({ ...s, prefs: !s.prefs }))}
             >
               <span>这部番的设置</span>
-              <span className="accordion__chev">⌄</span>
+              <span className="accordion__chev" aria-hidden>
+                <Icon name="chevron-down" size={16} />
+              </span>
             </button>
             {openInfo.prefs && (
               <div className="accordion__panel">
