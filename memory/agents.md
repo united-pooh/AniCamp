@@ -14,7 +14,9 @@
 
 ## 外部数据源与依赖
 
-- 元数据：bgm.tv（v0 私有 API + `/calendar`，`type` 0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV）；AniList GraphQL 补放送时间表；TMDB 兜底
+- 元数据：bgm.tv（v0 私有 API + `/calendar`，`type` 0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV）；AniList GraphQL 补放送时间表；TMDB 单集剧照 + 兜底背景图；AniSkip 跳过区间（`api.aniskip.com/v2/skip-times/{malId}/{ep}`，12-17 实测可用）
+- 注意：bgm v0 章节（Episode）没有图片字段，单集封面不能指望 bgm
+- 跳过指纹检测依赖 chromaprint；本机 ffmpeg 9.0.1 不带 libchromaprint，也没装 fpcalc
 - 下载源：多源适配，蜜柑计划为首源（页面解析 + RSS 兜底），参考 ani-rss 的多源/排除思路
 - 下载器：统一下载器适配层；首期 qBittorrent WebUI + aria2 JSON-RPC；预留 Transmission
 
