@@ -13,8 +13,9 @@
 // 别的 agent 改界面时不会各写一套。
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const DIR = new URL('../src/styles/', import.meta.url).pathname
+const DIR = fileURLToPath(new URL('../src/styles/', import.meta.url))
 const files = readdirSync(DIR).filter((f) => f.endsWith('.css') && f !== 'tokens.css')
 
 const problems = []
