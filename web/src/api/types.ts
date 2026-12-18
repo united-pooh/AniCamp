@@ -63,6 +63,8 @@ export type Work = {
   malId: number
   airEnd: string
   autoDownload: boolean
+  autoEpFrom: number
+  autoEpTo: number
   excludes: string[]
   sourceState: '' | 'ok' | 'pending'
   sourceCandidates: SourceCandidate[]

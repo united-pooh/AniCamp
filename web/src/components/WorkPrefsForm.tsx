@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useToast } from './Toast'
 
@@ -9,6 +10,8 @@ type Props = {
   titleOverride: string
   subgroupPref: string
   autoDownload: boolean
+  autoEpFrom: number
+  autoEpTo: number
   excludes: string[]
   subgroups: string[]
   onSaved: () => void
@@ -20,6 +23,8 @@ export function WorkPrefsForm(p: Props) {
   const [title, setTitle] = useState(p.titleOverride)
   const [pref, setPref] = useState(p.subgroupPref)
   const [auto, setAuto] = useState(p.autoDownload)
+  const [epFrom, setEpFrom] = useState(p.autoEpFrom > 0 ? String(p.autoEpFrom) : '')
+  const [epTo, setEpTo] = useState(p.autoEpTo > 0 ? String(p.autoEpTo) : '')
   const [excludes, setExcludes] = useState(p.excludes.join('\n'))
 
   const save = useMutation({
@@ -28,6 +33,8 @@ export function WorkPrefsForm(p: Props) {
         titleOverride: title.trim(),
         subgroupPref: pref,
         autoDownload: auto,
+        autoEpFrom: Number(epFrom) || 0,
+        autoEpTo: Number(epTo) || 0,
         excludes: excludes
           .split(/[\n,，]/)
           .map((x) => x.trim())
@@ -86,6 +93,29 @@ export function WorkPrefsForm(p: Props) {
         <span className="field__hint">{pref ? '只下新出现的发布，不会把旧集全拉下来。' : '先选一个偏好字幕组才能开。'}</span>
       </div>
       <div className="field">
+        <span className="field__label">自动下载集数区间</span>
+        <div className="range">
+          <input
+            className="input"
+            inputMode="decimal"
+            aria-label="从第几集"
+            placeholder="从（不限）"
+            value={epFrom}
+            onChange={(e) => setEpFrom(e.target.value.replace(/[^\d.]/g, ''))}
+          />
+          <span className="dim">—</span>
+          <input
+            className="input"
+            inputMode="decimal"
+            aria-label="到第几集"
+            placeholder="到（不限）"
+            value={epTo}
+            onChange={(e) => setEpTo(e.target.value.replace(/[^\d.]/g, ''))}
+          />
+        </div>
+        <span className="field__hint">只自动下载这个区间里的集；留空不限。</span>
+      </div>
+      <div className="field">
         <label className="field__label" htmlFor="pref-ex">
           排除词
         </label>
@@ -104,6 +134,78 @@ export function WorkPrefsForm(p: Props) {
           {save.isPending ? '保存中…' : '保存'}
         </button>
       </div>
+      <MergeWork workId={p.workId} />
     </form>
+  )
+}
+
+/** B2 关联合并：这部作品是误建 / 配错条目时，把它的下载、进度、收藏并到正确的作品上。 */
+function MergeWork({ workId }: { workId: number }) {
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [target, setTarget] = useState(0)
+  const [confirm, setConfirm] = useState(false)
+  const { data } = useQuery({
+    queryKey: ['works', 'merge', q],
+    queryFn: () => api.works({ q, limit: 12 }),
+    enabled: q.trim().length > 0,
+  })
+  const candidates = (data?.works ?? []).filter((w) => w.id !== workId)
+  const merge = useMutation({
+    mutationFn: () => api.mergeWork(workId, target),
+    onSuccess: (r) => {
+      toast.push('已合并，文件与归档目录都没动', 'success')
+      navigate(`/works/${r.workId}`, { replace: true })
+    },
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  return (
+    <div className="field merge">
+      <span className="field__label">合并到另一部作品</span>
+      <span className="field__hint">
+        这部是误建或配错了 bgm 条目时用：下载任务、索引、进度、收藏都并过去，然后删掉这部；文件不改名、不搬移。
+      </span>
+      <div className="sources__form">
+        <input
+          className="input"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setTarget(0)
+            setConfirm(false)
+          }}
+          placeholder="搜索库里的目标作品"
+          aria-label="搜索目标作品"
+        />
+        <select
+          className="select"
+          value={target}
+          onChange={(e) => {
+            setTarget(Number(e.target.value))
+            setConfirm(false)
+          }}
+          aria-label="目标作品"
+          disabled={candidates.length === 0}
+        >
+          <option value={0}>{q.trim() ? (candidates.length ? '选择目标作品…' : '没有匹配的作品') : '先搜索'}</option>
+          {candidates.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.titleCn}
+              {w.year ? `（${w.year}）` : ''}
+            </option>
+          ))}
+        </select>
+        {confirm ? (
+          <button type="button" className="btn btn--danger" disabled={merge.isPending} onClick={() => merge.mutate()}>
+            确认合并并删除这部
+          </button>
+        ) : (
+          <button type="button" className="btn btn--subtle" disabled={!target} onClick={() => setConfirm(true)}>
+            合并…
+          </button>
+        )}
+      </div>
+    </div>
   )
 }

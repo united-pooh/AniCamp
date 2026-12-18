@@ -641,6 +641,8 @@ export function WorkPage() {
                   titleOverride={work.titleOverride}
                   subgroupPref={work.subgroupPref}
                   autoDownload={work.autoDownload}
+                  autoEpFrom={work.autoEpFrom}
+                  autoEpTo={work.autoEpTo}
                   excludes={work.excludes}
                   subgroups={knownSubgroups}
                   onSaved={invalidate}

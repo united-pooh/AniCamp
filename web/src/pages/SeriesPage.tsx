@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { Poster } from '../components/Poster'
+import { SeriesBatchSheet } from '../components/SeriesBatchSheet'
 import { useToast } from '../components/Toast'
 import { COLLECTION_LABEL, formatDateFull, pct, seasonLabel } from '../lib/format'
 
@@ -46,6 +47,7 @@ export function SeriesPage() {
 
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
   const [name, setName] = useState('')
   const [order, setOrder] = useState<number[]>([])
   const [splitSel, setSplitSel] = useState<Set<number>>(new Set())
@@ -155,6 +157,9 @@ export function SeriesPage() {
             >
               {allDoing ? '整系列取消在看' : '整系列设为在看'}
             </button>
+            <button type="button" className="btn btn--ghost" onClick={() => setBatchOpen(true)}>
+              批量下载
+            </button>
             <button type="button" className="btn btn--ghost" onClick={() => (editing ? setEditing(false) : startEdit())}>
               {editing ? '取消编辑' : '编辑系列'}
             </button>
@@ -254,6 +259,8 @@ export function SeriesPage() {
           </div>
         </section>
       )}
+
+      <SeriesBatchSheet series={data} open={batchOpen} onClose={() => setBatchOpen(false)} />
 
       <section className="timeline" aria-label="系列时间线">
         {data.works.map((w, i) => (
