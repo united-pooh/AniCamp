@@ -19,7 +19,15 @@ export type WorkStat = {
   lastDurationSec: number
   lastFinished: boolean
   lastUpdatedAt: string
+  latestAiredEp: number
+  latestWatchedEp: number
+  nextAirAt: string
 }
+
+// 收藏状态（D26），与 bgm 一致：想看 / 在看 / 看过 / 搁置 / 抛弃
+export type CollectionStatus = '' | 'wish' | 'doing' | 'collect' | 'on_hold' | 'dropped'
+
+export type SourceCandidate = { mikanId: number; title: string }
 
 export type Work = {
   id: number
@@ -48,7 +56,22 @@ export type Work = {
   format: string
   status: string
   subgroupPref: string
-  followed: boolean
+  titleAuto: string
+  titleOverride: string
+  mikanId: number
+  tmdbId: string
+  malId: number
+  airEnd: string
+  autoDownload: boolean
+  excludes: string[]
+  sourceState: '' | 'ok' | 'pending'
+  sourceCandidates: SourceCandidate[]
+  sourceError: string
+  releasesAt: string
+  syncedAt: string
+  episodesAt: string
+  collection: CollectionStatus
+  favorite: boolean
   stat: WorkStat
 }
 
@@ -68,6 +91,10 @@ export type Release = {
   torrentUrl: string
   publishedAt: string
   isDefault: boolean
+  title: string
+  infohash: string
+  origin: string
+  firstSeenAt: string
   downloaded: boolean
   taskId: number
   taskStatus: string
@@ -79,7 +106,7 @@ export type FileItem = {
   workId: number
   episodeId: number
   releaseId: number
-  role: 'main' | 'sp' | 'extra'
+  role: 'main' | 'sp' | 'extra' | 'sub'
   relPath: string
   logicalName: string
   sizeBytes: number
@@ -109,10 +136,15 @@ export type Episode = {
   summary: string
   durationSec: number
   airDate: string
+  bgmEpId: number
+  titleOrig: string
+  airAt: string
+  stillUrl: string
   releases: Release[]
   files: FileItem[]
   progress: Progress | null
   aired: boolean
+  coverUrl: string
 }
 
 export type SeriesProgress = {
@@ -129,6 +161,7 @@ export type SeriesProgress = {
 export type Series = {
   id: number
   name: string
+  locked: boolean
   works: Work[]
   progress: SeriesProgress
 }
@@ -155,22 +188,106 @@ export type WeekDay = {
   works: Work[]
 }
 
+// 「我的追番」一张卡（§8.3）
+export type BoardCard = {
+  workId: number
+  count: number
+  episodeIds: number[]
+  firstEpNo: number
+  isNew: boolean
+  playFileId: number
+  positionSec: number
+  durationSec: number
+  downloading: number
+  taskPct: number
+  otherGroups: number
+  since: string
+  work: Work
+}
+
+export type Board = {
+  continue: BoardCard[]
+  ready: BoardCard[]
+  updates: BoardCard[]
+  waiting: BoardCard[]
+}
+
+export type SourceStatus = {
+  name: string
+  ok: boolean
+  error: string
+  viaProxy: boolean
+  checkedAt: string
+}
+
+export type TrackerState = {
+  running: boolean
+  lastAt: string
+  nextAt: string
+  lastErr: string
+  newReleases: number
+  autoTasks: number
+}
+
+export type CatalogState = {
+  running: boolean
+  lastAt: string
+  lastErr: string
+  works: number
+  progress: string
+}
+
 export type HomePayload = {
+  generatedAt: string
   todayWeekday: number
   todayDate: string
-  hero: Work | null
-  today: Work[]
+  board: Board
   week: WeekDay[]
-  continue: ContinueItem[]
-  season: Work[]
-  following: Work[]
-  series: Series[]
+  pendingCount: number
+  failing: SourceStatus[] | null
+  tracker: TrackerState
+  catalog: CatalogState
+  catalogEmpty: boolean
 }
+
+export type WorkRSS = { id: number; workId: number; url: string; isBackup: boolean }
 
 export type WorkDetail = {
   work: Work
   episodes: Episode[]
   series: Series[]
+  rss: WorkRSS[]
+  refreshing: boolean
+}
+
+export type WorkSources = {
+  mikanId: number
+  state: '' | 'ok' | 'pending'
+  candidates: SourceCandidate[]
+  error: string
+  releasesAt: string
+  rss: WorkRSS[]
+}
+
+export type RefreshResult = {
+  workId: number
+  items: number
+  new: Release[]
+  matched: number
+  unmatched: number
+  collections: number
+  excluded: number
+  errors: string[]
+}
+
+export type BgmHit = {
+  bgmId: number
+  title: string
+  orig: string
+  date: string
+  cover: string
+  workId: number
+  episodes: number
 }
 
 export type Task = {
@@ -200,6 +317,8 @@ export type Task = {
   logicalName: string
 }
 
+export type Proxy = { url: string; username: string; password: string }
+
 export type Settings = {
   archiveRoot: string
   downloaders: {
@@ -209,7 +328,53 @@ export type Settings = {
   }
   available: string[]
   bgmToken: string
+  tmdbKey: string
+  proxy: Proxy
+  mikanDomain: string
+  pollMinutes: number
+  globalExcludes: string[]
+  autoSkip: boolean
   hasData: boolean
+}
+
+export type ProbeResult = {
+  name: string
+  url: string
+  ok: boolean
+  status: number
+  ms: number
+  error: string
+}
+
+export type Diagnostics = {
+  sources: SourceStatus[]
+  tools: { ffmpeg: boolean; ffprobe: boolean; fpcalc: boolean }
+  tracker: TrackerState
+  catalog: CatalogState
+  account: { bound: boolean; username: string; lastPull: string; lastErr: string }
+  downloaders: string[]
+  viaProxy: boolean
+}
+
+export type Track = { index: number; codec: string; language: string; title: string; default: boolean }
+
+export type MediaProbe = {
+  container: string
+  videoCodec: string
+  width: number
+  height: number
+  duration: number
+  audio: Track[]
+  subtitles: Track[]
+  directLikely: boolean
+}
+
+export type SkipSegment = {
+  fileId: number
+  kind: 'op' | 'ed'
+  startSec: number
+  endSec: number
+  source: 'manual' | 'fingerprint' | 'aniskip'
 }
 
 export type FileInfo = {
@@ -219,4 +384,6 @@ export type FileInfo = {
   versions: FileItem[]
   progress: Progress | null
   next: { episodeId: number; fileId: number; label: string; title: string } | null
+  subFiles: FileItem[]
+  autoSkip: boolean
 }

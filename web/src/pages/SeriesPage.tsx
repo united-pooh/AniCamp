@@ -1,9 +1,11 @@
-import { Link, useParams } from 'react-router-dom'
+import { img } from '../lib/art'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { Poster } from '../components/Poster'
 import { useToast } from '../components/Toast'
-import { formatDateFull, pct, seasonLabel } from '../lib/format'
+import { COLLECTION_LABEL, formatDateFull, pct, seasonLabel } from '../lib/format'
 
 export function SeriesPage() {
   const { id } = useParams()
@@ -17,22 +19,75 @@ export function SeriesPage() {
     enabled: Number.isFinite(seriesId) && seriesId > 0,
   })
 
-  const followAll = useMutation({
-    mutationFn: async (follow: boolean) => {
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['series'] })
+    qc.invalidateQueries({ queryKey: ['home'] })
+    qc.invalidateQueries({ queryKey: ['works'] })
+  }
+
+  // 整系列设为在看 / 取消（B3 系列级动作；收藏状态见 D26）
+  const doingAll = useMutation({
+    mutationFn: async (doing: boolean) => {
       if (!data) return 0
       let n = 0
       for (const w of data.works) {
-        if (w.followed === follow) continue
-        await api.follow(w.id, follow)
+        const want = doing ? 'doing' : ''
+        if (doing ? w.collection === 'doing' : w.collection !== 'doing') continue
+        await api.setCollection(w.id, want)
         n++
       }
       return n
     },
     onSuccess: (n) => {
-      toast.push(n > 0 ? `已更新 ${n} 部作品的追番状态` : '追番状态没有变化')
-      qc.invalidateQueries({ queryKey: ['series', seriesId] })
-      qc.invalidateQueries({ queryKey: ['home'] })
+      toast.push(n > 0 ? `已更新 ${n} 部作品的收藏状态` : '收藏状态没有变化')
+      invalidate()
     },
+  })
+
+  const navigate = useNavigate()
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState('')
+  const [order, setOrder] = useState<number[]>([])
+  const [splitSel, setSplitSel] = useState<Set<number>>(new Set())
+  const [mergeFrom, setMergeFrom] = useState(0)
+  const { data: allSeries } = useQuery({ queryKey: ['series'], queryFn: api.series, enabled: editing })
+
+  const saveEdit = useMutation({
+    mutationFn: () => api.editSeries(seriesId, { name: name.trim(), workIds: order }),
+    onSuccess: () => {
+      toast.push('已保存系列', 'success')
+      setEditing(false)
+      invalidate()
+    },
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  const removeWork = useMutation({
+    mutationFn: (workId: number) => api.removeFromSeries(seriesId, workId),
+    onSuccess: (_, workId) => {
+      setOrder((o) => o.filter((x) => x !== workId))
+      toast.push('已移出系列')
+      invalidate()
+    },
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  const merge = useMutation({
+    mutationFn: () => api.mergeSeries(seriesId, mergeFrom),
+    onSuccess: (sr) => {
+      toast.push('已合并', 'success')
+      setOrder(sr.works.map((w) => w.id))
+      setMergeFrom(0)
+      invalidate()
+    },
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  const split = useMutation({
+    mutationFn: () => api.createSeries(`${name.trim() || data?.name} · 拆分`, [...splitSel]),
+    onSuccess: (r) => {
+      toast.push('已拆成新系列', 'success')
+      invalidate()
+      navigate(`/series/${r.id}`)
+    },
+    onError: (e: Error) => toast.push(e.message, 'error'),
   })
 
   if (isLoading || !data) {
@@ -46,13 +101,28 @@ export function SeriesPage() {
   const first = data.works[0]
   const lastWork = data.works.find((w) => w.id === data.progress.lastWorkId)
   const lastEp = data.progress.lastEpisodeId
-  const allFollowed = data.works.every((w) => w.followed)
+  const allDoing = data.works.every((w) => w.collection === 'doing')
+  const startEdit = () => {
+    setName(data.name)
+    setOrder(data.works.map((w) => w.id))
+    setSplitSel(new Set())
+    setEditing(true)
+  }
+  const move = (i: number, d: -1 | 1) =>
+    setOrder((o) => {
+      const next = [...o]
+      const j = i + d
+      if (j < 0 || j >= next.length) return o
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  const byId = new Map(data.works.map((w) => [w.id, w]))
 
   return (
     <div>
       <section className="series-hero">
         <div className="series-hero__bg" aria-hidden>
-          {first?.bannerUrl && <img src={first.bannerUrl} alt="" />}
+          {first?.bannerUrl && <img src={img(first.bannerUrl)} alt="" />}
         </div>
         <div className="series-hero__scrim" aria-hidden />
         <div className="series-hero__body">
@@ -80,10 +150,13 @@ export function SeriesPage() {
             <button
               type="button"
               className="btn btn--primary"
-              onClick={() => followAll.mutate(!allFollowed)}
-              disabled={followAll.isPending}
+              onClick={() => doingAll.mutate(!allDoing)}
+              disabled={doingAll.isPending}
             >
-              {allFollowed ? '取消整系列追番' : '整系列加入追番'}
+              {allDoing ? '整系列取消在看' : '整系列设为在看'}
+            </button>
+            <button type="button" className="btn btn--ghost" onClick={() => (editing ? setEditing(false) : startEdit())}>
+              {editing ? '取消编辑' : '编辑系列'}
             </button>
             {lastWork && (
               <Link className="btn btn--ghost" to={`/works/${lastWork.id}`}>
@@ -93,6 +166,94 @@ export function SeriesPage() {
           </div>
         </div>
       </section>
+
+      {editing && (
+        <section className="card series-edit" aria-label="编辑系列">
+          <p className="card__desc">编辑过的系列不会再被自动聚类改动；归档目录在下载时已经定死，不会因为改名而搬移。</p>
+          <div className="field">
+            <label className="field__label" htmlFor="series-name">
+              系列名
+            </label>
+            <input id="series-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="series-edit__list">
+            {order.map((wid, i) => {
+              const w = byId.get(wid)
+              if (!w) return null
+              return (
+                <div key={wid} className="series-edit__row">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={splitSel.has(wid)}
+                      onChange={(e) =>
+                        setSplitSel((sel) => {
+                          const next = new Set(sel)
+                          if (e.target.checked) next.add(wid)
+                          else next.delete(wid)
+                          return next
+                        })
+                      }
+                      aria-label={`选中 ${w.titleCn} 用于拆分`}
+                    />
+                  </label>
+                  <span className="clamp-1">
+                    {i + 1}. {w.titleCn}
+                  </span>
+                  <button type="button" className="btn btn--subtle btn--sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="上移">
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--subtle btn--sm"
+                    onClick={() => move(i, 1)}
+                    disabled={i === order.length - 1}
+                    aria-label="下移"
+                  >
+                    ↓
+                  </button>
+                  <button type="button" className="btn btn--subtle btn--sm" onClick={() => removeWork.mutate(wid)}>
+                    移出
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <div className="sources__form">
+            <select
+              className="select"
+              value={mergeFrom}
+              onChange={(e) => setMergeFrom(Number(e.target.value))}
+              aria-label="合并另一个系列"
+            >
+              <option value={0}>把另一个系列并进来…</option>
+              {(allSeries?.series ?? [])
+                .filter((sr) => sr.id !== seriesId)
+                .map((sr) => (
+                  <option key={sr.id} value={sr.id}>
+                    {sr.name}（{sr.works.length} 部）
+                  </option>
+                ))}
+            </select>
+            <button type="button" className="btn btn--subtle" disabled={!mergeFrom || merge.isPending} onClick={() => merge.mutate()}>
+              合并
+            </button>
+            <button
+              type="button"
+              className="btn btn--subtle"
+              disabled={splitSel.size === 0 || splitSel.size === order.length || split.isPending}
+              onClick={() => split.mutate()}
+            >
+              把选中的 {splitSel.size} 部拆成新系列
+            </button>
+          </div>
+          <div>
+            <button type="button" className="btn btn--primary" disabled={!name.trim() || saveEdit.isPending} onClick={() => saveEdit.mutate()}>
+              保存名字和顺序
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="timeline" aria-label="系列时间线">
         {data.works.map((w, i) => (
@@ -113,7 +274,7 @@ export function SeriesPage() {
                   <span>{w.stat.totalMain} 话</span>
                   <span>已下载 {w.stat.downloadedMain}</span>
                   <span>已看 {w.stat.watchedMain}</span>
-                  {w.followed && <span className="chip chip--pref">追番中</span>}
+                  {w.collection && <span className="chip chip--pref">{COLLECTION_LABEL[w.collection]}</span>}
                 </div>
                 <div className="meter" style={{ maxWidth: 260 }}>
                   <span

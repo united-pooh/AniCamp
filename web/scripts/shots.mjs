@@ -62,11 +62,11 @@ async function desktop() {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
-  await page.waitForSelector('.hero__title', { timeout: 15000 })
-  await shot(page, '02-home-hero')
+  await page.waitForSelector('.calendar', { timeout: 15000 })
+  await shot(page, '02-home-board')
 
-  await page.evaluate(() => window.scrollTo({ top: 720, behavior: 'instant' }))
-  await shot(page, '03-home-rails')
+  await page.evaluate(() => document.querySelector('.calendar')?.scrollIntoView({ behavior: 'instant' }))
+  await shot(page, '03-home-calendar')
 
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
 
@@ -119,14 +119,22 @@ async function desktop() {
   await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' })
   await shot(page, '12-settings')
 
-  // 播放页
+  await page.goto(`${BASE}/pending`, { waitUntil: 'networkidle' })
+  await shot(page, '14-pending')
+
+  // 播放页：任意一个已入库的正片
   const fileId = await page.evaluate(async () => {
-    const res = await fetch('/api/v1/continue', { credentials: 'same-origin' })
+    const res = await fetch('/api/v1/tasks', { credentials: 'same-origin' })
     const data = await res.json()
-    return data.items?.[0]?.fileId ?? null
+    for (const t of data.tasks.filter((x) => x.status === 'completed')) {
+      const w = await (await fetch(`/api/v1/works/${t.workId}`, { credentials: 'same-origin' })).json()
+      for (const e of w.episodes) if (e.files.length) return e.files[0].id
+    }
+    return null
   })
   if (fileId) {
-    await page.goto(`${BASE}/play/${fileId}`, { waitUntil: 'networkidle' })
+    // 播放页的视频流一直在传输，等不到 networkidle
+    await page.goto(`${BASE}/play/${fileId}`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.player__video')
     await page.waitForTimeout(1500)
     await shot(page, '13-player')
@@ -150,7 +158,7 @@ async function mobile() {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
-  await page.waitForSelector('.hero__title')
+  await page.waitForSelector('.calendar')
   await shot(page, '20-mobile-home')
 
   const workId = await page.evaluate(async () => {

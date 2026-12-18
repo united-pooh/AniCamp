@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { img } from '../lib/art'
 import { accentOf } from '../lib/format'
 
 type Props = {
@@ -12,6 +13,9 @@ type Props = {
   focus?: number
   /** 只有竖版封面却要塞进 16:9 时：模糊铺底，避免裁出一条黑边 */
   backdrop?: boolean
+  /** 主图加载失败时换用的图（D22：单集封面没有时退回作品图） */
+  fallbackSrc?: string
+  fallbackBackdrop?: boolean
   children?: React.ReactNode
 }
 
@@ -27,25 +31,37 @@ export function Poster({
   className = '',
   focus = 0,
   backdrop = false,
+  fallbackSrc,
+  fallbackBackdrop = false,
   children,
 }: Props) {
-  const [failed, setFailed] = useState(false)
+  const [failures, setFailures] = useState(0)
+  useEffect(() => setFailures(0), [src])
   const color = accentOf(title, accent)
-  const showImage = src && !failed
+  const useFallback = failures === 1 || (!src && failures === 0)
+  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined)
+  const showImage = Boolean(current)
+  const isPrimary = failures === 0 && Boolean(src)
+  const isBackdrop = isPrimary ? backdrop : fallbackBackdrop
 
   return (
     <div
-      className={`poster poster--${ratio} ${backdrop ? 'poster--backdrop' : ''} ${className}`}
+      className={`poster poster--${ratio} ${isBackdrop ? 'poster--backdrop' : ''} ${className}`}
       style={{ '--accent-work': color } as React.CSSProperties}
     >
       {showImage ? (
         <img
-          src={src}
+          key={current}
+          src={current}
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
-          style={ratio === 'wide' && !backdrop ? { objectPosition: `${focus % 100}% ${(focus * 7) % 100}%` } : undefined}
+          onError={() => setFailures(isPrimary && fallbackSrc ? 1 : 2)}
+          style={
+            ratio === 'wide' && !isBackdrop && !isPrimary
+              ? { objectPosition: `${focus % 100}% ${(focus * 7) % 100}%` }
+              : undefined
+          }
         />
       ) : (
         <div className="poster__fallback" aria-hidden>

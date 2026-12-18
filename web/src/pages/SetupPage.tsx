@@ -19,9 +19,9 @@ export function SetupPage() {
     setError('')
     setBusy(true)
     try {
-      const { user, demoSeeded } = await api.setup({ username, password, archiveRoot })
+      const { user } = await api.setup({ username, password, archiveRoot })
       setUser(user)
-      if (demoSeeded) toast.push('正在预置演示下载，稍后首页会出现已下载的剧集', 'info')
+      toast.push('正在从 bgm 同步当季放送表，稍后首页的放送日历会出现内容', 'info')
       navigate('/', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : '设置失败')

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { Work } from '../api/types'
-import { seasonLabel, WEEKDAYS } from '../lib/format'
+import { COLLECTION_LABEL, seasonLabel, WEEKDAYS } from '../lib/format'
+import { WithCollectionMenu } from './CollectionMenu'
 import { Poster } from './Poster'
 
 type Props = {
@@ -14,10 +15,20 @@ export function WorkCard({ work, showWeekday = false }: Props) {
   const progressPct = stat.totalMain > 0 ? Math.round((stat.watchedMain / stat.totalMain) * 100) : 0
 
   return (
+    <WithCollectionMenu work={work}>
     <Link className="workcard" to={`/works/${work.id}`} aria-label={work.titleCn}>
       <div className="workcard__media">
         <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster">
-          {work.followed && <span className="badge badge--follow">追番中</span>}
+          {work.collection && (
+            <span className={`badge ${work.collection === 'doing' ? 'badge--follow' : 'badge--ghost'}`}>
+              {COLLECTION_LABEL[work.collection]}
+            </span>
+          )}
+          {work.favorite && (
+            <span className="badge badge--fav" aria-label="最爱">
+              ♥
+            </span>
+          )}
           {stat.downloadedMain > 0 && (
             <span className="badge badge--count">
               {stat.downloadedMain}/{stat.totalMain}
@@ -39,5 +50,6 @@ export function WorkCard({ work, showWeekday = false }: Props) {
         </span>
       </div>
     </Link>
+    </WithCollectionMenu>
   )
 }

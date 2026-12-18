@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Episode, Release, Work } from '../api/types'
-import { formatBytes, formatDate, langLabel } from '../lib/format'
+import { episodeTitle, formatAir, formatBytes, langLabel } from '../lib/format'
 import { Sheet } from './Sheet'
 
 type Props = {
@@ -10,12 +10,14 @@ type Props = {
   onClose: () => void
   onConfirm: (release: Release) => Promise<void> | void
   busy?: boolean
+  /** 正在后台从蜜柑拉发布 */
+  refreshing?: boolean
 }
 
 /**
  * 字幕组选择弹层（§7.3）：按语言分组，作品级偏好置顶高亮并带「上次使用」。
  */
-export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy }: Props) {
+export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, refreshing }: Props) {
   const releases = episode?.releases ?? []
   const pref = work.subgroupPref
 
@@ -25,7 +27,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy }:
       const ap = a.subgroup === pref ? 0 : 1
       const bp = b.subgroup === pref ? 0 : 1
       if (ap !== bp) return ap - bp
-      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
+      if (a.publishedAt !== b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1
       return a.subgroup.localeCompare(b.subgroup)
     })
     return list
@@ -54,7 +56,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy }:
     <Sheet
       open={open}
       onClose={onClose}
-      title={episode ? `选择字幕组 · ${episode.title}` : '选择字幕组'}
+      title={episode ? `选择字幕组 · ${episodeTitle(episode)}` : '选择字幕组'}
       subtitle={`${work.titleCn} · 下发后归档到「${work.seriesName ? `${work.seriesName} / ` : ''}${work.titleCn}」`}
       footer={
         <>
@@ -74,8 +76,12 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy }:
     >
       {ordered.length === 0 ? (
         <div className="empty">
-          <p className="empty__title">这一集还没有可用发布</p>
-          <p>接入蜜柑计划等下载源后，这里会列出可选字幕组。</p>
+          <p className="empty__title">{refreshing ? '正在从蜜柑拉取字幕组…' : '这一集还没有字幕组发布'}</p>
+          <p>
+            {refreshing
+              ? '蜜柑比较慢，通常要十几秒，拉到后这里会自动刷新。'
+              : '在看的番会按设置的间隔自动检测；也可以到作品页「下载源」里立即拉取，或检查是否已对应蜜柑番剧。'}
+          </p>
         </div>
       ) : (
         <div className="relgroups">
@@ -107,12 +113,13 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy }:
                           {r.taskStatus === 'downloading' && <span className="chip">下载中</span>}
                         </span>
                         <span className="rel__meta">
-                          {r.resolution} · {r.codec} · {r.source}
+                          {[r.resolution, r.codec, r.source].filter(Boolean).join(' · ') || '规格未标注'}
                         </span>
+                        {r.title && <span className="rel__raw clamp-2">{r.title}</span>}
                       </span>
                       <span className="rel__right">
                         <span className="mono">{formatBytes(r.sizeBytes)}</span>
-                        <span>{formatDate(r.publishedAt)}</span>
+                        <span>{formatAir(r.publishedAt, '')}</span>
                       </span>
                     </button>
                   )

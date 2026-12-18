@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 
 export type ToastKind = 'info' | 'success' | 'error'
-type Toast = { id: number; message: string; kind: ToastKind }
+export type ToastAction = { label: string; onClick: () => void }
+type Toast = { id: number; message: string; kind: ToastKind; action?: ToastAction }
 
-const ToastCtx = createContext<{ push: (message: string, kind?: ToastKind) => void }>({
+const ToastCtx = createContext<{ push: (message: string, kind?: ToastKind, action?: ToastAction) => void }>({
   push: () => {},
 })
 
@@ -17,13 +18,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const seq = useRef(0)
   const reduce = useReducedMotion()
 
-  const push = useCallback((message: string, kind: ToastKind = 'info') => {
-    const id = ++seq.current
-    setToasts((prev) => [...prev.slice(-3), { id, message, kind }])
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id))
-    }, 4200)
-  }, [])
+  const dismiss = useCallback((id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)), [])
+
+  const push = useCallback(
+    (message: string, kind: ToastKind = 'info', action?: ToastAction) => {
+      const id = ++seq.current
+      setToasts((prev) => [...prev.slice(-3), { id, message, kind, action }])
+      // 带操作（撤销）的提示多留一会儿
+      window.setTimeout(() => dismiss(id), action ? 8000 : 4200)
+    },
+    [dismiss],
+  )
 
   const value = useMemo(() => ({ push }), [push])
 
@@ -44,6 +49,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             >
               <span className="toast__dot" aria-hidden />
               <span>{t.message}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  className="toast__action"
+                  onClick={() => {
+                    t.action?.onClick()
+                    dismiss(t.id)
+                  }}
+                >
+                  {t.action.label}
+                </button>
+              )}
             </motion.div>
           ))}
         </AnimatePresence>
