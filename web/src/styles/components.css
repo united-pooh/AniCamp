@@ -321,11 +321,22 @@
   border: 1px solid var(--tint-active);
 }
 
+/* 「在看」是状态标记，不是主操作：底色保持中性，只用一个强调色圆点 */
 .badge--follow {
   left: 10px;
   top: 10px;
-  background: var(--accent-solid);
-  color: var(--accent-ink);
+  background: var(--glass);
+  color: var(--on-image);
+  border: 1px solid var(--tint-active);
+}
+
+.badge--follow::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 
 /* 「我的追番」右上角：本组集数 */

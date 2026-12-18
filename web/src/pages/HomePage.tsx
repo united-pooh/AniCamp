@@ -120,18 +120,23 @@ function Notices({ data }: { data: HomePayload }) {
       )}
       {data.pendingCount > 0 && (
         <Link className="notice notice--action" to="/pending">
-          <span className="notice__dot" aria-hidden />有 {data.pendingCount} 部番待确认：没对上蜜柑番剧，暂时查不到字幕组更新
+          <span className="notice__dot" aria-hidden />
+          <span className="notice__text">
+            有 {data.pendingCount} 部番待确认：没对上蜜柑番剧，暂时查不到字幕组更新
+          </span>
           <span className="notice__go">去处理 →</span>
         </Link>
       )}
       {failing.length > 0 && (
         <Link className="notice notice--danger notice--action" to="/settings#network">
           <span className="notice__dot" aria-hidden />
-          {failing
-            .slice(0, 2)
-            .map((f) => `${f.name}${f.viaProxy ? '经代理' : ''}不可达`)
-            .join('；')}
-          {failing.length > 2 ? ` 等 ${failing.length} 个数据源` : ''}
+          <span className="notice__text">
+            {failing
+              .slice(0, 2)
+              .map((f) => `${f.name}${f.viaProxy ? '经代理' : ''}不可达`)
+              .join('；')}
+            {failing.length > 2 ? ` 等 ${failing.length} 个数据源` : ''}
+          </span>
           <span className="notice__go">查看 →</span>
         </Link>
       )}

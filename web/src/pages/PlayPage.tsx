@@ -29,6 +29,7 @@ export function PlayPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const videoRef = useRef<HTMLVideoElement>(null)
+  const playerRef = useRef<HTMLDivElement>(null)
   const idleTimer = useRef<number | undefined>(undefined)
   const resumeAt = useRef<number | null>(null)
   const skipped = useRef<Set<string>>(new Set())
@@ -52,6 +53,10 @@ export function PlayPage() {
   const [pos, setPos] = useState(0)
   const [mediaDur, setMediaDur] = useState(0)
   const [idle, setIdle] = useState(false)
+  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [hoverAt, setHoverAt] = useState<{ x: number; t: number } | null>(null)
   const [panel, setPanel] = useState<'' | 'versions' | 'tracks' | 'mark'>('')
   const [sub, setSub] = useState<string | null>(null)
   const [segments, setSegments] = useState<SkipSegment[]>([])
@@ -216,6 +221,35 @@ export function PlayPage() {
     v.currentTime = Math.max(0, v.currentTime + delta)
   }, [])
 
+  // 音量 / 静音 / 全屏
+  const applyVolume = useCallback((next: number) => {
+    const v = videoRef.current
+    if (!v) return
+    const clamped = Math.max(0, Math.min(1, next))
+    v.volume = clamped
+    v.muted = clamped === 0
+    setVolume(clamped)
+    setMuted(v.muted)
+  }, [])
+
+  const toggleMute = useCallback(() => {
+    const v = videoRef.current
+    if (!v) return
+    v.muted = !v.muted
+    setMuted(v.muted)
+  }, [])
+
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void playerRef.current?.requestFullscreen?.()
+  }, [])
+
+  useEffect(() => {
+    const onFs = () => setFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFs)
+    return () => document.removeEventListener('fullscreenchange', onFs)
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
@@ -233,6 +267,22 @@ export function PlayPage() {
           e.preventDefault()
           seekBy(-5)
           break
+        case 'ArrowUp':
+          e.preventDefault()
+          applyVolume((videoRef.current?.volume ?? 1) + 0.1)
+          break
+        case 'ArrowDown':
+          e.preventDefault()
+          applyVolume((videoRef.current?.volume ?? 1) - 0.1)
+          break
+        case 'm':
+        case 'M':
+          toggleMute()
+          break
+        case 'f':
+        case 'F':
+          toggleFullscreen()
+          break
         case 'Escape':
           if (panel) setPanel('')
           else navigate(-1)
@@ -241,7 +291,7 @@ export function PlayPage() {
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [toggle, seekBy, navigate, panel])
+  }, [toggle, seekBy, navigate, panel, applyVolume, toggleMute, toggleFullscreen])
 
   // 字幕：内封（转成 WebVTT）+ 同一版本带的外挂字幕文件（E5）
   const subs: SubOption[] = useMemo(() => {
@@ -318,7 +368,11 @@ export function PlayPage() {
   const fmt = (t?: number) => (t === undefined ? '—' : formatDuration(t))
 
   return (
-    <div className={`player ${idle && !panel ? 'player--idle' : ''}`} onMouseMove={wake}>
+    <div
+      className={`player ${idle && !panel ? 'player--idle' : ''}`}
+      onMouseMove={wake}
+      ref={playerRef}
+    >
       <div className="player__stage">
         <video
           ref={videoRef}
@@ -503,6 +557,13 @@ export function PlayPage() {
           <div
             className="player__scrub"
             onClick={scrub}
+            onMouseMove={(e) => {
+              if (!dur) return
+              const rect = e.currentTarget.getBoundingClientRect()
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+              setHoverAt({ x: ratio * rect.width, t: ratio * dur })
+            }}
+            onMouseLeave={() => setHoverAt(null)}
             role="slider"
             aria-label="播放进度"
             aria-valuemin={0}
@@ -510,6 +571,11 @@ export function PlayPage() {
             aria-valuenow={Math.round(pos)}
             tabIndex={0}
           >
+            {hoverAt && (
+              <span className="player__scrub-tip mono" style={{ left: hoverAt.x }} aria-hidden>
+                {formatDuration(hoverAt.t)}
+              </span>
+            )}
             <div className="player__scrub-track">
               {segments.map((s) => (
                 <span
@@ -582,6 +648,34 @@ export function PlayPage() {
                 下一集 {next.label} →
               </button>
             )}
+            <span className="player__vol">
+              <button
+                type="button"
+                className="player__btn"
+                onClick={toggleMute}
+                aria-label={muted || volume === 0 ? '取消静音（M）' : '静音（M）'}
+              >
+                <Icon name={muted || volume === 0 ? 'mute' : 'volume'} size={18} />
+              </button>
+              <input
+                className="player__volrange"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                onChange={(e) => applyVolume(Number(e.target.value))}
+                aria-label="音量"
+              />
+            </span>
+            <button
+              type="button"
+              className="player__btn"
+              onClick={toggleFullscreen}
+              aria-label={fullscreen ? '退出全屏（F）' : '全屏（F）'}
+            >
+              <Icon name={fullscreen ? 'fullscreen-exit' : 'fullscreen'} size={18} />
+            </button>
           </div>
         </div>
       </div>

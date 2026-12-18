@@ -235,6 +235,11 @@
   line-height: 1.7;
 }
 
+/* 简介里的段落来自来源的 <br>，洗成纯文本后保留换行 */
+.work__summary {
+  white-space: pre-line;
+}
+
 .tagrow {
   display: flex;
   flex-wrap: wrap;
@@ -1176,21 +1181,51 @@
 }
 
 /* ---------- 作品页：收藏状态按钮、版本管理 ---------- */
+/* 收藏状态分裂按钮：底色与描边挂在外层，两半共用一个胶囊外形 */
 .statusbtn {
   position: relative;
   display: inline-flex;
+  border-radius: var(--radius-pill);
+  background: var(--tint-hover);
+  backdrop-filter: blur(var(--blur-md));
+  transition:
+    background var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
 }
 
-.statusbtn > .btn:first-child {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.statusbtn:hover {
+  background: var(--tint-active);
+}
+
+.statusbtn > .btn {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.statusbtn > .btn:hover:not(:disabled) {
+  background: transparent;
+}
+
+.statusbtn__main {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  padding-right: var(--space-3);
 }
 
 .statusbtn__caret {
   padding-inline: var(--space-3);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   border-left: 1px solid var(--line-strong);
+}
+
+.statusbtn--active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.statusbtn--active > .btn {
+  color: var(--accent);
 }
 
 .textarea {
@@ -1449,5 +1484,163 @@
 
   .page {
     padding-top: 72px;
+  }
+}
+
+/* ---------- 任务：紧凑行与分组 ---------- */
+.task__path {
+  opacity: 0.7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskgroup {
+  margin-top: 22px;
+}
+
+.taskgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 4px;
+  color: var(--text-dim);
+  font-size: var(--text-base);
+  font-weight: 600;
+  text-align: left;
+}
+
+.taskgroup__title {
+  color: var(--text);
+}
+
+.taskgroup__chev {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--text-faint);
+}
+
+.taskrows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.taskrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: border-color var(--dur) var(--ease);
+}
+
+.taskrow:hover {
+  border-color: var(--line-strong);
+}
+
+.taskrow__name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskrow__meta {
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (max-width: 767px) {
+  .taskrow {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .taskrow__meta {
+    display: none;
+  }
+}
+
+/* ---------- rail：两端渐隐，提示还能横滑 ---------- */
+.rail__viewport {
+  position: relative;
+}
+
+.rail__viewport::before,
+.rail__viewport::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 72px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.rail__viewport::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--bg), transparent);
+}
+
+.rail__viewport::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--bg), transparent);
+}
+
+.rail__viewport--left::before,
+.rail__viewport--right::after {
+  opacity: 1;
+}
+
+.rail__nav--hidden {
+  visibility: hidden;
+}
+
+/* notice 里的正文自己占满剩余宽度，操作按钮不被文字挤着换行 */
+.notice__text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 播放器：音量与进度悬停预览 ---------- */
+.player__vol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player__volrange {
+  width: 84px;
+  height: 4px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.player__scrub-tip {
+  position: absolute;
+  bottom: 22px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--glass-strong);
+  color: var(--on-image);
+  font-size: var(--text-xs);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .player__volrange {
+    display: none;
   }
 }
