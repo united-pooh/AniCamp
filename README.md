@@ -4,25 +4,41 @@
 
 ## 现状
 
-- 阶段：切片一（前端优先垂直切片）已跑通，主流程端到端可点通；其余功能树待后续切片。
-- 技术栈：Go 后端 + React/TypeScript 前端，自托管 Web。
-- 本轮不做：ffmpeg 转码、Docker 部署（用户 12-17 指示）。
+- 阶段：需求稿 v0.3 的功能已全部实现（2026-12-18）：中文命名与 bgm 真实数据、「我的追番 + 放送日历」首页、蜜柑 / 自定义 RSS 下载源、
+  更新检测与自动下载、收藏状态与最爱、网络代理、剧集封面、跳过片头片尾、转码播放与字幕音轨、bgm 账号同步、Docker 部署。
+- 技术栈：Go 后端 + React/TypeScript 前端，自托管 Web，Docker 单机部署。
+- 本机实测记录与待验证项放在本地 `memory/verify.md`（该目录只留本地，不入库）。
 
 ## 快速开始
 
-```bash
-# 服务端（默认监听 :8080，数据在 ./data）
-cd server && go run ./cmd/anicamp
+### Docker（推荐）
 
-# 前端构建产物由服务端托管；开发期可单独跑 Vite（5173，/api 代理到 8099）
+```bash
+# 先改 compose.yaml 里的 /path/to/anime（宿主机番剧目录），下载器也要挂同一路径
+docker compose up -d --build
+# 打开 http://localhost:8080，首次设置时归档根填 /data/archive
+```
+
+镜像自带 ffmpeg（转码 / 截帧 / 字幕）与 fpcalc（片头片尾指纹检测）。国内构建可把 `GOPROXY` 构建参数改成 `https://goproxy.cn,direct`。
+
+### 本机开发
+
+```bash
+# 服务端：数据放仓库根的 data/（已 gitignore），8080 被占用时换端口
+cd server && ANICAMP_DATA=../data ANICAMP_LISTEN=:8099 ANICAMP_WEB=../web/dist go run ./cmd/anicamp
+
+# 前端：构建产物由服务端托管；开发期也可以 npm run dev（5173，/api 代理到 8099）
 cd web && npm install && npm run build
 ```
 
-首次打开会引导创建管理员并设置归档根目录；随后自动预置几集演示下载（假下载器真实落盘），
-用于展示卡片状态，可在设置页一键清理。
+首次打开会引导创建管理员并设置归档根目录，然后自动从 bgm 同步当季放送表（约一分钟）。
+在放送日历里右键 / 长按海报，或在作品页点「在看」，这部番就会进入「我的追番」并开始检测字幕组更新。
+没有 qBittorrent / aria2 时，设置页的下载器选「fake」（演示下载器，会真实落盘一段演示视频）。
+
+需要代理时在设置页「网络与代理」里填：所有数据源（蜜柑、RSS、bgm、TMDB、AniList、AniSkip、bangumi-data、图片）走代理，下载器永远直连。
 
 环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`。
-国内网络请用 `GOPROXY=https://goproxy.cn,direct`。
+国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
 
 ## 文档
 
@@ -40,7 +56,6 @@ cd web && npm install && npm run build
 ```text
 AniCamp/
 ├─ docs/      设计与功能文档
-├─ memory/    项目状态：agents / plan / progress / verify / gotchas
 ├─ server/    Go 服务端：存储、元数据、归档索引、下载器适配、HTTP API
 ├─ web/       React + TypeScript 前端
 └─ data/      运行数据（已 gitignore）：SQLite + 归档目录
