@@ -1236,6 +1236,45 @@
   line-height: 1.5;
 }
 
+.batchrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(160px, 220px);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.batchrow__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.batchrow .select {
+  height: 34px;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.range .input {
+  width: 0;
+  flex: 1 1 0;
+}
+
+.merge {
+  grid-column: 1 / -1;
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
 .version {
   display: flex;
   flex-direction: column;

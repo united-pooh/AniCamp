@@ -96,7 +96,14 @@ export const api = {
   setFavorite: (id: number, favorite: boolean) => put<{ favorite: boolean }>(`/works/${id}/favorite`, { favorite }),
   workPrefs: (
     id: number,
-    b: { titleOverride?: string; autoDownload?: boolean; excludes?: string[]; subgroupPref?: string },
+    b: {
+      titleOverride?: string
+      autoDownload?: boolean
+      autoEpFrom?: number
+      autoEpTo?: number
+      excludes?: string[]
+      subgroupPref?: string
+    },
   ) => put<Work>(`/works/${id}/prefs`, b),
   workSources: (id: number) => req<WorkSources>(`/works/${id}/sources`),
   credits: (id: number) =>
@@ -109,6 +116,9 @@ export const api = {
     post<WorkSources>(`/works/${id}/sources/rss`, { url, isBackup }),
   deleteRSS: (id: number, rid: number) => del<WorkSources>(`/works/${id}/sources/rss/${rid}`),
   refreshWork: (id: number) => post<RefreshResult>(`/works/${id}/refresh`),
+  downloadMissing: (id: number, subgroup: string) =>
+    post<{ created: number; noRelease: number }>(`/works/${id}/download-missing`, { subgroup }),
+  mergeWork: (id: number, into: number) => post<{ workId: number }>(`/works/${id}/merge`, { into }),
   deleteWork: (id: number) => del<{ ok: boolean }>(`/works/${id}`),
   mikanSearch: (q: string) => req<{ candidates: SourceCandidate[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
   bgmSearch: (q: string) => req<{ results: BgmHit[] }>(`/bgm/search?q=${encodeURIComponent(q)}`),
