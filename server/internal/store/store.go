@@ -138,6 +138,15 @@ var migrations = [][]string{
 		   UNIQUE (file_id, kind, source)
 		 )`,
 	},
+	// v0.3.1：订阅规则的集数区间（D5）。0 表示不限。
+	{
+		`ALTER TABLE works ADD COLUMN auto_ep_from REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN auto_ep_to REAL NOT NULL DEFAULT 0`,
+	},
+	// 没有首播日期的关联作品曾被默认成「已完结」，导致没日期的集全算已播出。
+	{
+		`UPDATE works SET status = 'NOT_YET_RELEASED' WHERE bgm_subject_id > 0 AND air_date = '' AND status = 'FINISHED'`,
+	},
 }
 
 const schema = `

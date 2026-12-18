@@ -169,9 +169,17 @@ func (t *Tracker) autoDownload(ctx context.Context, w *store.Work, fresh []store
 		}
 	}
 	active, _ := t.st.ActiveTasksByEpisode(w.ID)
+	eps, _ := t.st.ListEpisodes(w.ID)
+	epNo := map[int64]float64{}
+	for _, e := range eps {
+		if e.Type == store.EpMain {
+			epNo[e.ID] = e.EpNo
+		}
+	}
 	byEp := map[int64][]store.Release{}
 	for _, r := range fresh {
-		if r.Subgroup == w.SubgroupPref {
+		n, isMain := epNo[r.EpisodeID]
+		if r.Subgroup == w.SubgroupPref && isMain && InAutoRange(w, n) {
 			byEp[r.EpisodeID] = append(byEp[r.EpisodeID], r)
 		}
 	}
@@ -221,4 +229,78 @@ func PickRelease(rels []store.Release) store.Release {
 		return sorted[i].PublishedAt > sorted[j].PublishedAt
 	})
 	return sorted[0]
+}
+
+// InAutoRange 判断某集是否在作品的自动下载集数区间里（D5；0 表示不限）。
+func InAutoRange(w *store.Work, epNo float64) bool {
+	if w.AutoEpFrom > 0 && epNo < w.AutoEpFrom {
+		return false
+	}
+	if w.AutoEpTo > 0 && epNo > w.AutoEpTo {
+		return false
+	}
+	return true
+}
+
+// MissingResult 是一次「补下缺的集」的结果。
+type MissingResult struct {
+	Created   int `json:"created"`   // 下发了几集
+	NoRelease int `json:"noRelease"` // 选定的字幕组没发布这一集
+}
+
+// DownloadMissing 下载一部作品已播出、还没下载、也没看过的正片（§8.1 系列批量下发：逐部选字幕组）。
+// subgroup 为空时每集挑最合适的版本；指定了字幕组就只用它，没发布的集计入 NoRelease，不偷偷换组。
+func (t *Tracker) DownloadMissing(ctx context.Context, userID, workID int64, subgroup string) (*MissingResult, error) {
+	w, err := t.st.GetWork(workID)
+	if err != nil {
+		return nil, err
+	}
+	eps, err := t.st.ListEpisodes(workID)
+	if err != nil {
+		return nil, err
+	}
+	files, _ := t.st.ListFilesByWork(workID)
+	hasFile := map[int64]bool{}
+	for _, f := range files {
+		if f.Role == store.RoleMain {
+			hasFile[f.EpisodeID] = true
+		}
+	}
+	prog, _ := t.st.ProgressForWork(userID, workID)
+	finished := map[int64]bool{}
+	for _, p := range prog {
+		if p.Finished {
+			finished[p.EpisodeID] = true
+		}
+	}
+	active, _ := t.st.ActiveTasksByEpisode(workID)
+	releases, _ := t.st.ListReleasesForWork(workID)
+	now := time.Now()
+	res := &MissingResult{}
+	for _, e := range eps {
+		if e.Type != store.EpMain || hasFile[e.ID] || finished[e.ID] || !aired(e, w, now) {
+			continue
+		}
+		if _, busy := active[e.ID]; busy {
+			continue
+		}
+		var pool []store.Release
+		for _, r := range releases[e.ID] {
+			if subgroup == "" || r.Subgroup == subgroup {
+				pool = append(pool, r)
+			}
+		}
+		if len(pool) == 0 {
+			res.NoRelease++
+			continue
+		}
+		best := PickRelease(pool)
+		if _, err := t.tasks.Create(ctx, tasks.CreateRequest{
+			WorkID: workID, EpisodeID: e.ID, ReleaseID: best.ID, Downloader: t.downloader(),
+		}); err != nil {
+			return res, err
+		}
+		res.Created++
+	}
+	return res, nil
 }

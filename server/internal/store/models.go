@@ -79,6 +79,8 @@ type Work struct {
 	MalID            int64             `json:"malId"`
 	AirEnd           string            `json:"airEnd"`
 	AutoDownload     bool              `json:"autoDownload"`
+	AutoEpFrom       float64           `json:"autoEpFrom"` // 自动下载只管这个集数区间（D5），0 = 不限
+	AutoEpTo         float64           `json:"autoEpTo"`
 	Excludes         []string          `json:"excludes"`
 	SourceState      string            `json:"sourceState"` // '' 未对应 / ok / pending 待确认
 	SourceCandidates []SourceCandidate `json:"sourceCandidates"`
