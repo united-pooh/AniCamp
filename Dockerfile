@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# AniCamp 单机镜像（G1）：前端构建产物 + Go 服务端 + ffmpeg（转码 / 截帧 / 字幕）+ fpcalc（片头片尾指纹检测）。
+
+FROM node:24-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+FROM golang:1.26-alpine AS server
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV CGO_ENABLED=0 GOPROXY=${GOPROXY}
+WORKDIR /src/server
+COPY server/go.mod server/go.sum ./
+RUN go mod download
+COPY server/ ./
+RUN go build -trimpath -ldflags="-s -w" -o /out/anicamp ./cmd/anicamp
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools ca-certificates tzdata \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=server /out/anicamp /usr/local/bin/anicamp
+COPY --from=web /src/web/dist /app/web
+ENV ANICAMP_DATA=/config \
+    ANICAMP_LISTEN=:8080 \
+    ANICAMP_WEB=/app/web \
+    TZ=Asia/Shanghai
+VOLUME ["/config"]
+EXPOSE 8080
+ENTRYPOINT ["anicamp"]

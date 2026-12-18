@@ -1,0 +1,12 @@
+.git
+data
+deploy
+**/node_modules
+web/dist
+server/data
+memory
+docs
+.agent
+.claude
+.codegraph
+.worktrees

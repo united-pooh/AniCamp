@@ -1,0 +1,38 @@
+# AniCamp 单机部署（G1 / G2）。
+#
+# 路径映射要点：归档根在 AniCamp 容器和下载器容器里必须是「同一个路径」，
+# 因为下发任务时 AniCamp 把归档目录直接交给下载器当保存路径（D7 / D9：直接落盘，不搬移）。
+# 下面两个服务都把宿主机的番剧目录挂到 /data/archive，首次设置时归档根就填 /data/archive。
+services:
+  anicamp:
+    build:
+      context: .
+      # 国内构建可改成 https://goproxy.cn,direct
+      args:
+        GOPROXY: https://proxy.golang.org,direct
+    image: anicamp:latest
+    container_name: anicamp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - ./deploy/config:/config # 数据库、缓存（封面 / 转码 / 字幕）、备份
+      - /path/to/anime:/data/archive # 归档根：改成宿主机上的番剧目录
+
+  # 可选：和 AniCamp 挂同一个归档目录的 qBittorrent。设置页下载器地址填 http://qbittorrent:8081
+  # qbittorrent:
+  #   image: lscr.io/linuxserver/qbittorrent:latest
+  #   container_name: qbittorrent
+  #   restart: unless-stopped
+  #   environment:
+  #     WEBUI_PORT: "8081"
+  #     TZ: Asia/Shanghai
+  #   ports:
+  #     - "8081:8081"
+  #     - "6881:6881"
+  #     - "6881:6881/udp"
+  #   volumes:
+  #     - ./deploy/qbittorrent:/config
+  #     - /path/to/anime:/data/archive
