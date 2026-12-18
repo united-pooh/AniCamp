@@ -298,10 +298,13 @@ export function WorkPage() {
               <Icon name="play" size={16} />
               {primaryLabel}
             </button>
-            <div className="statusbtn" ref={statusRef}>
+            <div
+              className={`statusbtn ${work.collection ? 'statusbtn--active' : ''}`}
+              ref={statusRef}
+            >
               <button
                 type="button"
-                className={`btn btn--ghost btn--lg ${work.collection ? 'btn--active' : ''}`}
+                className="btn btn--lg statusbtn__main"
                 onClick={() => (work.collection ? setStatusMenu((v) => !v) : collection.status.mutate('doing'))}
                 aria-haspopup={work.collection ? 'menu' : undefined}
                 aria-expanded={work.collection ? statusMenu : undefined}
@@ -311,7 +314,7 @@ export function WorkPage() {
               </button>
               <button
                 type="button"
-                className="btn btn--ghost btn--lg statusbtn__caret"
+                className="btn btn--lg statusbtn__caret"
                 aria-label="选择收藏状态"
                 aria-haspopup="menu"
                 aria-expanded={statusMenu}
@@ -512,7 +515,7 @@ export function WorkPage() {
             </button>
             {openInfo.summary && (
               <div className="accordion__panel">
-                {work.summary || '暂无简介。'}
+                <p className="work__summary">{work.summary || '暂无简介。'}</p>
                 {work.tags.length > 0 && (
                   <div className="tagrow" style={{ marginTop: 14 }}>
                     {work.tags.map((t) => (
