@@ -52,6 +52,7 @@ type BangumiData struct {
 	hub    *netx.Hub
 	status *netx.StatusBoard
 	path   string
+	URL    string // 默认 BangumiDataURL；测试时换成本地模拟服务
 
 	mu       sync.RWMutex
 	byBgm    map[int64]BDEntry
@@ -59,7 +60,7 @@ type BangumiData struct {
 }
 
 func NewBangumiData(hub *netx.Hub, status *netx.StatusBoard, cacheDir string) *BangumiData {
-	return &BangumiData{hub: hub, status: status, path: filepath.Join(cacheDir, "bangumi-data.json")}
+	return &BangumiData{hub: hub, status: status, path: filepath.Join(cacheDir, "bangumi-data.json"), URL: BangumiDataURL}
 }
 
 // Ensure 保证映射可用：缓存新鲜就读缓存，否则经数据源客户端下载。
@@ -90,7 +91,7 @@ func (b *BangumiData) Ensure(ctx context.Context) error {
 }
 
 func (b *BangumiData) download(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, BangumiDataURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.URL, nil)
 	if err != nil {
 		return err
 	}

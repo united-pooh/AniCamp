@@ -37,6 +37,9 @@ type Service struct {
 
 	ffmpeg, ffprobe, fpcalc string
 
+	// TMDB 接口与图片地址（测试时换成本地模拟服务）
+	tmdbAPI, tmdbImg string
+
 	mu         sync.Mutex
 	stillsAt   map[int64]time.Time
 	aniskipAt  map[int64]time.Time
@@ -50,6 +53,7 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		st: st, hub: hub, status: status, cacheDir: cacheDir, tmdbKey: tmdbKey,
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
 		hls: map[string]*hlsJob{}, coverLocks: map[int64]*sync.Mutex{},
+		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p",
 	}
 	m.ffmpeg, _ = exec.LookPath("ffmpeg")
 	m.ffprobe, _ = exec.LookPath("ffprobe")
@@ -139,7 +143,7 @@ func (m *Service) fetchStills(ctx context.Context, w *store.Work, key string) er
 	if id == 0 {
 		return nil
 	}
-	base := "https://api.themoviedb.org/3"
+	base := m.tmdbAPI
 	if w.BannerURL == "" {
 		raw, code, err := m.get(ctx, TMDBSourceName, fmt.Sprintf("%s/%s/%d?api_key=%s&language=zh-CN", base, kind, id, key), 2<<20)
 		if err == nil && code == http.StatusOK {
@@ -147,7 +151,7 @@ func (m *Service) fetchStills(ctx context.Context, w *store.Work, key string) er
 				Backdrop string `json:"backdrop_path"`
 			}
 			if json.Unmarshal(raw, &d) == nil && d.Backdrop != "" {
-				_ = m.st.SetBanner(w.ID, "https://image.tmdb.org/t/p/w1280"+d.Backdrop)
+				_ = m.st.SetBanner(w.ID, m.tmdbImg+"/w1280"+d.Backdrop)
 			}
 		}
 	}
@@ -177,7 +181,7 @@ func (m *Service) fetchStills(ctx context.Context, w *store.Work, key string) er
 		}
 		for _, e := range eps {
 			if e.Type == store.EpMain && int(e.EpNo) == te.EpisodeNumber && e.StillURL == "" {
-				_ = m.st.SetEpisodeStill(e.ID, "https://image.tmdb.org/t/p/w780"+te.Still)
+				_ = m.st.SetEpisodeStill(e.ID, m.tmdbImg+"/w780"+te.Still)
 			}
 		}
 	}
