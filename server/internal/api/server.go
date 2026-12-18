@@ -119,6 +119,8 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/works/{id}/sources/rss", s.auth(http.HandlerFunc(s.handleAddRSS)))
 	m.Handle("DELETE /api/v1/works/{id}/sources/rss/{rid}", s.auth(http.HandlerFunc(s.handleDeleteRSS)))
 	m.Handle("POST /api/v1/works/{id}/refresh", s.auth(http.HandlerFunc(s.handleRefreshWork)))
+	m.Handle("POST /api/v1/works/{id}/download-missing", s.auth(http.HandlerFunc(s.handleDownloadMissing)))
+	m.Handle("POST /api/v1/works/{id}/merge", s.auth(http.HandlerFunc(s.handleMergeWork)))
 	m.Handle("DELETE /api/v1/works/{id}", s.auth(http.HandlerFunc(s.handleDeleteWork)))
 	m.Handle("GET /api/v1/mikan/search", s.auth(http.HandlerFunc(s.handleMikanSearch)))
 	m.Handle("GET /api/v1/bgm/search", s.auth(http.HandlerFunc(s.handleBgmSearch)))

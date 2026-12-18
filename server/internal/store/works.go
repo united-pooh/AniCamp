@@ -26,7 +26,8 @@ const workColumns = `w.id, COALESCE(w.series_id,0), COALESCE(s.name,''), w.sort_
  w.episodes_count, w.summary, w.tags, w.rating, w.popularity,
  w.studio, w.format, w.status, w.subgroup_pref,
  w.title_override, w.mikan_id, w.tmdb_id, w.mal_id, w.air_end, w.auto_download, w.exclude_json,
- w.source_state, w.source_candidates, w.source_error, w.releases_at, w.synced_at, w.episodes_at`
+ w.source_state, w.source_candidates, w.source_error, w.releases_at, w.synced_at, w.episodes_at,
+ w.auto_ep_from, w.auto_ep_to`
 
 const workFrom = `FROM works w LEFT JOIN series s ON s.id = w.series_id`
 
@@ -44,6 +45,7 @@ func scanWork(sc rowScanner) (*Work, error) {
 		&w.Studio, &w.Format, &w.Status, &w.SubgroupPref,
 		&w.TitleOverride, &w.MikanID, &w.TmdbID, &w.MalID, &w.AirEnd, &auto, &excludes,
 		&w.SourceState, &candidates, &w.SourceError, &w.ReleasesAt, &w.SyncedAt, &w.EpisodesAt,
+		&w.AutoEpFrom, &w.AutoEpTo,
 	)
 	if err != nil {
 		return nil, err
@@ -227,6 +229,8 @@ func (s *Store) SetSubgroupPref(workID int64, subgroup string) error {
 type WorkPrefs struct {
 	TitleOverride *string   `json:"titleOverride"`
 	AutoDownload  *bool     `json:"autoDownload"`
+	AutoEpFrom    *float64  `json:"autoEpFrom"`
+	AutoEpTo      *float64  `json:"autoEpTo"`
 	Excludes      *[]string `json:"excludes"`
 	SubgroupPref  *string   `json:"subgroupPref"`
 }
@@ -241,6 +245,26 @@ func (s *Store) UpdateWorkPrefs(workID int64, p WorkPrefs) error {
 	if p.AutoDownload != nil {
 		if _, err := s.db.Exec(`UPDATE works SET auto_download = ?, updated_at = ? WHERE id = ?`,
 			boolInt(*p.AutoDownload), now(), workID); err != nil {
+			return err
+		}
+	}
+	if p.AutoEpFrom != nil || p.AutoEpTo != nil {
+		w, err := s.GetWork(workID)
+		if err != nil {
+			return err
+		}
+		from, to := w.AutoEpFrom, w.AutoEpTo
+		if p.AutoEpFrom != nil {
+			from = *p.AutoEpFrom
+		}
+		if p.AutoEpTo != nil {
+			to = *p.AutoEpTo
+		}
+		if from < 0 || to < 0 || (to > 0 && from > to) {
+			return fmt.Errorf("集数区间无效：起始集不能大于结束集")
+		}
+		if _, err := s.db.Exec(`UPDATE works SET auto_ep_from = ?, auto_ep_to = ?, updated_at = ? WHERE id = ?`,
+			from, to, now(), workID); err != nil {
 			return err
 		}
 	}

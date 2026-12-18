@@ -912,3 +912,57 @@ func (s *Server) handleCreateSeries(w http.ResponseWriter, r *http.Request) {
 	_ = s.st.DeleteEmptySeries()
 	writeJSON(w, http.StatusOK, map[string]any{"id": id})
 }
+
+// handleDownloadMissing 补下一部作品缺的集（§8.1 系列批量下发，逐部选字幕组）。
+func (s *Server) handleDownloadMissing(w http.ResponseWriter, r *http.Request) {
+	u := userFrom(r.Context())
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	var req struct {
+		Subgroup string `json:"subgroup"`
+	}
+	_ = readJSON(r, &req)
+	res, err := s.tracker.DownloadMissing(r.Context(), u.ID, id, strings.TrimSpace(req.Subgroup))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// handleMergeWork 把这部作品并到另一部（B2 关联合并），文件不动、目录不变，然后重写目标作品的 manifest。
+func (s *Server) handleMergeWork(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	var req struct {
+		Into int64 `json:"into"`
+	}
+	if err := readJSON(r, &req); err != nil || req.Into <= 0 {
+		writeErr(w, http.StatusBadRequest, "目标作品无效")
+		return
+	}
+	if err := s.st.MergeWorks(id, req.Into); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if target, err := s.st.GetWork(req.Into); err == nil {
+		dirs := map[string]bool{}
+		all, _ := s.st.ListTasks("")
+		for _, t := range all {
+			if t.WorkID == req.Into && t.SavePath != "" {
+				dirs[t.SavePath] = true
+			}
+		}
+		for dir := range dirs {
+			_ = s.tasks.WriteManifest(target, dir)
+		}
+	}
+	_ = s.st.DeleteEmptySeries()
+	writeJSON(w, http.StatusOK, map[string]any{"workId": req.Into})
+}
