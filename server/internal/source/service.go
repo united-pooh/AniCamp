@@ -24,7 +24,7 @@ type Service struct {
 	globalExcludes func() []string
 
 	mu       sync.Mutex
-	inflight map[int64]chan struct{}
+	inflight map[int64]*inflightRefresh
 }
 
 func NewService(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, mikanDomain func() string, globalExcludes func() []string) *Service {
@@ -35,7 +35,7 @@ func NewService(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, mikanD
 		hub:            hub,
 		status:         status,
 		globalExcludes: globalExcludes,
-		inflight:       map[int64]chan struct{}{},
+		inflight:       map[int64]*inflightRefresh{},
 	}
 }
 
@@ -138,27 +138,38 @@ type RefreshResult struct {
 	Errors      []string        `json:"errors"`
 }
 
-// Refresh 拉这部作品所有下载源的发布并写进库。同一作品同时只跑一份。
+type inflightRefresh struct {
+	done chan struct{}
+	res  *RefreshResult
+	err  error
+}
+
+// Refresh 拉这部作品所有下载源的发布并写进库。同一作品同时只跑一份；
+// 后来的调用等那一份跑完并拿到同一个结果（否则「立即拉取」会显示「拉到 0 条」的假结果）。
 func (s *Service) Refresh(ctx context.Context, workID int64) (*RefreshResult, error) {
 	s.mu.Lock()
-	if ch, ok := s.inflight[workID]; ok {
+	if run, ok := s.inflight[workID]; ok {
 		s.mu.Unlock()
 		select {
-		case <-ch:
+		case <-run.done:
+			return run.res, run.err
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		return &RefreshResult{WorkID: workID}, nil
 	}
-	ch := make(chan struct{})
-	s.inflight[workID] = ch
+	run := &inflightRefresh{done: make(chan struct{})}
+	s.inflight[workID] = run
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.inflight, workID)
-		close(ch)
-		s.mu.Unlock()
-	}()
+	res, err := s.refresh(ctx, workID)
+	s.mu.Lock()
+	run.res, run.err = res, err
+	delete(s.inflight, workID)
+	close(run.done)
+	s.mu.Unlock()
+	return res, err
+}
+
+func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, error) {
 
 	w, err := s.st.GetWork(workID)
 	if err != nil {

@@ -1,6 +1,10 @@
 package catalog
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/united-pooh/anicamp/server/internal/meta"
+)
 
 func TestSeriesName(t *testing.T) {
 	cases := map[string]string{
@@ -18,5 +22,23 @@ func TestSeriesName(t *testing.T) {
 		if got := SeriesName(in); got != want {
 			t.Errorf("SeriesName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestWorkStatusFromSubjectDate(t *testing.T) {
+	s := &Syncer{bd: &BangumiData{}}
+	cases := map[string]string{
+		"":           "NOT_YET_RELEASED", // 还没定档：不能当成已完结，否则没日期的集全算「已播出」
+		"2099-01-01": "NOT_YET_RELEASED",
+		"2010-04-01": "FINISHED",
+	}
+	for date, want := range cases {
+		w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x", Date: date}, importOpts{})
+		if w.Status != want {
+			t.Errorf("date %q → %s, want %s", date, w.Status, want)
+		}
+	}
+	if w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x"}, importOpts{airing: true}); w.Status != "RELEASING" {
+		t.Errorf("airing → %s", w.Status)
 	}
 }

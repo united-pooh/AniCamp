@@ -198,26 +198,44 @@ func (a *Aria2) Get(ctx context.Context, id string) (*Task, error) {
 	}, nil
 }
 
+// 暂停 / 恢复 / 删除都要作用在「当前真正在跑的」任务上：种子链接或磁链任务拿到元数据后，
+// aria2 会另起一个 gid（followedBy），原来那个已经结束了。
 func (a *Aria2) Pause(ctx context.Context, id string) error {
-	return a.call(ctx, "aria2.pause", []any{id}, nil)
+	st, err := a.status(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.call(ctx, "aria2.pause", []any{st.GID}, nil)
 }
 
 func (a *Aria2) Resume(ctx context.Context, id string) error {
-	return a.call(ctx, "aria2.unpause", []any{id}, nil)
-}
-
-func (a *Aria2) Remove(ctx context.Context, id string, deleteFiles bool) error {
-	method := "aria2.remove"
-	if deleteFiles {
-		method = "aria2.forceRemove"
-	}
-	if err := a.call(ctx, method, []any{id}, nil); err != nil {
+	st, err := a.status(ctx, id)
+	if err != nil {
 		return err
 	}
-	if deleteFiles {
-		// aria2 的 remove 不会删已落盘文件，这里按任务目录清理由上层决定；
-		// 保守起见只删该任务登记的文件，避免误删归档目录。
-		return nil
+	return a.call(ctx, "aria2.unpause", []any{st.GID}, nil)
+}
+
+// Remove 停掉任务并清掉 aria2 里的记录。已落盘的文件由上层按索引决定删不删（C8），这里不动磁盘。
+func (a *Aria2) Remove(ctx context.Context, id string, deleteFiles bool) error {
+	st, err := a.status(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch st.Status {
+	case "active", "waiting", "paused":
+		method := "aria2.remove"
+		if deleteFiles {
+			method = "aria2.forceRemove"
+		}
+		if err := a.call(ctx, method, []any{st.GID}, nil); err != nil {
+			return err
+		}
+	}
+	// 已完成 / 出错 / 已停止的任务只剩结果记录；停止刚发出时记录可能还在收尾，清不掉不算失败
+	_ = a.call(ctx, "aria2.removeDownloadResult", []any{st.GID}, nil)
+	if st.GID != id {
+		_ = a.call(ctx, "aria2.removeDownloadResult", []any{id}, nil)
 	}
 	return nil
 }

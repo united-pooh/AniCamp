@@ -74,12 +74,12 @@ func main() {
 		}
 		return root, nil
 	})
-	svc.Preparse = func(ctx context.Context, torrentURL string) ([]string, error) {
+	svc.Preparse = func(ctx context.Context, torrentURL string) ([]string, string, error) {
 		ti, err := source.FetchTorrent(ctx, hub, status, torrentURL)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		return ti.Files, nil
+		return ti.Files, ti.Infohash, nil
 	}
 
 	bgmClient := bgm.New(hub, status, setting("bgmToken"))
