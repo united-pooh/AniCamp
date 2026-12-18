@@ -183,16 +183,27 @@ func (q *QBit) Add(ctx context.Context, req AddRequest) (string, error) {
 	if h := magnetHash(req.Magnet); h != "" {
 		return h, nil
 	}
-	info, err := q.torrentsInfo(ctx, "")
-	if err != nil {
-		return "", err
-	}
-	for i := len(info) - 1; i >= 0; i-- {
-		if info[i].Name == req.Name || strings.Contains(info[i].SavePath, req.SavePath) {
-			return info[i].Hash, nil
+	// 种子链接由 qB 异步下载，任务要过一会儿才出现在列表里：按保存目录回查，最多等 15 秒。
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		info, err := q.torrentsInfo(ctx, "")
+		if err != nil {
+			return "", err
+		}
+		for i := len(info) - 1; i >= 0; i-- {
+			if info[i].Name == req.Name || strings.TrimRight(info[i].SavePath, "/") == strings.TrimRight(req.SavePath, "/") {
+				return info[i].Hash, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("qBittorrent 已受理但未能定位任务：%s", req.Name)
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	return "", fmt.Errorf("qBittorrent 已受理但未能定位任务：%s", req.Name)
 }
 
 type qbTorrent struct {

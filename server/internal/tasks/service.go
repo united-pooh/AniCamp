@@ -28,8 +28,8 @@ type Service struct {
 	reg    *downloader.Registry
 	rootFn func() (string, error)
 
-	// Preparse 经数据源客户端拉 .torrent 取文件清单（D3 种子内容预解析）；nil 时按单集合成。
-	Preparse func(ctx context.Context, torrentURL string) ([]string, error)
+	// Preparse 经数据源客户端拉 .torrent 取文件清单与 infohash（D3 种子内容预解析）；nil 时按单集合成。
+	Preparse func(ctx context.Context, torrentURL string) (files []string, infohash string, err error)
 
 	mu       sync.Mutex
 	indexing map[int64]bool
@@ -110,9 +110,16 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 	}
 
 	files := req.Files
-	if len(files) == 0 && rel.TorrentURL != "" && s.Preparse != nil {
-		if list, err := s.Preparse(ctx, rel.TorrentURL); err == nil && len(list) > 0 {
-			files = list
+	infohash := rel.Infohash
+	if rel.TorrentURL != "" && s.Preparse != nil && (len(files) == 0 || infohash == "") {
+		if list, hash, err := s.Preparse(ctx, rel.TorrentURL); err == nil {
+			if len(files) == 0 && len(list) > 0 {
+				files = list
+			}
+			if infohash == "" {
+				// 自定义 RSS 的种子链接常常不带 infohash；有了它下载器才能立刻定位任务
+				infohash = hash
+			}
 		}
 	}
 	if len(files) == 0 {
@@ -127,7 +134,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		SavePath:   savePath,
 		Magnet:     rel.Magnet,
 		TorrentURL: rel.TorrentURL,
-		Infohash:   rel.Infohash,
+		Infohash:   infohash,
 		Category:   "anicamp",
 		Files:      files,
 	})

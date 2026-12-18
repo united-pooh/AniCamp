@@ -298,7 +298,8 @@ func (s *Syncer) workFromSubject(sub *meta.Subject, o importOpts) *store.Work {
 	switch {
 	case o.airing:
 		w.Status = "RELEASING"
-	case sub.Date != "" && sub.Date > time.Now().Format("2006-01-02"):
+	case sub.Date == "" || sub.Date > time.Now().Format("2006-01-02"):
+		// 还没定档（没有首播日期）也算未开播，否则没日期的集会被当成「已播出」
 		w.Status = "NOT_YET_RELEASED"
 	default:
 		w.Status = "FINISHED"
