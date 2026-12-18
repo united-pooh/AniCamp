@@ -315,6 +315,8 @@ export type Task = {
   subgroup: string
   resolution: string
   logicalName: string
+  /** 这个任务已入库的文件数（>0 时「只删任务」会让文件失去归档路径） */
+  fileCount: number
 }
 
 export type Proxy = { url: string; username: string; password: string }

@@ -16,6 +16,25 @@ import (
 type taskDTO struct {
 	store.Task
 	LogicalName string `json:"logicalName"`
+	FileCount   int    `json:"fileCount"`
+}
+
+func (s *Server) taskDTOs(list []store.Task) []taskDTO {
+	counts, _ := s.st.FileCountsByTask()
+	out := make([]taskDTO, 0, len(list))
+	for _, t := range list {
+		d := withLogicalName(t)
+		d.FileCount = counts[t.ID]
+		out = append(out, d)
+	}
+	return out
+}
+
+func (s *Server) taskDTO(t store.Task) taskDTO {
+	counts, _ := s.st.FileCountsByTask()
+	d := withLogicalName(t)
+	d.FileCount = counts[t.ID]
+	return d
 }
 
 func withLogicalName(t store.Task) taskDTO {
@@ -42,10 +61,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	out := make([]taskDTO, 0, len(list))
-	for _, t := range list {
-		out = append(out, withLogicalName(t))
-	}
+	out := s.taskDTOs(list)
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
 }
 
@@ -64,7 +80,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, withLogicalName(*t))
+	writeJSON(w, http.StatusCreated, s.taskDTO(*t))
 }
 
 func (s *Server) handleTaskOp(op string) http.HandlerFunc {
@@ -91,7 +107,7 @@ func (s *Server) handleTaskOp(op string) http.HandlerFunc {
 			writeErr(w, http.StatusNotFound, "任务不存在")
 			return
 		}
-		writeJSON(w, http.StatusOK, withLogicalName(*t))
+		writeJSON(w, http.StatusOK, s.taskDTO(*t))
 	}
 }
 

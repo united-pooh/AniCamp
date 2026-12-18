@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/catalog"
+	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
@@ -68,6 +69,7 @@ func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
 	for _, w := range works {
 		c := cols[w.ID]
 		w.Collection, w.Favorite = c.Status, c.Favorite
+		w.Summary = meta.PlainText(w.Summary) // 历史行可能存着来源夹带的 HTML
 		d := workDTO{Work: w, Stat: stats[w.ID]}
 		d.Stat.WorkID = w.ID
 		out = append(out, d)
@@ -339,6 +341,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	eps := make([]episodeDTO, 0, len(episodes))
 	for _, e := range episodes {
+		e.Summary = meta.PlainText(e.Summary)
 		dto := episodeDTO{
 			Episode:  e,
 			Releases: releases[e.ID],
