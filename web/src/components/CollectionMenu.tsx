@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { CollectionStatus, Work } from '../api/types'
 import { COLLECTION_LABEL, COLLECTION_ORDER } from '../lib/format'
+import { Icon } from './Icon'
 import { useToast } from './Toast'
 
 /** 收藏状态与最爱的修改（D26），改完刷新所有用到作品状态的查询。 */
@@ -35,17 +37,55 @@ export function useCollection(work: Pick<Work, 'id' | 'titleCn'>) {
 type MenuProps = {
   work: Work
   onClose: () => void
-  style?: React.CSSProperties
+  /** 贴着哪个元素展开（下拉菜单） */
+  anchor?: React.RefObject<HTMLElement | null>
+  /** 直接指定视口坐标（右键 / 长按菜单） */
+  at?: { x: number; y: number }
 }
 
-/** 状态菜单：五种收藏状态 + 清除 + 最爱。 */
-export function CollectionMenu({ work, onClose, style }: MenuProps) {
+/**
+ * 状态菜单：五种收藏状态 + 清除 + 最爱。
+ * 挂到 body 上，避免被 hero / rail 的 overflow: hidden 裁掉。
+ */
+export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
   const { status, favorite } = useCollection(work)
   const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const gap = 8
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    let left: number
+    let top: number
+    if (at) {
+      left = at.x
+      top = at.y
+    } else if (anchor?.current) {
+      const r = anchor.current.getBoundingClientRect()
+      left = r.left
+      top = r.bottom + 6
+      if (top + h > vh - gap) top = Math.max(gap, r.top - h - 6)
+    } else {
+      left = gap
+      top = gap
+    }
+    setPos({
+      left: Math.max(gap, Math.min(left, vw - w - gap)),
+      top: Math.max(gap, Math.min(top, vh - h - gap)),
+    })
+  }, [at, anchor])
 
   useEffect(() => {
     const onDown = (e: MouseEvent | TouchEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+      const target = e.target as Node
+      if (ref.current?.contains(target)) return
+      if (anchor?.current?.contains(target)) return
+      onClose()
     }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     document.addEventListener('mousedown', onDown)
@@ -57,10 +97,18 @@ export function CollectionMenu({ work, onClose, style }: MenuProps) {
       document.removeEventListener('touchstart', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [onClose])
+  }, [onClose, anchor])
 
-  return (
-    <div className="menu menu--collection" role="menu" ref={ref} style={style} aria-label={`${work.titleCn} 的收藏状态`}>
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
+    <div
+      className="menu menu--collection menu--portal"
+      role="menu"
+      ref={ref}
+      style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
+      aria-label={`${work.titleCn} 的收藏状态`}
+    >
       {COLLECTION_ORDER.map((s) => (
         <button
           key={s}
@@ -74,6 +122,7 @@ export function CollectionMenu({ work, onClose, style }: MenuProps) {
           }}
         >
           {COLLECTION_LABEL[s]}
+          {work.collection === s && <Icon name="check" size={14} />}
         </button>
       ))}
       {work.collection && (
@@ -100,7 +149,8 @@ export function CollectionMenu({ work, onClose, style }: MenuProps) {
       >
         {work.favorite ? '♥ 移出最爱' : '♡ 加入最爱'}
       </button>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -143,13 +193,7 @@ export function WithCollectionMenu({ work, children }: { work: Work; children: R
       }}
     >
       {children}
-      {at && (
-        <CollectionMenu
-          work={work}
-          onClose={() => setAt(null)}
-          style={{ position: 'fixed', left: at.x, top: at.y, right: 'auto' }}
-        />
-      )}
+      {at && <CollectionMenu work={work} onClose={() => setAt(null)} at={at} />}
     </div>
   )
 }

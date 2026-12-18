@@ -42,6 +42,7 @@ export function WorkPage() {
   const toast = useToast()
   const reduce = useReducedMotion()
   const heroRef = useRef<HTMLElement>(null)
+  const statusRef = useRef<HTMLDivElement>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['work', workId],
@@ -297,7 +298,7 @@ export function WorkPage() {
               <Icon name="play" size={16} />
               {primaryLabel}
             </button>
-            <div className="statusbtn">
+            <div className="statusbtn" ref={statusRef}>
               <button
                 type="button"
                 className={`btn btn--ghost btn--lg ${work.collection ? 'btn--active' : ''}`}
@@ -318,7 +319,9 @@ export function WorkPage() {
               >
                 ⌄
               </button>
-              {statusMenu && <CollectionMenu work={work} onClose={() => setStatusMenu(false)} />}
+              {statusMenu && (
+                <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} />
+              )}
             </div>
             <button
               type="button"
