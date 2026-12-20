@@ -11,6 +11,7 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/meta"
+	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
@@ -375,10 +376,16 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 		series = []seriesDTO{}
 	}
 	rss, _ := s.st.ListWorkRSS(id)
+	packs, err := s.st.ListPacksForWork(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"work":       d,
 		"episodes":   eps,
+		"packs":      packs,
 		"series":     series,
 		"rss":        rss,
 		"refreshing": refreshing,
@@ -707,41 +714,52 @@ func (s *Server) handleMikanSearch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"candidates": cands})
-}
-
-// ---- B6 远程搜索：本地没有的番从 bgm 搜索并导入 ----
-
-func (s *Server) handleBgmSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if q == "" {
-		writeErr(w, http.StatusBadRequest, "缺少关键字")
-		return
-	}
-	subs, err := s.bgm.SearchAnime(r.Context(), q, 20)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
 	type hit struct {
-		BgmID    int64  `json:"bgmId"`
-		Title    string `json:"title"`
-		Orig     string `json:"orig"`
-		Date     string `json:"date"`
-		Cover    string `json:"cover"`
-		WorkID   int64  `json:"workId"`
-		Episodes int    `json:"episodes"`
+		source.Candidate
+		WorkID int64 `json:"workId"` // 已经在库里时是作品 ID
 	}
-	out := []hit{}
-	for _, sub := range subs {
-		h := hit{BgmID: sub.ID, Title: catalog.PickTitle(sub.NameCN, "", sub.Name), Orig: sub.Name, Date: sub.Date,
-			Cover: firstNonEmpty(sub.Images.Common, sub.Images.Medium, sub.Images.Large), Episodes: sub.TotalEpisodes}
-		if wk, err := s.st.WorkByBgm(sub.ID); err == nil {
+	out := make([]hit, 0, len(cands))
+	for _, c := range cands {
+		h := hit{Candidate: c}
+		if wk, err := s.st.WorkByMikan(c.MikanID); err == nil {
 			h.WorkID = wk.ID
 		}
 		out = append(out, h)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": out})
+	writeJSON(w, http.StatusOK, map[string]any{"candidates": out})
+}
+
+// handleMikanImport 把蜜柑上搜到的番加进媒体库：经蜜柑番剧页上的 bgm 链接导入 bgm 条目
+// （海报、简介、章节），并直接对应到这个蜜柑番剧。
+func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MikanID int64 `json:"mikanId"`
+	}
+	if err := readJSON(r, &req); err != nil || req.MikanID <= 0 {
+		writeErr(w, http.StatusBadRequest, "蜜柑番剧 ID 无效")
+		return
+	}
+	if wk, err := s.st.WorkByMikan(req.MikanID); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"workId": wk.ID})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	bgmID, err := s.sources.Mikan().BgmSubject(ctx, req.MikanID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	id, err := s.syncer.ImportSubject(ctx, bgmID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.sources.ConfirmSource(id, req.MikanID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workId": id})
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -751,24 +769,6 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func (s *Server) handleBgmImport(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		BgmID int64 `json:"bgmId"`
-	}
-	if err := readJSON(r, &req); err != nil || req.BgmID <= 0 {
-		writeErr(w, http.StatusBadRequest, "bgm 条目 ID 无效")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	id, err := s.syncer.ImportSubject(ctx, req.BgmID)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"workId": id})
 }
 
 // ---- B3 系列 ----

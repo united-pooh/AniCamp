@@ -63,8 +63,8 @@ func (s *Server) handleEpisodeCover(w http.ResponseWriter, r *http.Request) {
 // handleImage 中转 bgm / TMDB 的图片（走数据源代理并缓存），浏览器直连图床不通时海报也能显示。
 func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	raw := r.URL.Query().Get("u")
-	if !media.AllowedImage(raw) {
-		writeErr(w, http.StatusBadRequest, "只中转 bgm / TMDB 图床的图片")
+	if !s.media.AllowsImage(raw) {
+		writeErr(w, http.StatusBadRequest, "只中转 bgm / TMDB / 蜜柑的图片")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

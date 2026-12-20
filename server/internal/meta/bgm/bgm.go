@@ -186,25 +186,6 @@ func (c *Client) Calendar(ctx context.Context) ([]meta.CalendarDay, error) {
 	return out, nil
 }
 
-// SearchAnime 按关键字搜动画条目（B6 远程搜索）。
-func (c *Client) SearchAnime(ctx context.Context, keyword string, limit int) ([]meta.Subject, error) {
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
-	body := map[string]any{
-		"keyword": keyword,
-		"sort":    "match",
-		"filter":  map[string]any{"type": []int{2}},
-	}
-	var resp struct {
-		Data []meta.Subject `json:"data"`
-	}
-	if err := c.do(ctx, http.MethodPost, "/v0/search/subjects?limit="+strconv.Itoa(limit), body, &resp); err != nil {
-		return nil, err
-	}
-	return resp.Data, nil
-}
-
 var _ meta.Provider = (*Client)(nil)
 
 // ---- 账号同步（A5 / D16）----

@@ -74,6 +74,17 @@ func main() {
 		}
 		return root, nil
 	})
+	activeDownloader := func() string {
+		var d struct {
+			Active string `json:"active"`
+		}
+		_ = st.GetJSON("downloaders", &d)
+		if strings.TrimSpace(d.Active) == "" {
+			return "fake"
+		}
+		return d.Active
+	}
+	svc.DefaultDownloader = activeDownloader
 	svc.Preparse = func(ctx context.Context, torrentURL string) ([]string, string, error) {
 		ti, err := source.FetchTorrent(ctx, hub, status, torrentURL)
 		if err != nil {
@@ -86,18 +97,9 @@ func main() {
 	bd := catalog.NewBangumiData(hub, status, cacheDir)
 	syncer := catalog.NewSyncer(st, bgmClient, bd, anilist.New(hub, status))
 	sources := source.NewService(st, hub, status, setting("mikanDomain"), globalExcludes)
-	activeDownloader := func() string {
-		var d struct {
-			Active string `json:"active"`
-		}
-		_ = st.GetJSON("downloaders", &d)
-		if strings.TrimSpace(d.Active) == "" {
-			return "fake"
-		}
-		return d.Active
-	}
 	trk := tracker.New(st, sources, svc, activeDownloader)
 	mediaSvc := media.New(st, hub, status, cacheDir, setting("tmdbKey"))
+	mediaSvc.ExtraImage = sources.Mikan().OwnsImage
 	acct := account.New(st, bgmClient, syncer, setting("bgmToken"))
 
 	// v0.3：切片一的 AniList 英文演示数据清空重建。

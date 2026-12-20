@@ -158,6 +158,16 @@ func (s *Store) WorkByBgm(bgmID int64) (*Work, error) {
 	return w, err
 }
 
+// WorkByMikan 找已经对应到这个蜜柑番剧的作品。
+func (s *Store) WorkByMikan(mikanID int64) (*Work, error) {
+	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.mikan_id = ? ORDER BY w.id LIMIT 1`, mikanID)
+	w, err := scanWork(row)
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return w, err
+}
+
 func (s *Store) ListWorks(f WorkFilter) ([]Work, error) {
 	var where []string
 	var args []any
