@@ -67,7 +67,7 @@ export function SourcePanel({ work, compact = false }: Props) {
     onSuccess: (r) => {
       const parts = [`拉到 ${r.items} 条`, `匹配 ${r.matched} 条`, `新增 ${r.new.length} 条`]
       if (r.unmatched) parts.push(`${r.unmatched} 条认不出集数`)
-      if (r.collections) parts.push(`${r.collections} 条合集`)
+      if (r.collections) parts.push(`${r.collections} 个合集（在「批量下载 · 合集」里选）`)
       if (r.excluded) parts.push(`${r.excluded} 条被排除词过滤`)
       toast.push(parts.join('，'), r.errors.length ? 'error' : 'success')
       invalidate()
