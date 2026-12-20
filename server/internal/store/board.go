@@ -64,20 +64,55 @@ func (s *Store) SyncBoardMarks(userID int64, current map[[2]any]bool, at time.Ti
 }
 
 // ActiveTasksByEpisode 返回各集最近一个未完成任务（等待 / 下载中 / 暂停）。
+// 整季合集的任务算到它范围内的每一集上（标题没写范围就是全部正片）。
 func (s *Store) ActiveTasksByEpisode(workID int64) (map[int64]Task, error) {
-	rows, err := s.db.Query(`SELECT id, episode_id, status, progress FROM tasks
-		WHERE work_id = ? AND status IN ('waiting','downloading','paused') ORDER BY id`, workID)
+	rows, err := s.db.Query(`SELECT t.id, t.episode_id, t.status, t.progress, r.pack, r.ep_from, r.ep_to
+		FROM tasks t JOIN releases r ON r.id = t.release_id
+		WHERE t.work_id = ? AND t.status IN ('waiting','downloading','paused') ORDER BY t.id`, workID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	type packTask struct {
+		task     Task
+		from, to float64
+	}
 	out := map[int64]Task{}
+	var packs []packTask
 	for rows.Next() {
 		var t Task
-		if err := rows.Scan(&t.ID, &t.EpisodeID, &t.Status, &t.Progress); err != nil {
+		var pack int
+		var from, to float64
+		if err := rows.Scan(&t.ID, &t.EpisodeID, &t.Status, &t.Progress, &pack, &from, &to); err != nil {
+			rows.Close()
 			return nil, err
+		}
+		if pack == 1 {
+			// 合集只挂在起始集上做外键，忙不忙按它的集数范围算
+			packs = append(packs, packTask{t, from, to})
+			continue
 		}
 		out[t.EpisodeID] = t
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil || len(packs) == 0 {
+		return out, err
+	}
+	eps, err := s.ListEpisodes(workID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range packs {
+		for _, e := range eps {
+			if e.Type != EpMain {
+				continue
+			}
+			// 合集可能按本季集数写，也可能按跨季的绝对集数（bgm 的排序号）写
+			inRange := func(n float64) bool { return n >= p.from && n <= p.to }
+			if p.to > p.from && !inRange(e.EpNo) && !inRange(e.Sort) {
+				continue
+			}
+			out[e.ID] = p.task
+		}
+	}
+	return out, nil
 }

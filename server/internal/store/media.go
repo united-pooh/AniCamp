@@ -109,9 +109,9 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	if err == nil {
 		_, err = s.db.Exec(
 			`UPDATE releases SET subgroup = ?, lang = ?, resolution = ?, codec = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?,
-			 published_at = ?, is_default = ?, title = ?, origin = ? WHERE id = ?`,
+			 published_at = ?, is_default = ?, title = ?, origin = ?, pack = ?, ep_from = ?, ep_to = ? WHERE id = ?`,
 			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL,
-			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, id)
+			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, boolInt(r.Pack), r.EpFrom, r.EpTo, id)
 		return id, false, err
 	}
 	if err != sqlErrNoRows {
@@ -119,10 +119,11 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	}
 	res, err := s.db.Exec(
 		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url,
-		   published_at, is_default, title, infohash, origin, first_seen_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
-		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now())
+		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
+		boolInt(r.Pack), r.EpFrom, r.EpTo)
 	if err != nil {
 		return 0, false, err
 	}
@@ -131,26 +132,54 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 }
 
 const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
- r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at`
+ r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
+ r.pack, r.ep_from, r.ep_to`
+
+// scanRelease 读 releaseColumns，extra 接在后面（下载 / 任务状态等附加列）。
+func scanRelease(sc rowScanner, r *Release, extra ...any) error {
+	var def, pack int
+	dest := []any{&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
+		&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt,
+		&pack, &r.EpFrom, &r.EpTo}
+	if err := sc.Scan(append(dest, extra...)...); err != nil {
+		return err
+	}
+	r.IsDefault = def == 1
+	r.Pack = pack == 1
+	return nil
+}
 
 func (s *Store) GetRelease(id int64) (*Release, error) {
 	var r Release
-	var def int
-	err := s.db.QueryRow(`SELECT `+releaseColumns+` FROM releases r WHERE r.id = ?`, id).
-		Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt)
+	err := scanRelease(s.db.QueryRow(`SELECT `+releaseColumns+` FROM releases r WHERE r.id = ?`, id), &r)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	r.IsDefault = def == 1
 	return &r, nil
 }
 
-// ListReleasesForWork 一次取回作品下所有集的候选版本，并附带下载/任务状态。
+// ListReleasesForWork 一次取回作品下所有集的单集候选版本（不含合集），并附带下载/任务状态。
 func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
+	list, err := s.listWorkReleases(workID, false)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]Release{}
+	for _, r := range list {
+		out[r.EpisodeID] = append(out[r.EpisodeID], r)
+	}
+	return out, nil
+}
+
+// ListPacksForWork 取回作品的整季合集，附带下载/任务状态。
+func (s *Store) ListPacksForWork(workID int64) ([]Release, error) {
+	return s.listWorkReleases(workID, true)
+}
+
+func (s *Store) listWorkReleases(workID int64, packs bool) ([]Release, error) {
 	rows, err := s.db.Query(
 		`SELECT `+releaseColumns+`,
 		        (SELECT COUNT(*) FROM files f WHERE f.release_id = r.id) AS downloaded,
@@ -158,24 +187,21 @@ func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
 		        COALESCE((SELECT t.status FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), ''),
 		        COALESCE((SELECT t.progress FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), 0)
 		 FROM releases r JOIN episodes e ON e.id = r.episode_id
-		 WHERE e.work_id = ?
-		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID)
+		 WHERE e.work_id = ? AND r.pack = ?
+		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID, boolInt(packs))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64][]Release{}
+	out := []Release{}
 	for rows.Next() {
 		var r Release
-		var def, dl int
-		if err := rows.Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt, &dl,
-			&r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
+		var dl int
+		if err := scanRelease(rows, &r, &dl, &r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
 			return nil, err
 		}
-		r.IsDefault = def == 1
 		r.Downloaded = dl > 0
-		out[r.EpisodeID] = append(out[r.EpisodeID], r)
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }

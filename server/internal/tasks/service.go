@@ -28,6 +28,9 @@ type Service struct {
 	reg    *downloader.Registry
 	rootFn func() (string, error)
 
+	// DefaultDownloader 返回设置里选中的下载器；请求没指定下载器时用它，nil 或空串退回演示下载器。
+	DefaultDownloader func() string
+
 	// Preparse 经数据源客户端拉 .torrent 取文件清单与 infohash（D3 种子内容预解析）；nil 时按单集合成。
 	Preparse func(ctx context.Context, torrentURL string) (files []string, infohash string, err error)
 
@@ -84,6 +87,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 	}
 
 	name := req.Downloader
+	if name == "" && s.DefaultDownloader != nil {
+		name = s.DefaultDownloader()
+	}
 	if name == "" {
 		name = "fake"
 	}
@@ -126,7 +132,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		files = []string{SynthFileName(work, ep, rel)}
 	}
 	classified := archive.ClassifyAll(files)
-	isCollection := req.Collection || archive.IsCollection(classified)
+	isCollection := req.Collection || rel.Pack || archive.IsCollection(classified)
 
 	taskName := fmt.Sprintf("%s - %s", work.TitleCN, releaseLabel(ep, rel))
 	externalID, err := adapter.Add(ctx, downloader.AddRequest{
@@ -185,7 +191,18 @@ func SynthFileName(work *store.Work, ep *store.Episode, rel *store.Release) stri
 	}
 }
 
+// PackRange 是合集的集数范围说明：「第 1–12 话合集」；标题里没写范围时就叫「合集」。
+func PackRange(rel *store.Release) string {
+	if rel.EpTo > rel.EpFrom {
+		return fmt.Sprintf("第 %g–%g 话合集", rel.EpFrom, rel.EpTo)
+	}
+	return "合集"
+}
+
 func releaseLabel(ep *store.Episode, rel *store.Release) string {
+	if rel.Pack {
+		return fmt.Sprintf("%s · %s %s", PackRange(rel), rel.Subgroup, rel.Resolution)
+	}
 	kind := "E"
 	switch ep.Type {
 	case store.EpSP:

@@ -233,11 +233,16 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			continue
 		}
 		p := ParseTitle(it.Title)
+		var ep *store.Episode
 		if p.IsCollection {
-			res.Collections++
-			continue
+			// 合集挂在起始集上，集数范围另记，入库时按文件自己的集数分流。
+			// 写了范围、起始集却对不上的（多半是按绝对集数写的下一季）跟单集一样不收；没写范围的「全集」挂第一集。
+			if ep = matchEpisode(eps, p.EpNo); ep == nil && p.EpEnd == 0 {
+				ep = firstMainEpisode(eps)
+			}
+		} else {
+			ep = matchEpisode(eps, p.EpNo)
 		}
-		ep := matchEpisode(eps, p.EpNo)
 		if ep == nil {
 			res.Unmatched++
 			continue
@@ -256,12 +261,20 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			Source: p.Source, SizeBytes: it.SizeBytes, Magnet: it.Magnet, TorrentURL: it.TorrentURL,
 			Title: it.Title, Infohash: it.Infohash, Origin: it.origin,
 		}
+		if p.IsCollection {
+			rel.Pack, rel.EpFrom, rel.EpTo = true, p.EpNo, p.EpEnd
+		}
 		if !it.PublishedAt.IsZero() {
 			rel.PublishedAt = it.PublishedAt.UTC().Format(time.RFC3339)
 		}
 		id, isNew, err := s.st.UpsertRelease(&rel)
 		if err != nil {
 			return nil, err
+		}
+		if rel.Pack {
+			// 合集不算「新发布」：不触发自动下载，也不给首页打「新」
+			res.Collections++
+			continue
 		}
 		res.Matched++
 		if isNew {
@@ -280,6 +293,16 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		return res, errors.New(errMsg)
 	}
 	return res, nil
+}
+
+func firstMainEpisode(eps []store.Episode) *store.Episode {
+	var first *store.Episode
+	for i := range eps {
+		if eps[i].Type == store.EpMain && (first == nil || eps[i].Sort < first.Sort) {
+			first = &eps[i]
+		}
+	}
+	return first
 }
 
 func matchEpisode(eps []store.Episode, n float64) *store.Episode {

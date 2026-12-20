@@ -35,6 +35,9 @@ type Service struct {
 	cacheDir string
 	tmdbKey  func() string
 
+	// ExtraImage 额外放行的图片地址（蜜柑海报）；为 nil 时只中转 bgm / TMDB 图床。
+	ExtraImage func(raw string) bool
+
 	ffmpeg, ffprobe, fpcalc string
 
 	// TMDB 接口与图片地址（测试时换成本地模拟服务）
@@ -293,9 +296,14 @@ func AllowedImage(raw string) bool {
 	return imageHosts[u.Host]
 }
 
+// AllowsImage 是已知图床，或 ExtraImage 认可的地址（蜜柑海报：域名随设置变）。
+func (m *Service) AllowsImage(raw string) bool {
+	return AllowedImage(raw) || (m.ExtraImage != nil && m.ExtraImage(raw))
+}
+
 // Image 返回图片的本地缓存路径；没有就经数据源客户端下载。
 func (m *Service) Image(ctx context.Context, raw string) (string, error) {
-	if !AllowedImage(raw) {
+	if !m.AllowsImage(raw) {
 		return "", fmt.Errorf("不中转这个地址的图片")
 	}
 	sum := sha1.Sum([]byte(raw))

@@ -109,3 +109,79 @@ func TestCreateReusesWorkDirectory(t *testing.T) {
 		t.Fatalf("second save path = %s, want %s", t2.SavePath, t1.SavePath)
 	}
 }
+
+// 用整季合集下发：服务端自己认出是合集（不靠前端传 collection），合集范围内的集都算「下载中」，
+// 「补下缺的集」和自动下载就不会再逐集重下。
+func TestCreateFromSeasonPack(t *testing.T) {
+	st := newStore(t)
+	root := t.TempDir()
+	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "相反的你和我"})
+	ep1, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 1, EpNo: 1})
+	ep2, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 2, Type: store.EpMain, Sort: 2, EpNo: 2})
+	ep3, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 3, Type: store.EpMain, Sort: 3, EpNo: 3})
+	pack, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep1, Subgroup: "SweetSub", Resolution: "1080p",
+		Magnet: "magnet:?xt=urn:btih:cccc", Infohash: "cccc", Pack: true, EpFrom: 1, EpTo: 2})
+	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
+	svc := New(st, reg, func() (string, error) { return root, nil })
+	task, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep1, ReleaseID: pack, Downloader: "fake"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !task.IsCollection {
+		t.Fatalf("合集任务没标成合集：%+v", task)
+	}
+	active, err := st.ActiveTasksByEpisode(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{ep1, ep2} {
+		if active[id].ID != task.ID {
+			t.Errorf("第 %d 集在合集范围内，应算下载中：%+v", id, active)
+		}
+	}
+	if _, busy := active[ep3]; busy {
+		t.Errorf("第 3 集不在合集范围内，不该算下载中")
+	}
+
+	// 起始集对不上（12 集的作品里出现「13-25」）时合集挂在第 1 集上，但第 1 集不该因此算下载中
+	other, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep1, Subgroup: "7³ACG", Magnet: "magnet:?xt=urn:btih:dddd",
+		Infohash: "dddd", Pack: true, EpFrom: 13, EpTo: 25})
+	task.Status = store.TaskCompleted
+	if err := st.UpdateTaskState(task); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep1, ReleaseID: other, Downloader: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	active, _ = st.ActiveTasksByEpisode(workID)
+	if len(active) != 0 {
+		t.Errorf("13–25 话的合集不该让 1–3 话算下载中：%+v", active)
+	}
+}
+
+type namedFake struct {
+	*downloader.Fake
+	name string
+}
+
+func (n namedFake) Name() string { return n.name }
+
+// 请求没指定下载器时（应用里的下载按钮都不带），用设置里选中的下载器，而不是演示下载器。
+func TestCreateUsesDefaultDownloader(t *testing.T) {
+	st := newStore(t)
+	root := t.TempDir()
+	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "默认下载器"})
+	ep, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 1, EpNo: 1})
+	rel, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep, Subgroup: "A", Magnet: "magnet:?xt=urn:btih:dddd", Infohash: "dddd"})
+	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
+	reg.Set(namedFake{downloader.NewFake([]byte("x"), time.Hour), "qbittorrent"})
+	svc := New(st, reg, func() (string, error) { return root, nil })
+	svc.DefaultDownloader = func() string { return "qbittorrent" }
+	tk, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep, ReleaseID: rel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Downloader != "qbittorrent" {
+		t.Fatalf("downloader = %s，应为设置里选中的 qbittorrent", tk.Downloader)
+	}
+}

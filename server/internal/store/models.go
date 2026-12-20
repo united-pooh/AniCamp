@@ -150,6 +150,9 @@ type Release struct {
 	Infohash    string  `json:"infohash"`
 	Origin      string  `json:"origin"` // mikan / rss:<id> / demo
 	FirstSeenAt string  `json:"firstSeenAt"`
+	Pack        bool    `json:"pack"`   // 整季合集：挂在起始集上，不进单集的字幕组列表
+	EpFrom      float64 `json:"epFrom"` // 合集的集数范围；标题里没写范围时为 0
+	EpTo        float64 `json:"epTo"`
 	Downloaded  bool    `json:"downloaded"` // 该版本是否已有本地文件
 	TaskID      int64   `json:"taskId"`
 	TaskStatus  string  `json:"taskStatus"`

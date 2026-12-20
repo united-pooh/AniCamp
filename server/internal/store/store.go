@@ -147,6 +147,12 @@ var migrations = [][]string{
 	{
 		`UPDATE works SET status = 'NOT_YET_RELEASED' WHERE bgm_subject_id > 0 AND air_date = '' AND status = 'FINISHED'`,
 	},
+	// 整季合集（§5.2）：以前拉取时直接丢掉，现在存下来供「批量下载 · 合集」选。
+	{
+		`ALTER TABLE releases ADD COLUMN pack INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE releases ADD COLUMN ep_from REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE releases ADD COLUMN ep_to REAL NOT NULL DEFAULT 0`,
+	},
 }
 
 const schema = `
