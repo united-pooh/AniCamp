@@ -19,7 +19,7 @@ docker compose up -d --build
 # 打开 http://localhost:8080，首次设置时归档根填 /data/archive
 ```
 
-镜像自带 ffmpeg（转码 / 截帧 / 字幕）与 fpcalc（片头片尾指纹检测）。国内构建可把 `GOPROXY` 构建参数改成 `https://goproxy.cn,direct`。
+镜像自带 ffmpeg（转码 / 截帧 / 字幕）与 fpcalc（片头片尾指纹检测）。国内构建可把 `GOPROXY` 构建参数改成 `https://goproxy.cn,direct`，`NPM_REGISTRY` 填 `https://registry.npmmirror.com`。
 
 ### 本机开发
 
