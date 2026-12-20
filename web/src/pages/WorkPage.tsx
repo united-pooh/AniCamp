@@ -12,6 +12,7 @@ import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
 import { Icon } from '../components/Icon'
+import { PackList } from '../components/PackList'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { Sheet } from '../components/Sheet'
@@ -25,6 +26,7 @@ import {
   formatDateFull,
   formatDuration,
   formatRemain,
+  packRange,
   pct,
   seasonLabel,
   WEEKDAYS,
@@ -71,6 +73,9 @@ export function WorkPage() {
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchSel, setBatchSel] = useState<Set<number>>(new Set())
   const [batchSubgroup, setBatchSubgroup] = useState('')
+  const [batchTab, setBatchTab] = useState<'eps' | 'packs'>('eps')
+  const [batchPack, setBatchPack] = useState<number | null>(null)
+  const [batchBusy, setBatchBusy] = useState(false)
   const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
@@ -115,6 +120,7 @@ export function WorkPage() {
 
   const work = data?.work
   const episodes = useMemo(() => data?.episodes ?? [], [data])
+  const packs = useMemo(() => data?.packs ?? [], [data])
 
   const byCategory = useMemo(() => {
     const main = episodes.filter((e) => e.type === 0)
@@ -199,6 +205,10 @@ export function WorkPage() {
   const openBatch = () => {
     setBatchSel(new Set(undownloaded.map((e) => e.id)))
     setBatchSubgroup(work.subgroupPref || batchSubgroups[0] || '')
+    // 没有可逐集下载的集、却有合集时（完结番常见），直接打开合集页
+    setBatchTab(undownloaded.length === 0 && packs.length > 0 ? 'packs' : 'eps')
+    const pref = packs.find((p) => p.subgroup === work.subgroupPref) ?? packs[0]
+    setBatchPack(pref ? pref.id : null)
     setBatchOpen(true)
   }
 
@@ -219,6 +229,22 @@ export function WorkPage() {
     setBatchOpen(false)
     toast.push(`已下发 ${ok} 集`, 'success')
     invalidate()
+  }
+
+  const runPack = async () => {
+    const pack = packs.find((p) => p.id === batchPack)
+    if (!pack) return
+    setBatchBusy(true)
+    try {
+      await api.createTask({ workId, episodeId: pack.episodeId, releaseId: pack.id })
+      setBatchOpen(false)
+      toast.push(`已下发：${packRange(pack)}合集 · ${pack.subgroup}`, 'success')
+      invalidate()
+    } catch (e) {
+      toast.push((e as Error).message, 'error')
+    } finally {
+      setBatchBusy(false)
+    }
   }
 
   const visible = showAll ? current.slice(0, gridLimit) : current.slice(0, 14)
@@ -701,74 +727,119 @@ export function WorkPage() {
             <button type="button" className="btn btn--subtle" onClick={() => setBatchOpen(false)}>
               取消
             </button>
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={batchSel.size === 0}
-              onClick={runBatch}
-            >
-              下发所选（{batchSel.size}）
-            </button>
+            {batchTab === 'eps' ? (
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={batchSel.size === 0}
+                onClick={runBatch}
+              >
+                下发所选（{batchSel.size}）
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={batchPack === null || batchBusy}
+                onClick={runPack}
+              >
+                {batchBusy ? '下发中…' : '下载这个合集'}
+              </button>
+            )}
           </>
         }
       >
-        <div className="field" style={{ marginBottom: 16 }}>
-          <label className="field__label" htmlFor="batch-subgroup">
-            字幕组
-          </label>
-          <select
-            id="batch-subgroup"
-            className="select"
-            value={batchSubgroup}
-            onChange={(e) => setBatchSubgroup(e.target.value)}
-          >
-            {batchSubgroups.map((sg) => (
-              <option key={sg} value={sg}>
-                {sg}
-                {sg === work.subgroupPref ? '（上次使用）' : ''}
-              </option>
-            ))}
-          </select>
-          <span className="field__hint">某一集没有该字幕组的版本时，会退回该集的第一个可用版本。</span>
+        <div className="pills batch__tabs" role="tablist" aria-label="下载方式">
+          {(
+            [
+              ['eps', '逐集', undownloaded.length],
+              ['packs', '合集', packs.length],
+            ] as ['eps' | 'packs', string, number][]
+          ).map(([key, label, n]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={batchTab === key}
+              className={`pill ${batchTab === key ? 'pill--active' : ''}`}
+              onClick={() => setBatchTab(key)}
+            >
+              {label}
+              <span className="dim" style={{ marginLeft: 6 }}>
+                {n}
+              </span>
+            </button>
+          ))}
         </div>
 
-        <div className="relgroup__list">
-          {undownloaded.map((e) => {
-            const checked = batchSel.has(e.id)
-            return (
-              <button
-                key={e.id}
-                type="button"
-                role="checkbox"
-                aria-checked={checked}
-                className={`rel ${checked ? 'rel--selected' : ''}`}
-                onClick={() =>
-                  setBatchSel((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(e.id)) next.delete(e.id)
-                    else next.add(e.id)
-                    return next
-                  })
-                }
+        {batchTab === 'packs' ? (
+          <>
+            <p className="field__hint batch__hint">
+              整季打包下载；下完按正片 / 特别篇 / NCOP·NCED 归到各自位置，文件不改名。已下载的集会多出一个版本。
+            </p>
+            <PackList packs={packs} pref={work.subgroupPref} selected={batchPack} onSelect={setBatchPack} />
+          </>
+        ) : (
+          <>
+            <div className="field" style={{ marginBottom: 16 }}>
+              <label className="field__label" htmlFor="batch-subgroup">
+                字幕组
+              </label>
+              <select
+                id="batch-subgroup"
+                className="select"
+                value={batchSubgroup}
+                onChange={(e) => setBatchSubgroup(e.target.value)}
               >
-                <span className="rel__radio" aria-hidden />
-                <span>
-                  <span className="rel__name">
-                    {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
-                  </span>
-                  <span className="rel__meta">
-                    {e.releases.find((r) => r.subgroup === batchSubgroup)?.resolution ?? e.releases[0]?.resolution}
-                    {' · '}
-                    {e.releases.length} 个可选版本
-                  </span>
-                </span>
-                <span className="rel__right">
-                  <span>{formatAir(e.airAt, e.airDate)}</span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
+                {batchSubgroups.map((sg) => (
+                  <option key={sg} value={sg}>
+                    {sg}
+                    {sg === work.subgroupPref ? '（上次使用）' : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="field__hint">某一集没有该字幕组的版本时，会退回该集的第一个可用版本。</span>
+            </div>
+
+            <div className="relgroup__list">
+              {undownloaded.map((e) => {
+                const checked = batchSel.has(e.id)
+                return (
+                  <button
+                    key={e.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={checked}
+                    className={`rel ${checked ? 'rel--selected' : ''}`}
+                    onClick={() =>
+                      setBatchSel((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(e.id)) next.delete(e.id)
+                        else next.add(e.id)
+                        return next
+                      })
+                    }
+                  >
+                    <span className="rel__radio" aria-hidden />
+                    <span>
+                      <span className="rel__name">
+                        {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
+                      </span>
+                      <span className="rel__meta">
+                        {e.releases.find((r) => r.subgroup === batchSubgroup)?.resolution ?? e.releases[0]?.resolution}
+                        {' · '}
+                        {e.releases.length} 个可选版本
+                      </span>
+                    </span>
+                    <span className="rel__right">
+                      <span>{formatAir(e.airAt, e.airDate)}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
       </Sheet>
     </div>
   )

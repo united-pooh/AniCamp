@@ -29,6 +29,9 @@ export type CollectionStatus = '' | 'wish' | 'doing' | 'collect' | 'on_hold' | '
 
 export type SourceCandidate = { mikanId: number; title: string }
 
+/** 蜜柑搜索结果：cover 是蜜柑海报，workId 非 0 表示已经在库里 */
+export type MikanHit = SourceCandidate & { cover: string; workId: number }
+
 export type Work = {
   id: number
   seriesId: number
@@ -97,6 +100,10 @@ export type Release = {
   infohash: string
   origin: string
   firstSeenAt: string
+  /** 整季合集：挂在起始集上，集数范围见 epFrom / epTo（标题没写范围时为 0） */
+  pack: boolean
+  epFrom: number
+  epTo: number
   downloaded: boolean
   taskId: number
   taskStatus: string
@@ -257,6 +264,7 @@ export type WorkRSS = { id: number; workId: number; url: string; isBackup: boole
 export type WorkDetail = {
   work: Work
   episodes: Episode[]
+  packs: Release[]
   series: Series[]
   rss: WorkRSS[]
   refreshing: boolean
@@ -280,16 +288,6 @@ export type RefreshResult = {
   collections: number
   excluded: number
   errors: string[]
-}
-
-export type BgmHit = {
-  bgmId: number
-  title: string
-  orig: string
-  date: string
-  cover: string
-  workId: number
-  episodes: number
 }
 
 export type Task = {

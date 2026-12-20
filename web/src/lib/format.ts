@@ -17,6 +17,11 @@ export function pad2(n: number): string {
   return String(Math.floor(n)).padStart(2, '0')
 }
 
+/** 合集的集数范围：「第 1–12 话」；标题里没写范围时就叫「整季合集」。 */
+export function packRange(p: { epFrom: number; epTo: number }): string {
+  return p.epTo > p.epFrom ? `第 ${p.epFrom}–${p.epTo} 话` : '整季合集'
+}
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']

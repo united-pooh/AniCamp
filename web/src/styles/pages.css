@@ -450,6 +450,15 @@
 }
 
 /* ---------- 字幕组弹层（§7.3） ---------- */
+.batch__tabs {
+  margin-bottom: var(--space-3);
+}
+
+.batch__hint {
+  display: block;
+  margin: 0 0 var(--space-4);
+}
+
 .relgroups {
   display: flex;
   flex-direction: column;
@@ -466,6 +475,12 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-dim);
+}
+
+/* 字幕组名按原样显示（SweetSub 不能变成 SWEETSUB） */
+.relgroup__title--name {
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .relgroup__list {
@@ -1348,6 +1363,14 @@
 
 .remote__hit {
   text-align: left;
+}
+
+.remote__ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
 }
 
 /* ---------- 设置页：测试代理与诊断 ---------- */

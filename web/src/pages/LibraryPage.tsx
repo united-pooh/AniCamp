@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import type { BgmHit, CollectionStatus } from '../api/types'
+import type { CollectionStatus, MikanHit } from '../api/types'
 import { Icon } from '../components/Icon'
 import { Poster } from '../components/Poster'
 import { useToast } from '../components/Toast'
@@ -28,7 +28,14 @@ export function LibraryPage() {
   const toast = useToast()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [remote, setRemote] = useState<BgmHit[] | null>(null)
+  // 停止输入一会儿再去蜜柑搜，免得每敲一个字发一次请求
+  const [keyword, setKeyword] = useState('')
+  const [askMikan, setAskMikan] = useState(false)
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setKeyword(q.trim()), 400)
+    return () => window.clearTimeout(t)
+  }, [q])
 
   const isCollection = ['doing', 'wish', 'collect', 'on_hold', 'dropped'].includes(filter)
   const { data, isLoading } = useQuery({
@@ -49,17 +56,23 @@ export function LibraryPage() {
     return true
   })
 
-  // B6：本地没有就去 bgm 搜，导入后进作品页
-  const search = useMutation({
-    mutationFn: () => api.bgmSearch(q.trim()),
-    onSuccess: (r) => setRemote(r.results),
-    onError: (e: Error) => toast.push(e.message, 'error'),
+  // 库里搜不到就直接搜蜜柑（下载源在蜜柑）；加入时再经蜜柑页上的 bgm 链接补海报、简介、章节
+  const localEmpty = !isLoading && works.length === 0
+  const mikanOn = keyword !== '' && keyword === q.trim() && (localEmpty || askMikan)
+  const mikan = useQuery({
+    queryKey: ['mikan-search', keyword],
+    queryFn: () => api.mikanSearch(keyword),
+    enabled: mikanOn,
+    staleTime: 5 * 60_000,
+    retry: false,
   })
   const importer = useMutation({
-    mutationFn: (bgmId: number) => api.bgmImport(bgmId),
+    mutationFn: (mikanId: number) => api.mikanImport(mikanId),
     onSuccess: (r) => navigate(`/works/${r.workId}`),
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
+  const openHit = (h: MikanHit) => (h.workId ? navigate(`/works/${h.workId}`) : importer.mutate(h.mikanId))
+  const hits = mikan.data?.candidates ?? []
 
   return (
     <div className="page">
@@ -80,7 +93,7 @@ export function LibraryPage() {
             value={q}
             onChange={(e) => {
               setQ(e.target.value)
-              setRemote(null)
+              setAskMikan(false)
             }}
             aria-label="搜索作品"
           />
@@ -101,10 +114,10 @@ export function LibraryPage() {
 
       {isLoading && <div className="skeleton" style={{ height: 240 }} />}
 
-      {!isLoading && works.length === 0 && (
+      {localEmpty && !q.trim() && (
         <div className="empty">
           <p className="empty__title">没有匹配的作品</p>
-          <p>换个关键词或筛选条件试试。</p>
+          <p>换个筛选条件试试。</p>
         </div>
       )}
 
@@ -114,40 +127,61 @@ export function LibraryPage() {
         ))}
       </div>
 
-      {q.trim() && (
-        <section className="remote" aria-label="bgm 搜索">
-          <div className="sources__row">
-            <span className="dim">库里没有想找的番？可以从 bgm 搜索并导入（补番用）。</span>
-            <button type="button" className="btn btn--subtle" disabled={search.isPending} onClick={() => search.mutate()}>
-              {search.isPending ? '搜索中…' : `在 bgm 搜索「${q.trim()}」`}
-            </button>
-          </div>
-          {remote && remote.length === 0 && <p className="dim">bgm 上没有搜到。</p>}
-          {remote && remote.length > 0 && (
-            <div className="library__grid">
-              {remote.map((h) => (
-                <button
-                  key={h.bgmId}
-                  type="button"
-                  className="workcard remote__hit"
-                  disabled={importer.isPending}
-                  onClick={() => (h.workId ? navigate(`/works/${h.workId}`) : importer.mutate(h.bgmId))}
-                >
-                  <div className="workcard__media">
-                    <Poster src={h.cover} title={h.title} ratio="poster">
-                      <span className="badge badge--ghost">{h.workId ? '已在库' : '导入'}</span>
-                    </Poster>
-                  </div>
-                  <div className="workcard__meta">
-                    <span className="workcard__title clamp-2">{h.title}</span>
-                    <span className="workcard__sub dim">
-                      {h.date || '日期未知'}
-                      {h.episodes ? ` · ${h.episodes} 话` : ''}
-                    </span>
-                  </div>
-                </button>
-              ))}
+      {q.trim() && !localEmpty && !askMikan && (
+        <div className="remote__ask">
+          <span className="dim">库里没有想找的番？</span>
+          <button type="button" className="btn btn--subtle" onClick={() => setAskMikan(true)}>
+            在蜜柑搜索「{q.trim()}」
+          </button>
+        </div>
+      )}
+
+      {q.trim() && (localEmpty || askMikan) && (
+        <section className="remote" aria-label="蜜柑搜索结果" aria-busy={!mikanOn || mikan.isFetching}>
+          {!mikanOn || mikan.isFetching ? (
+            <p className="dim">
+              {localEmpty ? `库里没有「${q.trim()}」，` : ''}正在蜜柑上搜…
+            </p>
+          ) : mikan.isError ? (
+            <div className="empty">
+              <p className="empty__title">蜜柑搜索失败</p>
+              <p>{(mikan.error as Error).message}</p>
             </div>
+          ) : hits.length === 0 ? (
+            <div className="empty">
+              <p className="empty__title">库里和蜜柑上都没有「{q.trim()}」</p>
+              <p>换个写法试试，比如日文原名或更短的关键词。</p>
+            </div>
+          ) : (
+            <>
+              <p className="dim">
+                {localEmpty ? `库里没有「${q.trim()}」，` : ''}蜜柑上找到 {hits.length} 部。点一下加入媒体库，海报、简介和章节会从 bgm 补上。
+              </p>
+              <div className="library__grid">
+                {hits.map((h) => {
+                  const pending = importer.isPending && importer.variables === h.mikanId
+                  return (
+                    <button
+                      key={h.mikanId}
+                      type="button"
+                      className="workcard remote__hit"
+                      disabled={importer.isPending}
+                      onClick={() => openHit(h)}
+                    >
+                      <div className="workcard__media">
+                        <Poster src={h.cover} title={h.title} ratio="poster">
+                          <span className="badge badge--ghost">{h.workId ? '已在库' : pending ? '加入中…' : '加入'}</span>
+                        </Poster>
+                      </div>
+                      <div className="workcard__meta">
+                        <span className="workcard__title clamp-2">{h.title}</span>
+                        <span className="workcard__sub dim">蜜柑番剧 #{h.mikanId}</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
           )}
         </section>
       )}
