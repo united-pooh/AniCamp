@@ -46,6 +46,8 @@
 | `EpisodeCard` | 剧集卡 | 状态由数据推导（未下载 / 下载中 / 已下载 / 已看 / 看到一半 / 未放送 / 多版本），不要手写状态色 |
 | `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push` |
+| `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
+| `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
 | `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
 
 徽标（`.badge`）只用这几种：`--ghost`（中性）/ `--accent`（进行中）/ `--danger` / `--check`（已看）/ `--count`（数量）/ `--follow`。
@@ -73,7 +75,7 @@
 
 - 可见焦点环（`:focus-visible` 已有全局样式，别用 `outline: none` 覆盖）。
 - 弹层：Esc 关闭、焦点移入、`aria-modal`；菜单用 `role="menu"` / `menuitem`。
-- 状态变化用 `aria-live`（Toast 已内置）；图片 `alt`；图标按钮必须有 `aria-label`。
+- 状态变化用 `aria-live`（Toast 已内置）；图片 `alt`；图标按钮必须有 `aria-label`，悬浮时要能看到含义（`data-tip`）；图标一律用 `<Icon>`，不要拿 « ‹ ✕ 这类文字字符代替，字体不同就对不齐。
 - 键盘可达：rail 支持方向键；播放页支持空格 / ←→ / Esc。
 
 ## 8. 禁止事项
