@@ -71,6 +71,8 @@ export function PageStage({ children }: Props) {
   useLayoutEffect(() => {
     const from = shown.location
     if (next === from) return
+    // 平滑滚动还没停就换页，剩下的位移会带到新页面上，先停住
+    window.scrollTo({ top: window.scrollY, behavior: 'instant' })
     let superseded = false
     const index = historyIndex()
     const native = type === 'POP' && swipedBack
@@ -86,6 +88,8 @@ export function PageStage({ children }: Props) {
       show()
       // 赶在 React 换内容之前先滚好：吸顶的设置分类栏要按滚动后的位置算底块起点
       arriveAt(next.key)
+      // 刚停住的滚动还会在下一帧补上最后一点位移，再摆正一次
+      requestAnimationFrame(() => arriveAt(next.key))
       return
     }
 

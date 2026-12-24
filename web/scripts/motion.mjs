@@ -534,6 +534,30 @@ test('带 ?eps= 进作品页：过渡结束后才滚到那一集，返回后不�
   assert(near(await page.evaluate(() => window.scrollY), 60, 2), '返回后又被滚走了')
 })
 
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  test(`返回：平滑滚动没停就后退，首页位置不偏（${reducedMotion}）`, async () => {
+    const page = await open({ reducedMotion })
+    await home(page)
+    // 滚到高亮那集的动作一开始就后退
+    await page.evaluate(() => {
+      const native = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (...args) {
+        native.apply(this, args)
+        setTimeout(() => {
+          window.__leftEarly = true
+          history.back()
+        }, 50)
+      }
+    })
+    // 直接触发点击：Playwright 的 click 自己也会调用 scrollIntoView
+    await page.evaluate(() => document.querySelector('.rail--board .workcard').click())
+    await page.waitForFunction(() => window.__leftEarly, null, { timeout: 4000 })
+    await page.waitForSelector('.calendar')
+    await page.waitForTimeout(1000)
+    assert((await page.evaluate(() => window.scrollY)) === 0, `首页偏了 ${await page.evaluate(() => window.scrollY)}px`)
+  })
+}
+
 // ---------- 倾斜 ----------
 const tilt = (page) =>
   page.evaluate(() => {
