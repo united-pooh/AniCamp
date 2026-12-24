@@ -4,12 +4,12 @@ package account
 
 import (
 	"context"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/catalog"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -67,7 +67,7 @@ func (a *Sync) PushCollection(w *store.Work, status string) {
 		err := a.bgm.SetCollection(ctx, subject, typ)
 		a.setErr(err)
 		if err != nil {
-			log.Printf("同步收藏到 bgm 失败：%v", err)
+			logx.L("account").Warn("同步收藏到 bgm 失败", "err", err)
 		}
 	}(w.BgmSubjectID)
 }
@@ -87,7 +87,7 @@ func (a *Sync) PushEpisode(w *store.Work, ep *store.Episode, finished bool) {
 		err := a.bgm.MarkEpisodes(ctx, subject, []int64{epID}, typ)
 		a.setErr(err)
 		if err != nil {
-			log.Printf("同步看过的集到 bgm 失败：%v", err)
+			logx.L("account").Warn("同步看过的集到 bgm 失败", "err", err)
 		}
 	}(w.BgmSubjectID, ep.BgmEpID)
 }
@@ -166,7 +166,7 @@ func (a *Sync) Start(ctx context.Context, userID func() int64) {
 			case <-ticker.C:
 				if uid := userID(); a.bound() && uid > 0 {
 					if _, err := a.Pull(ctx, uid); err != nil {
-						log.Printf("bgm 收藏同步：%v", err)
+						logx.L("account").Warn("bgm 收藏同步失败", "err", err)
 					}
 				}
 			}

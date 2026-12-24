@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/catalog"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -71,6 +71,7 @@ func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
 		c := cols[w.ID]
 		w.Collection, w.Favorite = c.Status, c.Favorite
 		w.Summary = meta.PlainText(w.Summary) // 历史行可能存着来源夹带的 HTML
+		w = withCustomImages(w)
 		d := workDTO{Work: w, Stat: stats[w.ID]}
 		d.Stat.WorkID = w.ID
 		out = append(out, d)
@@ -306,7 +307,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	if eps, _ := s.st.ListEpisodes(id); len(eps) == 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		if err := s.syncer.EnsureEpisodes(ctx, work); err != nil {
-			log.Printf("补章节表 %s：%v", work.TitleCN, err)
+			logx.L("api").Warn("补章节表失败", "work", work.TitleCN, "err", err)
 		}
 		cancel()
 	} else {
@@ -359,8 +360,8 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 			pp := p
 			dto.Progress = &pp
 		}
-		if e.StillURL != "" || len(dto.Files) > 0 {
-			dto.CoverURL = "/api/v1/episodes/" + strconv.FormatInt(e.ID, 10) + "/cover"
+		if e.StillURL != "" || e.StillCustom > 0 || len(dto.Files) > 0 {
+			dto.CoverURL = episodeCoverURL(e)
 		}
 		eps = append(eps, dto)
 	}
@@ -414,7 +415,7 @@ func (s *Server) maybeRefreshReleases(w *store.Work) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		if _, err := s.sources.Refresh(ctx, id); err != nil {
-			log.Printf("拉取发布（作品 %d）：%v", id, err)
+			logx.L("api").Warn("拉取发布失败", "workId", id, "err", err)
 		}
 	}(w.ID)
 	return true
@@ -637,7 +638,7 @@ func (s *Server) refreshAsync(id int64) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		if _, err := s.sources.Refresh(ctx, id); err != nil {
-			log.Printf("拉取发布（作品 %d）：%v", id, err)
+			logx.L("api").Warn("拉取发布失败", "workId", id, "err", err)
 		}
 	}()
 }
@@ -759,6 +760,7 @@ func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	logx.L("api").Info("从蜜柑导入作品", "mikanId", req.MikanID, "bgmId", bgmID, "workId", id)
 	writeJSON(w, http.StatusOK, map[string]any{"workId": id})
 }
 

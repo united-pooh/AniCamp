@@ -18,6 +18,7 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -163,6 +164,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 	if rel.Subgroup != "" && rel.Subgroup != work.SubgroupPref {
 		_ = s.st.SetSubgroupPref(work.ID, rel.Subgroup)
 	}
+	logx.L("tasks").Info("任务已创建", "taskId", id, "work", work.TitleCN, "ep", ep.EpNo,
+		"subgroup", rel.Subgroup, "downloader", name, "collection", isCollection)
 	return s.st.GetTask(id)
 }
 
@@ -233,6 +236,7 @@ func (s *Service) Tick(ctx context.Context) error {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = err.Error()
 			_ = s.st.UpdateTaskState(&t)
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
 			continue
 		}
 		remote, err := adapter.Get(ctx, t.ExternalID)
@@ -240,8 +244,10 @@ func (s *Service) Tick(ctx context.Context) error {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = "下载器中已无此任务：" + err.Error()
 			_ = s.st.UpdateTaskState(&t)
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", t.Error)
 			continue
 		}
+		prev := t.Status
 		t.Status = string(remote.Status)
 		t.Progress = remote.Progress
 		t.SpeedBps = remote.SpeedBps
@@ -251,11 +257,17 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err := s.st.UpdateTaskState(&t); err != nil {
 			return err
 		}
+		if remote.Status != downloader.Status(prev) && remote.Status == downloader.StatusFailed {
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", remote.Error)
+		}
 		if remote.Status == downloader.StatusCompleted {
 			if err := s.index(ctx, &t, adapter); err != nil {
 				t.Status = string(downloader.StatusFailed)
 				t.Error = "入库失败：" + err.Error()
 				_ = s.st.UpdateTaskState(&t)
+				logx.L("tasks").Warn("入库失败", "taskId", t.ID, "err", err)
+			} else if prev != string(downloader.StatusCompleted) {
+				logx.L("tasks").Info("下载完成并入库", "taskId", t.ID, "savePath", t.SavePath)
 			}
 		}
 	}

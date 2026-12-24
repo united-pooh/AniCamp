@@ -4,13 +4,13 @@ package tracker
 
 import (
 	"context"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
@@ -152,7 +152,7 @@ func (t *Tracker) RunOnce(ctx context.Context) {
 	}
 	wg.Wait()
 	if newCount > 0 || autoCount > 0 {
-		log.Printf("更新检测：新发布 %d 条，自动下载 %d 集", newCount, autoCount)
+		logx.L("tracker").Info("更新检测", "newReleases", newCount, "autoDownloads", autoCount)
 	}
 }
 
@@ -195,7 +195,7 @@ func (t *Tracker) autoDownload(ctx context.Context, w *store.Work, fresh []store
 		if _, err := t.tasks.Create(ctx, tasks.CreateRequest{
 			WorkID: w.ID, EpisodeID: epID, ReleaseID: best.ID, Downloader: t.downloader(),
 		}); err != nil {
-			log.Printf("自动下载 %s 失败：%v", w.TitleCN, err)
+			logx.L("tracker").Warn("自动下载失败", "work", w.TitleCN, "err", err)
 			continue
 		}
 		n++

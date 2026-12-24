@@ -66,7 +66,7 @@ func TestParseTmdbID(t *testing.T) {
 		"tv/335788":          {"tv", int64(335788), 1},
 		"movie/12":           {"movie", int64(12), 1},
 	} {
-		k, id, s := parseTmdbID(in)
+		k, id, s, _ := parseTmdbID(in)
 		if k != want[0] || id != want[1] || s != want[2] {
 			t.Errorf("parseTmdbID(%q) = %s %d %d", in, k, id, s)
 		}

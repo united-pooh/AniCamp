@@ -80,6 +80,17 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 
 // ---- E1 探测 / 转码 ----
 
+// probeDTO 是探测结果加上「如果转码，会怎么转」。transcode 总会带上，前端按当前播放方式决定显不显示。
+type probeDTO struct {
+	*media.ProbeInfo
+	Transcode transcodeDTO `json:"transcode"`
+}
+
+type transcodeDTO struct {
+	media.TranscodePlan
+	Command string `json:"command"` // 给人看的 ffmpeg 命令，路径已换成占位符
+}
+
 func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -96,7 +107,23 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, info)
+	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
+	plan := media.BuildTranscodePlan(info, audio)
+	writeJSON(w, http.StatusOK, probeDTO{
+		ProbeInfo: info,
+		Transcode: transcodeDTO{TranscodePlan: plan, Command: "ffmpeg " + strings.Join(plan.DisplayArgs(), " ")},
+	})
+}
+
+// handleHLSStatus 报告转码进度（播放信息面板的「已转码到哪」）。只读，不会触发转码。
+func (s *Server) handleHLSStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
+	writeJSON(w, http.StatusOK, s.media.HLSStatus(id, audio))
 }
 
 func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {

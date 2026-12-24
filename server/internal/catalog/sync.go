@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/meta/anilist"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
@@ -92,9 +92,9 @@ func (s *Syncer) Trigger(ctx context.Context) bool {
 func (s *Syncer) runLogged(ctx context.Context) {
 	n, err := s.SyncSeason(ctx)
 	if err != nil {
-		log.Printf("元数据同步：%v", err)
+		logx.L("catalog").Warn("元数据同步失败", "err", err)
 	} else {
-		log.Printf("元数据同步完成：%d 部放送中作品", n)
+		logx.L("catalog").Info("元数据同步完成", "works", n)
 	}
 }
 
@@ -348,11 +348,21 @@ func firstNonEmpty(vals ...string) string {
 
 // syncEpisodes 用 bgm 章节表覆盖本地章节（D21）。
 func (s *Syncer) syncEpisodes(ctx context.Context, workID, bgmID int64) error {
+	_, err := s.syncEpisodesMode(ctx, workID, bgmID, false, 0)
+	return err
+}
+
+// syncEpisodesMode 拉 bgm 章节表写进库。fill = 只补空字段（已有内容不动）；onlyBgmEp > 0 时只处理那一集。返回处理的集数。
+func (s *Syncer) syncEpisodesMode(ctx context.Context, workID, bgmID int64, fill bool, onlyBgmEp int64) (int, error) {
 	eps, err := s.bgm.Episodes(ctx, bgmID)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	n := 0
 	for _, e := range eps {
+		if onlyBgmEp > 0 && e.ID != onlyBgmEp {
+			continue
+		}
 		typ := e.Type
 		if typ > store.EpExtra {
 			typ = store.EpExtra
@@ -361,15 +371,74 @@ func (s *Syncer) syncEpisodes(ctx context.Context, workID, bgmID int64) error {
 		if typ != store.EpMain || epNo <= 0 {
 			epNo = e.Sort
 		}
-		if _, err := s.st.UpsertEpisode(&store.Episode{
+		ep := &store.Episode{
 			WorkID: workID, BgmEpID: e.ID, Type: typ, Sort: e.Sort, EpNo: epNo,
 			Title: strings.TrimSpace(e.NameCN), TitleOrig: strings.TrimSpace(e.Name),
 			Summary: meta.PlainText(e.Desc), DurationSec: e.DurationSeconds, AirDate: e.Airdate,
-		}); err != nil {
-			return err
+		}
+		if fill {
+			_, err = s.st.FillEpisode(ep)
+		} else {
+			_, err = s.st.UpsertEpisode(ep)
+		}
+		if err != nil {
+			return n, err
+		}
+		n++
+	}
+	if onlyBgmEp == 0 {
+		if err := s.st.TouchEpisodes(workID); err != nil {
+			return n, err
 		}
 	}
-	return s.st.TouchEpisodes(workID)
+	return n, nil
+}
+
+// MetadataResult 是一次「获取元数据」的结果。
+type MetadataResult struct {
+	Work     bool `json:"work"`     // 有没有处理作品本身的信息
+	Episodes int  `json:"episodes"` // 处理了几集
+}
+
+// RefreshMetadata 用户点「获取元数据」：从 bgm 重新读作品信息和章节表。
+//
+//	replace = false  补齐缺少的：只填库里还是空的字段，已有的（包括你改过的）一概不动
+//	replace = true   覆盖所有：以 bgm 为准整个重写（你在「作品设置」里改的名字另存，不受影响）
+//
+// onlyEpisode > 0 时只处理那一集，不碰作品本身的信息。
+func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace bool, onlyEpisode int64) (MetadataResult, error) {
+	var res MetadataResult
+	if w.BgmSubjectID == 0 {
+		return res, errors.New("这部作品没有 bgm 条目，没法从 bgm 获取元数据")
+	}
+	var onlyBgmEp int64
+	if onlyEpisode > 0 {
+		ep, err := s.st.GetEpisode(onlyEpisode)
+		if err != nil || ep.WorkID != w.ID {
+			return res, errors.New("找不到这一集")
+		}
+		if ep.BgmEpID == 0 {
+			return res, errors.New("这一集没有 bgm 章节编号，没法单独获取")
+		}
+		onlyBgmEp = ep.BgmEpID
+	} else {
+		sub, err := s.bgm.Subject(ctx, w.BgmSubjectID)
+		if err != nil {
+			return res, err
+		}
+		fresh := s.workFromSubject(sub, importOpts{airing: w.Status == "RELEASING", weekday: w.Weekday})
+		if replace {
+			if _, err := s.st.UpsertWork(fresh); err != nil {
+				return res, err
+			}
+		} else if err := s.st.FillWork(w.ID, fresh); err != nil {
+			return res, err
+		}
+		res.Work = true
+	}
+	n, err := s.syncEpisodesMode(ctx, w.ID, w.BgmSubjectID, !replace, onlyBgmEp)
+	res.Episodes = n
+	return res, err
 }
 
 // EnsureEpisodes 在打开作品页时补章节表：没有章节、或放送中且超过 6 小时没刷新。

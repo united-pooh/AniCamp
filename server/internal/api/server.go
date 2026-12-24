@@ -14,6 +14,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
@@ -43,6 +44,7 @@ type Deps struct {
 	Bgm     *bgm.Client
 	Media   *media.Service
 	Account *account.Sync
+	Logs    *logx.Store
 }
 
 type Server struct {
@@ -58,13 +60,14 @@ type Server struct {
 	bgm     *bgm.Client
 	media   *media.Service
 	account *account.Sync
+	logs    *logx.Store
 	mux     *http.ServeMux
 }
 
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, logs: d.Logs,
 		mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -130,10 +133,23 @@ func (s *Server) routes() {
 	m.Handle("POST /api/v1/series/{id}/merge", s.auth(http.HandlerFunc(s.handleMergeSeries)))
 	m.Handle("DELETE /api/v1/series/{id}/works/{workId}", s.auth(http.HandlerFunc(s.handleRemoveFromSeries)))
 	m.Handle("POST /api/v1/series", s.auth(http.HandlerFunc(s.handleCreateSeries)))
+	m.Handle("GET /api/v1/episodes/{id}", s.auth(http.HandlerFunc(s.handleEpisodeDetail)))
+	// 获取元数据（补齐 / 覆盖）与自定义图片
+	m.Handle("POST /api/v1/works/{id}/metadata", s.auth(s.metadataHandler(false)))
+	m.Handle("POST /api/v1/episodes/{id}/metadata", s.auth(s.metadataHandler(true)))
+	m.Handle("PUT /api/v1/episodes/{id}/image", s.auth(http.HandlerFunc(s.handlePutEpisodeImage)))
+	m.Handle("DELETE /api/v1/episodes/{id}/image", s.auth(http.HandlerFunc(s.handleDeleteEpisodeImage)))
+	m.Handle("GET /api/v1/works/{id}/image", s.auth(http.HandlerFunc(s.handleGetWorkImage)))
+	m.Handle("PUT /api/v1/works/{id}/image", s.auth(http.HandlerFunc(s.handlePutWorkImage)))
+	m.Handle("DELETE /api/v1/works/{id}/image", s.auth(http.HandlerFunc(s.handleDeleteWorkImage)))
 	m.Handle("GET /api/v1/episodes/{id}/cover", s.auth(http.HandlerFunc(s.handleEpisodeCover)))
 	m.Handle("GET /api/v1/img", s.auth(http.HandlerFunc(s.handleImage)))
 
 	// D
+	// 运行日志：所有登录用户可看；日志在写入前已脱敏（密码 / token 不会出现）
+	m.Handle("GET /api/v1/logs", s.auth(http.HandlerFunc(s.handleLogs)))
+	m.Handle("GET /api/v1/logs/stream", s.auth(http.HandlerFunc(s.handleLogStream)))
+	m.Handle("GET /api/v1/logs/export", s.auth(http.HandlerFunc(s.handleLogExport)))
 	m.Handle("GET /api/v1/tasks", s.auth(http.HandlerFunc(s.handleListTasks)))
 	m.Handle("POST /api/v1/tasks", s.auth(http.HandlerFunc(s.handleCreateTask)))
 	m.Handle("POST /api/v1/tasks/{id}/pause", s.auth(http.HandlerFunc(s.handleTaskOp("pause"))))
@@ -147,6 +163,7 @@ func (s *Server) routes() {
 	m.Handle("DELETE /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleDeleteFile)))
 	m.Handle("GET /api/v1/files/{id}/stream", s.auth(http.HandlerFunc(s.handleStream)))
 	m.Handle("GET /api/v1/files/{id}/probe", s.auth(http.HandlerFunc(s.handleProbe)))
+	m.Handle("GET /api/v1/files/{id}/hls-status", s.auth(http.HandlerFunc(s.handleHLSStatus)))
 	m.Handle("GET /api/v1/files/{id}/hls/{name}", s.auth(http.HandlerFunc(s.handleHLS)))
 	m.Handle("GET /api/v1/files/{id}/subtitles/{track}", s.auth(http.HandlerFunc(s.handleSubtitle)))
 	m.Handle("GET /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleGetSkips)))
