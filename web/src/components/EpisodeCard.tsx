@@ -91,7 +91,7 @@ export function EpisodeCard({
         setMenuAt({ x: e.clientX, y: e.clientY })
       }}
     >
-      <div className="epcard__media">
+      <div className="epcard__media" data-zoom={`ep-${episode.id}`}>
         <button
           type="button"
           className="epcard__hit"

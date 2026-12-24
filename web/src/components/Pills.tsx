@@ -39,7 +39,7 @@ export function Pills<K extends string | number>({ items, value, onChange, label
             onClick={() => onChange(it.key)}
           >
             {active && (
-              <motion.span layoutId={thumb} className="pill__thumb" transition={SPRING.select} aria-hidden />
+              <motion.span layoutId={thumb} layoutDependency={it.key} className="pill__thumb" transition={SPRING.select} aria-hidden />
             )}
             {it.label}
             {it.count !== undefined && <span className="pill__count">{it.count}</span>}

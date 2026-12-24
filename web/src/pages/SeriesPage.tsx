@@ -7,6 +7,7 @@ import { Poster } from '../components/Poster'
 import { SeriesBatchSheet } from '../components/SeriesBatchSheet'
 import { useToast } from '../components/Toast'
 import { COLLECTION_LABEL, formatDateFull, pct, seasonLabel } from '../lib/format'
+import { seriesQuery } from '../lib/pageQueries'
 
 export function SeriesPage() {
   const { id } = useParams()
@@ -15,8 +16,7 @@ export function SeriesPage() {
   const toast = useToast()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['series', seriesId],
-    queryFn: () => api.seriesDetail(seriesId),
+    ...seriesQuery(seriesId),
     enabled: Number.isFinite(seriesId) && seriesId > 0,
   })
 
@@ -122,7 +122,7 @@ export function SeriesPage() {
 
   return (
     <div>
-      <section className="series-hero">
+      <section className="series-hero" data-zoom-hero={first?.bannerUrl ? `series-${seriesId}` : undefined}>
         <div className="series-hero__bg" aria-hidden>
           {first?.bannerUrl && <img src={img(first.bannerUrl)} alt="" />}
         </div>
@@ -270,7 +270,14 @@ export function SeriesPage() {
           >
             <span className="timeline__dot" aria-hidden />
             <Link className="timeline__card" to={`/works/${w.id}`}>
-              <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+              {/* 系列没有横幅时，点进来的海报落在第一部上 */}
+              <div
+                className="timeline__poster"
+                data-zoom={`work-${w.id}`}
+                data-zoom-hero={i === 0 && !w.bannerUrl ? `series-${seriesId}` : undefined}
+              >
+                <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" eager={i === 0} />
+              </div>
               <div className="timeline__body">
                 <span className="eyebrow">
                   {i === 0 ? '最早' : i === data.works.length - 1 ? '最新' : `第 ${i + 1} 部`}

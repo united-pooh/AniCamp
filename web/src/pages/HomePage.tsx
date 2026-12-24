@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { BoardCard, HomePayload, Work } from '../api/types'
+import { CardMedia } from '../components/CardMedia'
 import { WithCollectionMenu } from '../components/CollectionMenu'
 import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
@@ -10,6 +11,8 @@ import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { useToast } from '../components/Toast'
 import { formatDuration, relativeTime, WEEKDAYS } from '../lib/format'
+import { usePageState } from '../lib/pageMemory'
+import { homeQuery } from '../lib/pageQueries'
 
 type GroupKey = 'continue' | 'ready' | 'updates' | 'waiting'
 
@@ -55,7 +58,7 @@ function BoardPoster({ group, card, isNew }: { group: GroupKey; card: BoardCard;
         to={`/works/${w.id}?eps=${card.episodeIds.join(',')}`}
         aria-label={`${w.titleCn}，${GROUPS.find((g) => g.key === group)?.title} ${card.count} 集${isNew ? '，新' : ''}`}
       >
-        <div className="workcard__media">
+        <CardMedia zoom={`work-${w.id}`}>
           <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster">
             <span className="badge badge--corner">{card.count} 集</span>
             {isNew && <span className="bcard__new">新</span>}
@@ -65,7 +68,7 @@ function BoardPoster({ group, card, isNew }: { group: GroupKey; card: BoardCard;
               </span>
             )}
           </Poster>
-        </div>
+        </CardMedia>
         <div className="workcard__meta">
           <span className="workcard__title clamp-2">{w.titleCn}</span>
           <span className="workcard__sub dim">{cardLine(group, card)}</span>
@@ -82,7 +85,7 @@ function CalendarPoster({ work }: { work: Work }) {
   return (
     <WithCollectionMenu work={work}>
       <Link className="workcard" to={`/works/${work.id}`} aria-label={work.titleCn}>
-        <div className="workcard__media">
+        <CardMedia zoom={`work-${work.id}`}>
           <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster">
             {doing && <span className="badge badge--follow">在看</span>}
             {work.favorite && (
@@ -91,7 +94,7 @@ function CalendarPoster({ work }: { work: Work }) {
               </span>
             )}
           </Poster>
-        </div>
+        </CardMedia>
         <div className="workcard__meta">
           <span className="workcard__title clamp-2">{work.titleCn}</span>
           <span className="workcard__sub dim">
@@ -158,8 +161,7 @@ export function HomePage() {
   const qc = useQueryClient()
   const toast = useToast()
   const { data, isLoading } = useQuery({
-    queryKey: ['home'],
-    queryFn: api.home,
+    ...homeQuery(),
     refetchInterval: (q) => {
       const d = q.state.data
       return d && (d.tracker.running || d.catalog.running) ? 4000 : 60000
@@ -199,7 +201,7 @@ export function HomePage() {
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
 
-  const [weekday, setWeekday] = useState<number | null>(null)
+  const [weekday, setWeekday] = usePageState<number | null>('weekday', null)
 
   if (isLoading || !data) return <HomeSkeleton />
 

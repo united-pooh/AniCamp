@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { api } from '../api/client'
+import { CardMedia } from '../components/CardMedia'
 import { Poster } from '../components/Poster'
 import { pct } from '../lib/format'
+import { seriesListQuery } from '../lib/pageQueries'
 
 export function SeriesListPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['series'], queryFn: api.series })
+  const { data, isLoading } = useQuery(seriesListQuery())
 
   return (
     <div className="page">
@@ -30,7 +31,7 @@ export function SeriesListPage() {
           const first = sr.works[0]
           return (
             <Link key={sr.id} className="workcard" to={`/series/${sr.id}`}>
-              <div className="workcard__media">
+              <CardMedia zoom={`series-${sr.id}`}>
                 <Poster
                   src={first?.coverUrl}
                   title={sr.name}
@@ -47,7 +48,7 @@ export function SeriesListPage() {
                     }}
                   />
                 </span>
-              </div>
+              </CardMedia>
               <div className="workcard__meta">
                 <span className="workcard__title clamp-2">{sr.name}</span>
                 <span className="workcard__sub dim">

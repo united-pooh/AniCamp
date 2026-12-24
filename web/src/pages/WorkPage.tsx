@@ -22,6 +22,9 @@ import { Rail } from '../components/Rail'
 import { Sheet } from '../components/Sheet'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
+import { pageSettled } from '../components/PageStage'
+import { usePageRestored, usePageState } from '../lib/pageMemory'
+import { workQuery } from '../lib/pageQueries'
 import {
   COLLECTION_LABEL,
   epLabel,
@@ -51,8 +54,7 @@ export function WorkPage() {
   const statusRef = useRef<HTMLDivElement>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['work', workId],
-    queryFn: () => api.work(workId),
+    ...workQuery(workId),
     enabled: Number.isFinite(workId) && workId > 0,
     // 有任务在跑、或后台正在从蜜柑拉字幕组时轮询，卡片会自己更新
     refetchInterval: (query) => {
@@ -70,9 +72,9 @@ export function WorkPage() {
     [params],
   )
 
-  const [category, setCategory] = useState<Category>('main')
-  const [showAll, setShowAll] = useState(false)
-  const [gridLimit, setGridLimit] = useState(GRID_STEP)
+  const [category, setCategory] = usePageState<Category>('category', 'main')
+  const [showAll, setShowAll] = usePageState('showAll', false)
+  const [gridLimit, setGridLimit] = usePageState('gridLimit', GRID_STEP)
   const [pickEp, setPickEp] = useState<Episode | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchSel, setBatchSel] = useState<Set<number>>(new Set())
@@ -80,7 +82,7 @@ export function WorkPage() {
   const [batchTab, setBatchTab] = useState<'eps' | 'packs'>('eps')
   const [batchPack, setBatchPack] = useState<number | null>(null)
   const [batchBusy, setBatchBusy] = useState(false)
-  const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
+  const [openInfo, setOpenInfo] = usePageState<Record<string, boolean>>('openInfo', { summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
   const [metaDialog, setMetaDialog] = useState<MetadataAction | null>(null)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
@@ -136,8 +138,8 @@ export function WorkPage() {
 
   const current = byCategory[category]
 
-  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，并滚过去
-  const scrolled = useRef(false)
+  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，等海报落稳再滚过去。返回到这一页时位置已经还原，不再滚
+  const scrolled = useRef(usePageRestored())
   useEffect(() => {
     if (!data || scrolled.current || highlight.size === 0) return
     const idx = byCategory.main.findIndex((e) => highlight.has(e.id))
@@ -148,10 +150,10 @@ export function WorkPage() {
       setShowAll(true)
       setGridLimit(Math.max(GRID_STEP, idx + 8))
     }
-    window.setTimeout(() => {
+    void pageSettled().then(() => {
       document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 120)
-  }, [data, highlight, byCategory.main])
+    })
+  }, [data, highlight, byCategory.main, setCategory, setShowAll, setGridLimit])
 
   const resume = useMemo(() => {
     const withFiles = byCategory.main.filter((e) => e.files.length > 0)
@@ -256,13 +258,10 @@ export function WorkPage() {
 
   return (
     <div className="work">
-      <section className="work__hero" ref={heroRef}>
+      <section className="work__hero" ref={heroRef} data-zoom-hero={`work-${workId}`}>
         <motion.div
           className={`work__hero-bg ${hasBanner ? '' : 'work__hero-bg--blur'}`}
           style={{ opacity: bgOpacity, y: bgY }}
-          initial={{ opacity: 0, scale: reduce ? 1 : 1.06 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {bg ? (
             <img src={img(bg)} alt="" />
@@ -279,14 +278,9 @@ export function WorkPage() {
         <div className="work__hero-scrim" aria-hidden />
 
         {!hasBanner && work.coverUrl && (
-          <motion.div
-            className="hero__poster"
-            initial={{ opacity: 0, y: reduce ? 0 : 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: [0.2, 0.8, 0.2, 1] }}
-          >
-            <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" />
-          </motion.div>
+          <div className="hero__poster" data-zoom-hero={`work-${workId}`}>
+            <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" eager />
+          </div>
         )}
 
         <div className="work__hero-body">
@@ -506,7 +500,9 @@ export function WorkPage() {
                   to={`/works/${w.id}`}
                   className={`seriesblock__item ${w.id === work.id ? 'seriesblock__item--current' : ''}`}
                 >
-                  <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                  <div className="seriesblock__poster" data-zoom={`work-${w.id}`}>
+                    <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                  </div>
                   <span className="clamp-2">{w.titleCn}</span>
                   <span className="mono" style={{ fontSize: 11.5 }}>
                     {w.stat.watchedMain}/{w.stat.totalMain}

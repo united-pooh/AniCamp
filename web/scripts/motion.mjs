@@ -32,7 +32,12 @@ function recordTransitions() {
           const frames = a.effect.getKeyframes()
           const size = (f) => ({ w: Math.round(parseFloat(f?.width)), h: Math.round(parseFloat(f?.height)) })
           if (frames.some((f) => f.width)) {
-            view.groups.push({ name: m[1], from: size(frames[0]), to: size(getComputedStyle(document.documentElement, pseudo)) })
+            // 终点尺寸要把时间拨到结尾才读得到
+            const now = a.currentTime
+            a.currentTime = a.effect.getComputedTiming().endTime - 0.01
+            const to = size(getComputedStyle(document.documentElement, pseudo))
+            a.currentTime = now
+            view.groups.push({ name: m[1], from: size(frames[0]), to })
           }
         }
       },
@@ -254,6 +259,30 @@ test('设置分类：底块滑动，内容淡入', async () => {
   const opacity = await page.evaluate(() => Number(getComputedStyle(document.querySelector('.settings__page')).opacity))
   assert(opacity < 1, `内容应正在淡入：${opacity}`)
   assert((await views(page)).length === 0, '分类切换不该触发整页过渡')
+})
+
+test('设置分类：页面滚动过再切换，底块仍在栏内滑动', async () => {
+  const page = await open({ viewport: { width: 1440, height: 420 } })
+  await page.goto(`${BASE}/settings/storage`)
+  await page.waitForSelector('.settings__link')
+  await page.evaluate(() => window.scrollTo(0, 300))
+  await page.waitForTimeout(300)
+  const offset = () =>
+    page.evaluate(() => {
+      const top = (s) => document.querySelector(s).getBoundingClientRect().top
+      return Math.round(top('.settings__thumb') - top('.settings__nav'))
+    })
+  const from = await offset()
+  await page.locator('.settings__link').nth(3).click()
+  const ys = []
+  for (let i = 0; i < 10; i++) {
+    ys.push(await offset())
+    await page.waitForTimeout(30)
+  }
+  await page.waitForTimeout(500)
+  const to = await offset()
+  assert(to > from + 60, `没有移到新分类：${from} → ${to}`)
+  assert(ys.every((y) => y >= from - 6 && y <= to + 8), `底块跑出分类栏：${ys}，应在 ${from} 与 ${to} 之间`)
 })
 
 test('折叠栏：高度平滑撑开与收拢', async () => {

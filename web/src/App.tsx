@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AppShell } from './components/AppShell'
+import { PageStage } from './components/PageStage'
 import { ToastProvider } from './components/Toast'
 import { useAuth } from './lib/auth'
 import { HomePage } from './pages/HomePage'
@@ -64,50 +65,54 @@ export default function App() {
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <BrowserRouter>
-          <Routes>
-            <Route
-              path="/setup"
-              element={
-                <SetupOnly>
-                  <SetupPage />
-                </SetupOnly>
-              }
-            />
-            <Route
-              path="/login"
-              element={
-                <GuestOnly>
-                  <LoginPage />
-                </GuestOnly>
-              }
-            />
-            <Route element={<RequireAuth />}>
-              <Route element={<AppShell />}>
-                <Route index element={<HomePage />} />
-                <Route path="/library" element={<LibraryPage />} />
-                <Route path="/series" element={<SeriesListPage />} />
-                <Route path="/series/:id" element={<SeriesPage />} />
-                <Route path="/works/:id" element={<WorkPage />} />
-                <Route path="/episodes/:id" element={<EpisodePage />} />
-                <Route path="/tasks" element={<TasksPage />} />
-                <Route path="/logs" element={<LogsPage />} />
-                <Route path="/pending" element={<PendingPage />} />
-                <Route path="/settings" element={<SettingsLayout />}>
-                  <Route index element={<Navigate to="storage" replace />} />
-                  <Route path="storage" element={<StoragePage />} />
-                  <Route path="sources" element={<SourcesPage />} />
-                  <Route path="accounts" element={<AccountsPage />} />
-                  <Route path="network" element={<NetworkPage />} />
-                  <Route path="playback" element={<PlaybackPage />} />
-                  <Route path="logs" element={<Navigate to="/logs" replace />} />
-                  <Route path="maintenance" element={<MaintenancePage />} />
+          <PageStage>
+            {(location) => (
+              <Routes location={location}>
+                <Route
+                  path="/setup"
+                  element={
+                    <SetupOnly>
+                      <SetupPage />
+                    </SetupOnly>
+                  }
+                />
+                <Route
+                  path="/login"
+                  element={
+                    <GuestOnly>
+                      <LoginPage />
+                    </GuestOnly>
+                  }
+                />
+                <Route element={<RequireAuth />}>
+                  <Route element={<AppShell />}>
+                    <Route index element={<HomePage />} />
+                    <Route path="/library" element={<LibraryPage />} />
+                    <Route path="/series" element={<SeriesListPage />} />
+                    <Route path="/series/:id" element={<SeriesPage key={location.key} />} />
+                    <Route path="/works/:id" element={<WorkPage key={location.key} />} />
+                    <Route path="/episodes/:id" element={<EpisodePage key={location.key} />} />
+                    <Route path="/tasks" element={<TasksPage />} />
+                    <Route path="/logs" element={<LogsPage />} />
+                    <Route path="/pending" element={<PendingPage />} />
+                    <Route path="/settings" element={<SettingsLayout />}>
+                      <Route index element={<Navigate to="storage" replace />} />
+                      <Route path="storage" element={<StoragePage />} />
+                      <Route path="sources" element={<SourcesPage />} />
+                      <Route path="accounts" element={<AccountsPage />} />
+                      <Route path="network" element={<NetworkPage />} />
+                      <Route path="playback" element={<PlaybackPage />} />
+                      <Route path="logs" element={<Navigate to="/logs" replace />} />
+                      <Route path="maintenance" element={<MaintenancePage />} />
+                    </Route>
+                  </Route>
+                  {/* 播放页全屏，不套侧栏 */}
+                  <Route path="/play/:fileId" element={<PlayPage />} />
                 </Route>
-              </Route>
-              {/* 播放页全屏，不套侧栏 */}
-              <Route path="/play/:fileId" element={<PlayPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            )}
+          </PageStage>
         </BrowserRouter>
       </ToastProvider>
     </QueryClientProvider>

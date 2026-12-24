@@ -16,6 +16,8 @@ type Props = {
   /** 主图加载失败时换用的图（D22：单集封面没有时退回作品图） */
   fallbackSrc?: string
   fallbackBackdrop?: boolean
+  /** 页面过渡的落点：图片立刻解码，飞过来时不会先空一下 */
+  eager?: boolean
   children?: React.ReactNode
 }
 
@@ -33,6 +35,7 @@ export function Poster({
   backdrop = false,
   fallbackSrc,
   fallbackBackdrop = false,
+  eager = false,
   children,
 }: Props) {
   const [failures, setFailures] = useState(0)
@@ -54,8 +57,8 @@ export function Poster({
           key={current}
           src={current}
           alt=""
-          loading="lazy"
-          decoding="async"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding={eager ? 'sync' : 'async'}
           onError={() => setFailures(isPrimary && fallbackSrc ? 1 : 2)}
           style={
             ratio === 'wide' && !isBackdrop && !isPrimary
