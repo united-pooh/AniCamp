@@ -6,12 +6,12 @@ import (
 
 // ---- 章节（B4）----
 
-const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url`
+const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url, still_custom`
 
 func scanEpisode(sc rowScanner) (*Episode, error) {
 	var e Episode
 	err := sc.Scan(&e.ID, &e.WorkID, &e.Type, &e.Sort, &e.EpNo, &e.Title, &e.Summary, &e.DurationSec, &e.AirDate,
-		&e.BgmEpID, &e.TitleOrig, &e.AirAt, &e.StillURL)
+		&e.BgmEpID, &e.TitleOrig, &e.AirAt, &e.StillURL, &e.StillCustom)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +60,40 @@ func (s *Store) UpsertEpisode(e *Episode) (int64, error) {
 func (s *Store) SetEpisodeAirAt(id int64, airAt string) error {
 	_, err := s.db.Exec(`UPDATE episodes SET air_at = ? WHERE id = ?`, airAt, id)
 	return err
+}
+
+// SetEpisodeStillCustom 记下用户上传的剧照版本号；0 表示清除（回到自动获取）。
+func (s *Store) SetEpisodeStillCustom(id int64, version int64) error {
+	_, err := s.db.Exec(`UPDATE episodes SET still_custom = ? WHERE id = ?`, version, id)
+	return err
+}
+
+// FillEpisode 「补齐缺少的元数据」：按 UpsertEpisode 同样的自然键找到这一集，只填库里还是空的字段；找不到就新增。
+func (s *Store) FillEpisode(e *Episode) (int64, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND bgm_ep_id = ?`, e.WorkID, e.BgmEpID).Scan(&id)
+	if err == sqlErrNoRows {
+		err = s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND type = ? AND sort = ? AND bgm_ep_id = 0`,
+			e.WorkID, e.Type, e.Sort).Scan(&id)
+	}
+	if err == sqlErrNoRows {
+		return s.UpsertEpisode(e)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.db.Exec(`UPDATE episodes SET
+		bgm_ep_id    = CASE WHEN bgm_ep_id = 0 AND ? > 0 THEN ? ELSE bgm_ep_id END,
+		title        = CASE WHEN title = ''        THEN ? ELSE title END,
+		title_orig   = CASE WHEN title_orig = ''   THEN ? ELSE title_orig END,
+		summary      = CASE WHEN summary = ''      THEN ? ELSE summary END,
+		duration_sec = CASE WHEN duration_sec = 0  THEN ? ELSE duration_sec END,
+		air_date     = CASE WHEN air_date = ''     THEN ? ELSE air_date END,
+		air_at       = CASE WHEN air_at = ''       THEN ? ELSE air_at END,
+		still_url    = CASE WHEN still_url = ''    THEN ? ELSE still_url END
+		WHERE id = ?`,
+		e.BgmEpID, e.BgmEpID, e.Title, e.TitleOrig, e.Summary, e.DurationSec, e.AirDate, e.AirAt, e.StillURL, id)
+	return id, err
 }
 
 func (s *Store) SetEpisodeStill(id int64, still string) error {

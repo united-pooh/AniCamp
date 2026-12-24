@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -288,6 +289,12 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 	}
 	if err := s.st.TouchReleases(workID, errMsg); err != nil {
 		return nil, err
+	}
+	lg := logx.L("source").With("workId", workID, "title", w.TitleCN)
+	if len(res.Errors) > 0 {
+		lg.Warn("拉取发布有错误", "items", res.Items, "errors", errMsg)
+	} else {
+		lg.Info("拉取发布", "items", res.Items, "new", len(res.New), "packs", res.Collections, "unmatched", res.Unmatched)
 	}
 	if len(res.Errors) > 0 && res.Items == 0 {
 		return res, errors.New(errMsg)

@@ -56,6 +56,8 @@ type Work struct {
 	TitleRomaji   string   `json:"titleRomaji"`
 	CoverURL      string   `json:"coverUrl"`
 	BannerURL     string   `json:"bannerUrl"`
+	CoverCustom   int64    `json:"coverCustom"`  // 用户上传的海报版本号，0 = 没有
+	BannerCustom  int64    `json:"bannerCustom"` // 用户上传的背景图版本号，0 = 没有
 	AccentColor   string   `json:"accentColor"`
 	Year          int      `json:"year"`
 	Season        string   `json:"season"`
@@ -128,9 +130,10 @@ type Episode struct {
 	DurationSec int     `json:"durationSec"`
 	AirDate     string  `json:"airDate"` // YYYY-MM-DD，空串=未知
 	BgmEpID     int64   `json:"bgmEpId"`
-	TitleOrig   string  `json:"titleOrig"` // 日文原标题（D24：中文缺失时做副标题）
-	AirAt       string  `json:"airAt"`     // 精确放送时刻 RFC3339（AniList），空串 = 只有日期
-	StillURL    string  `json:"stillUrl"`  // TMDB 剧照原图地址（D22）
+	TitleOrig   string  `json:"titleOrig"`   // 日文原标题（D24：中文缺失时做副标题）
+	AirAt       string  `json:"airAt"`       // 精确放送时刻 RFC3339（AniList），空串 = 只有日期
+	StillURL    string  `json:"stillUrl"`    // TMDB 剧照原图地址（D22）
+	StillCustom int64   `json:"stillCustom"` // 用户上传的剧照版本号，0 = 没有
 }
 
 type Release struct {

@@ -9,12 +9,16 @@ package netx
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/logx"
 )
 
 // Proxy 是设置页「网络与代理」里配置的全局代理。
@@ -118,9 +122,35 @@ func (h *Hub) Proxy() Proxy {
 
 // Do 发请求；配置了代理时把错误标成「经代理」，方便用户判断是代理还是源站的问题。
 func (h *Hub) Do(req *http.Request) (*http.Response, error) {
-	resp, err := h.Client().Do(req)
+	var resp *http.Response
+	var err error
+	for attempt := 0; ; attempt++ {
+		resp, err = h.Client().Do(req)
+		if err == nil || attempt >= len(retryWait) || !retryable(req, err) {
+			break
+		}
+		logx.L("netx").Debug("连接被掐断，重试", "host", req.URL.Host, "attempt", attempt+1, "err", err)
+		select {
+		case <-req.Context().Done():
+			return nil, err
+		case <-time.After(retryWait[attempt]):
+		}
+	}
 	if err != nil && h.Proxy().Enabled() {
 		return nil, fmt.Errorf("经代理访问 %s 失败：%w", req.URL.Host, err)
 	}
 	return resp, err
+}
+
+// 代理节点偶尔会直接掐断连接（客户端看到 EOF / reset）；幂等请求等一下再试，最多两次。
+var retryWait = []time.Duration{400 * time.Millisecond, 1200 * time.Millisecond}
+
+func retryable(req *http.Request, err error) bool {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return false
+	}
+	if req.Body != nil && req.Body != http.NoBody {
+		return false
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }

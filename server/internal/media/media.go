@@ -7,8 +7,10 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,16 +40,22 @@ type Service struct {
 	// ExtraImage 额外放行的图片地址（蜜柑海报）；为 nil 时只中转 bgm / TMDB 图床。
 	ExtraImage func(raw string) bool
 
+	// CustomDir 放用户自己上传的剧照 / 海报 / 背景图（不在 cache 里，缓存可以随时清）。
+	CustomDir string
+
 	ffmpeg, ffprobe, fpcalc string
 
 	// TMDB 接口与图片地址（测试时换成本地模拟服务）
 	tmdbAPI, tmdbImg string
 
-	mu         sync.Mutex
-	stillsAt   map[int64]time.Time
-	aniskipAt  map[int64]time.Time
-	fpRunning  map[int64]bool
-	hls        map[string]*hlsJob
+	mu        sync.Mutex
+	stillsAt  map[int64]time.Time
+	aniskipAt map[int64]time.Time
+	fpRunning map[int64]bool
+	hls       map[string]*hlsJob
+	// probeCache 用单独的锁：HLSPath 持着 mu 的时候会走到 Probe，共用一把会死锁
+	probeMu    sync.Mutex
+	probeCache map[string]*ProbeInfo
 	coverLocks map[int64]*sync.Mutex
 }
 
@@ -55,7 +63,7 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 	m := &Service{
 		st: st, hub: hub, status: status, cacheDir: cacheDir, tmdbKey: tmdbKey,
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
-		hls: map[string]*hlsJob{}, coverLocks: map[int64]*sync.Mutex{},
+		hls: map[string]*hlsJob{}, probeCache: map[string]*ProbeInfo{}, coverLocks: map[int64]*sync.Mutex{},
 		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p",
 	}
 	m.ffmpeg, _ = exec.LookPath("ffmpeg")
@@ -122,73 +130,165 @@ func (m *Service) EnsureStills(w *store.Work) {
 	}(*w)
 }
 
-// parseTmdbID 解析 bangumi-data 的 TMDB 字段：tv/123、tv/123/season/2、movie/123。
-func parseTmdbID(id string) (kind string, tmdb int64, season int) {
+// parseTmdbID 解析 bangumi-data 的 TMDB 字段：
+//
+//	tv/123                         整部剧（本作从第 1 集起）
+//	tv/123/season/2                第 2 季
+//	tv/123/season/1/episode/13     第 1 季里从第 13 集起——TMDB 把各季连续编号放进同一季时，续作用它标起点
+//	movie/123
+func parseTmdbID(id string) (kind string, tmdb int64, season, start int) {
 	parts := strings.Split(strings.Trim(id, "/"), "/")
 	if len(parts) < 2 {
-		return "", 0, 0
+		return "", 0, 0, 0
 	}
 	n, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return "", 0, 0
+		return "", 0, 0, 0
 	}
-	season = 1
-	if len(parts) >= 4 && parts[2] == "season" {
-		if s, err := strconv.Atoi(parts[3]); err == nil {
-			season = s
+	season, start = 1, 1
+	for i := 2; i+1 < len(parts); i += 2 {
+		v, err := strconv.Atoi(parts[i+1])
+		if err != nil || v < 1 {
+			continue
+		}
+		switch parts[i] {
+		case "season":
+			season = v
+		case "episode":
+			start = v
 		}
 	}
-	return parts[0], n, season
+	return parts[0], n, season, start
+}
+
+// stillDateTolerance：本地这一集与 TMDB 对应集的首播日相差超过它，就当对错了号，不用这张剧照。
+const stillDateTolerance = 45 * 24 * time.Hour
+
+func datesAgree(local, remote string) bool {
+	a, errA := time.Parse("2006-01-02", local)
+	b, errB := time.Parse("2006-01-02", remote)
+	if errA != nil || errB != nil {
+		return true // 缺日期没法判断，不拦
+	}
+	d := a.Sub(b)
+	if d < 0 {
+		d = -d
+	}
+	return d <= stillDateTolerance
+}
+
+// StillsMode 是获取剧照的方式。
+type StillsMode int
+
+const (
+	StillsAuto    StillsMode = iota // 后台定时：以 TMDB 为准纠正，不清缓存
+	StillsMissing                   // 用户点「补齐缺少的」：只填空的，已有的一律不动
+	StillsReplace                   // 用户点「覆盖所有」：全部按 TMDB 重取，并清掉旧的封面缓存
+)
+
+// StillsResult 是一次获取的结果，给界面报「更新了多少」。
+type StillsResult struct {
+	Stills int  `json:"stills"` // 写入 / 更新了几集的剧照
+	Banner bool `json:"banner"` // 背景图有没有更新
+}
+
+// RefreshStills 按 TMDB 补 / 换单集剧照和作品背景图。onlyEpisode > 0 时只处理那一集。
+// 用户自己上传过图的集不碰：自定义图优先级最高，要换回自动得先在「编辑图片」里恢复默认。
+func (m *Service) RefreshStills(ctx context.Context, w *store.Work, mode StillsMode, onlyEpisode int64) (StillsResult, error) {
+	key := strings.TrimSpace(m.tmdbKey())
+	if key == "" {
+		return StillsResult{}, errors.New("还没有填 TMDB API key（设置 → bgm 与 TMDB）")
+	}
+	if w.TmdbID == "" {
+		return StillsResult{}, errors.New("这部作品没有 TMDB 对应（bangumi-data 里没有它的 TMDB 标记）")
+	}
+	return m.fetchStillsMode(ctx, w, key, mode, onlyEpisode)
 }
 
 func (m *Service) fetchStills(ctx context.Context, w *store.Work, key string) error {
-	kind, id, season := parseTmdbID(w.TmdbID)
+	_, err := m.fetchStillsMode(ctx, w, key, StillsAuto, 0)
+	return err
+}
+
+func (m *Service) fetchStillsMode(ctx context.Context, w *store.Work, key string, mode StillsMode, only int64) (StillsResult, error) {
+	var res StillsResult
+	kind, id, season, start := parseTmdbID(w.TmdbID)
 	if id == 0 {
-		return nil
+		return res, nil
 	}
 	base := m.tmdbAPI
-	if w.BannerURL == "" {
+	if w.BannerURL == "" || (mode == StillsReplace && only == 0) {
 		raw, code, err := m.get(ctx, TMDBSourceName, fmt.Sprintf("%s/%s/%d?api_key=%s&language=zh-CN", base, kind, id, key), 2<<20)
 		if err == nil && code == http.StatusOK {
 			var d struct {
 				Backdrop string `json:"backdrop_path"`
 			}
 			if json.Unmarshal(raw, &d) == nil && d.Backdrop != "" {
-				_ = m.st.SetBanner(w.ID, m.tmdbImg+"/w1280"+d.Backdrop)
+				if want := m.tmdbImg + "/w1280" + d.Backdrop; want != w.BannerURL {
+					if mode == StillsReplace {
+						m.PurgeImage(w.BannerURL)
+					}
+					if m.st.SetBanner(w.ID, want) == nil {
+						res.Banner = true
+					}
+				}
 			}
 		}
 	}
 	if kind != "tv" {
-		return nil
+		return res, nil
 	}
 	raw, code, err := m.get(ctx, TMDBSourceName, fmt.Sprintf("%s/tv/%d/season/%d?api_key=%s&language=zh-CN", base, id, season, key), 4<<20)
-	if err != nil || code != http.StatusOK {
-		return err
+	if err != nil {
+		return res, err
+	}
+	if code != http.StatusOK {
+		return res, fmt.Errorf("TMDB 返回 HTTP %d", code)
 	}
 	var s struct {
 		Episodes []struct {
 			EpisodeNumber int    `json:"episode_number"`
+			AirDate       string `json:"air_date"`
 			Still         string `json:"still_path"`
 		} `json:"episodes"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return err
+		return res, err
+	}
+	byNum := make(map[int]struct{ still, air string }, len(s.Episodes))
+	for _, te := range s.Episodes {
+		byNum[te.EpisodeNumber] = struct{ still, air string }{te.Still, te.AirDate}
 	}
 	eps, err := m.st.ListEpisodes(w.ID)
 	if err != nil {
-		return err
+		return res, err
 	}
-	for _, te := range s.Episodes {
-		if te.Still == "" {
+	for _, e := range eps {
+		if e.Type != store.EpMain || e.EpNo < 1 || e.EpNo != math.Trunc(e.EpNo) {
 			continue
 		}
-		for _, e := range eps {
-			if e.Type == store.EpMain && int(e.EpNo) == te.EpisodeNumber && e.StillURL == "" {
-				_ = m.st.SetEpisodeStill(e.ID, m.tmdbImg+"/w780"+te.Still)
-			}
+		if (only > 0 && e.ID != only) || e.StillCustom > 0 {
+			continue
+		}
+		// 本作第 k 集 = TMDB 的第 start+k-1 集；首播日对不上就宁可没有也不用别季的图
+		want := ""
+		if te, ok := byNum[start+int(e.EpNo)-1]; ok && te.still != "" && datesAgree(e.AirDate, te.air) {
+			want = m.tmdbImg + "/w780" + te.still
+		}
+		if want == e.StillURL || (mode == StillsMissing && e.StillURL != "") {
+			continue
+		}
+		if mode == StillsMissing && want == "" {
+			continue
+		}
+		if m.st.SetEpisodeStill(e.ID, want) == nil {
+			res.Stills++
+		}
+		if mode == StillsReplace {
+			m.PurgeEpisodeCovers(e.ID)
 		}
 	}
-	return nil
+	return res, nil
 }
 
 // ErrNoCover 表示这一集既没有剧照也没有可截帧的文件，前端用作品图兜底。
@@ -207,6 +307,11 @@ func (m *Service) coverLock(epID int64) *sync.Mutex {
 
 // EpisodeCover 返回单集封面的本地缓存路径。缓存放数据目录，不写进归档目录（D22）。
 func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, error) {
+	if ep.StillCustom > 0 {
+		if p, ok := m.CustomImagePath("still", ep.ID); ok {
+			return p, nil
+		}
+	}
 	l := m.coverLock(ep.ID)
 	l.Lock()
 	defer l.Unlock()
@@ -215,7 +320,9 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 		return "", err
 	}
 	if ep.StillURL != "" {
-		p := filepath.Join(dir, fmt.Sprintf("%d-still.jpg", ep.ID))
+		// 文件名带上剧照网址的哈希：网址换了（纠正了错剧照）就不会再读到旧图
+		sum := sha1.Sum([]byte(ep.StillURL))
+		p := filepath.Join(dir, fmt.Sprintf("%d-still-%s.jpg", ep.ID, hex.EncodeToString(sum[:4])))
 		if fileExists(p) {
 			return p, nil
 		}
@@ -302,17 +409,22 @@ func (m *Service) AllowsImage(raw string) bool {
 }
 
 // Image 返回图片的本地缓存路径；没有就经数据源客户端下载。
-func (m *Service) Image(ctx context.Context, raw string) (string, error) {
-	if !m.AllowsImage(raw) {
-		return "", fmt.Errorf("不中转这个地址的图片")
-	}
+// imageCachePath 是图片中转缓存里某个地址对应的文件。
+func (m *Service) imageCachePath(raw string) string {
 	sum := sha1.Sum([]byte(raw))
 	ext := strings.ToLower(filepath.Ext(strings.SplitN(raw, "?", 2)[0]))
 	if len(ext) > 5 || ext == "" {
 		ext = ".img"
 	}
-	dir := filepath.Join(m.cacheDir, "img", hex.EncodeToString(sum[:1]))
-	p := filepath.Join(dir, hex.EncodeToString(sum[:])+ext)
+	return filepath.Join(m.cacheDir, "img", hex.EncodeToString(sum[:1]), hex.EncodeToString(sum[:])+ext)
+}
+
+func (m *Service) Image(ctx context.Context, raw string) (string, error) {
+	if !m.AllowsImage(raw) {
+		return "", fmt.Errorf("不中转这个地址的图片")
+	}
+	p := m.imageCachePath(raw)
+	dir := filepath.Dir(p)
 	if fileExists(p) {
 		return p, nil
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -100,6 +101,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, hash, err := s.st.UserByName(strings.TrimSpace(req.Username))
 	if err != nil || !store.VerifyPassword(hash, req.Password) {
+		logx.L("auth").Warn("登录失败", "username", strings.TrimSpace(req.Username), "from", r.RemoteAddr)
 		writeErr(w, http.StatusUnauthorized, "用户名或密码不正确")
 		return
 	}
@@ -107,6 +109,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	logx.L("auth").Info("登录成功", "username", u.Username, "from", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"user": u})
 }
 
@@ -271,6 +274,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ReloadDownloaders()
 	s.ReloadProxy()
+	logx.L("settings").Info("设置已保存", "downloader", p.Downloaders.Active, "proxy", p.Proxy.Enabled(), "archiveRoot", p.ArchiveRoot)
 	s.handleGetSettings(w, r)
 }
 

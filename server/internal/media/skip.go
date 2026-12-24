@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"math"
 	"math/bits"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -146,7 +146,7 @@ func (m *Service) startFingerprint(fileID int64) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if err := m.fingerprintFile(ctx, fileID); err != nil {
-			log.Printf("指纹检测（文件 %d）：%v", fileID, err)
+			logx.L("media").Warn("指纹检测失败", "fileId", fileID, "err", err)
 		}
 	}()
 }

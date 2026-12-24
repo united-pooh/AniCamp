@@ -153,6 +153,12 @@ var migrations = [][]string{
 		`ALTER TABLE releases ADD COLUMN ep_from REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE releases ADD COLUMN ep_to REAL NOT NULL DEFAULT 0`,
 	},
+	// 用户自己传的剧照 / 海报 / 背景图：记下版本号（上传时的 unix 秒），0 = 没有。同步元数据时不会动它。
+	{
+		`ALTER TABLE episodes ADD COLUMN still_custom INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN cover_custom INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN banner_custom INTEGER NOT NULL DEFAULT 0`,
+	},
 }
 
 const schema = `

@@ -90,6 +90,24 @@ func (s *Store) ListTasks(status string) ([]Task, error) {
 	return out, rows.Err()
 }
 
+// ListTasksByEpisode 返回直接挂在这一集上的任务（新的在前）。
+func (s *Store) ListTasksByEpisode(episodeID int64) ([]Task, error) {
+	rows, err := s.db.Query(taskSelect+` WHERE t.episode_id = ? ORDER BY t.id DESC`, episodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
 // ActiveTasks 返回需要轮询的任务（等待中 / 下载中 / 已暂停）。
 func (s *Store) ActiveTasks() ([]Task, error) {
 	rows, err := s.db.Query(taskSelect + ` WHERE t.status IN ('waiting','downloading','paused') ORDER BY t.id`)

@@ -3,7 +3,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +18,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/anilist"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
@@ -31,13 +32,23 @@ import (
 func main() {
 	cfg := config.Load()
 	if err := cfg.EnsureDataDir(); err != nil {
-		log.Fatalf("创建数据目录失败：%v", err)
+		fatal("创建数据目录失败", err)
 	}
+	logs, err := logx.New(logx.Options{
+		Dir: filepath.Join(cfg.DataDir, "logs"), Console: os.Stderr,
+		Level: logLevel(os.Getenv("ANICAMP_LOG_LEVEL")), ForceColor: os.Getenv("ANICAMP_LOG_COLOR") == "always",
+	})
+	if err != nil {
+		fatal("初始化日志失败", err)
+	}
+	defer logs.Close()
+	slog.SetDefault(slog.New(logs.Handler())) // 标准库 log 的输出也会并进来
+	lg := logx.L("main")
 	cacheDir := filepath.Join(cfg.DataDir, "cache")
 
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
-		log.Fatalf("打开数据库失败：%v", err)
+		fatal("打开数据库失败", err)
 	}
 	defer st.Close()
 
@@ -57,7 +68,7 @@ func main() {
 	var proxy netx.Proxy
 	_ = st.GetJSON("proxy", &proxy)
 	if err := hub.SetProxy(proxy); err != nil {
-		log.Printf("代理设置无效，暂不使用：%v", err)
+		lg.Warn("代理设置无效，暂不使用", "err", err)
 	}
 	status := netx.NewStatusBoard()
 
@@ -100,13 +111,14 @@ func main() {
 	trk := tracker.New(st, sources, svc, activeDownloader)
 	mediaSvc := media.New(st, hub, status, cacheDir, setting("tmdbKey"))
 	mediaSvc.ExtraImage = sources.Mikan().OwnsImage
+	mediaSvc.CustomDir = filepath.Join(cfg.DataDir, "custom") // 用户自己上传的图，不放 cache（缓存可以清）
 	acct := account.New(st, bgmClient, syncer, setting("bgmToken"))
 
 	// v0.3：切片一的 AniList 英文演示数据清空重建。
 	if n, err := catalog.PurgeLegacy(st, func(id int64) error { return svc.Remove(context.Background(), id, true) }); err != nil {
-		log.Printf("清理旧演示数据失败：%v", err)
+		lg.Warn("清理旧演示数据失败", "err", err)
 	} else if n > 0 {
-		log.Printf("已清理切片一的英文演示数据：%d 部作品", n)
+		lg.Info("已清理切片一的英文演示数据", "works", n)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -121,7 +133,7 @@ func main() {
 
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
-		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct,
+		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, Logs: logs,
 	})
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
@@ -130,9 +142,9 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("AniCamp 已启动：http://localhost%s （数据 %s，前端 %s）", cfg.Listen, cfg.DataDir, cfg.WebDir)
+		lg.Info("AniCamp 已启动", "listen", cfg.Listen, "data", cfg.DataDir, "web", cfg.WebDir)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("监听失败：%v", err)
+			fatal("监听失败", err)
 		}
 	}()
 
@@ -140,6 +152,20 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+}
+
+func logLevel(name string) slog.Level {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "DEBUG", "INFO", "WARN", "ERROR":
+		return logx.ParseLevel(name)
+	}
+	return slog.LevelInfo
+}
+
+// fatal 记一笔错误再退出（日志器可能还没建好，所以直接写 stderr）。
+func fatal(msg string, err error) {
+	slog.Error(msg, "err", err)
+	os.Exit(1)
 }
 
 type archiveRootError struct{}
