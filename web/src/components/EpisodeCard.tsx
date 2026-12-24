@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Episode, FileItem, Work } from '../api/types'
 import { epLabel, episodeSubtitle, episodeTitle, formatAir, pct } from '../lib/format'
 import { wideArt } from '../lib/art'
+import { ImageEditor, MetadataDialog } from './MetadataDialogs'
 import { Poster } from './Poster'
+import { MenuGap, PortalMenu } from './PortalMenu'
 
 type Props = {
   work: Work
@@ -30,8 +33,10 @@ export function EpisodeCard({
   compact = false,
   highlight = false,
 }: Props) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null) // 右键：贴着指针
+  const [menuOpen, setMenuOpen] = useState(false) // 点「⋯」：贴着按钮
+  const [dialog, setDialog] = useState<'refresh' | 'images' | null>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
 
   const hasFile = episode.files.length > 0
   const versions = episode.files.length
@@ -48,15 +53,6 @@ export function EpisodeCard({
 
   const locked = !episode.aired && !hasFile
   const art = wideArt(work.bannerUrl, work.coverUrl)
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDocClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [menuOpen])
 
   const state = locked
     ? 'locked'
@@ -87,6 +83,11 @@ export function EpisodeCard({
     <article
       className={`epcard epcard--${state} ${compact ? 'epcard--compact' : ''} ${highlight ? 'epcard--highlight' : ''}`}
       id={`ep-${episode.id}`}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        setMenuOpen(false)
+        setMenuAt({ x: e.clientX, y: e.clientY })
+      }}
     >
       <div className="epcard__media">
         <button
@@ -134,81 +135,29 @@ export function EpisodeCard({
         </button>
 
         {!locked && (
-          <div className="epcard__menu" ref={menuRef}>
+          <div className="epcard__menu">
             <button
               type="button"
+              ref={moreRef}
               className="icon-btn icon-btn--floating"
               aria-label="更多操作"
+              aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
             >
               ⋯
             </button>
-            {menuOpen && (
-              <div className="menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onPick(episode)
-                  }}
-                >
-                  选择字幕组下载
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onMark(episode, true)
-                  }}
-                >
-                  标记为已看
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onMark(episode, false)
-                  }}
-                >
-                  标记为未看
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onReset(episode)
-                  }}
-                >
-                  重置进度
-                </button>
-                {hasFile && onVersions && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onVersions(episode)
-                    }}
-                  >
-                    管理版本…
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         )}
       </div>
 
       <div className="epcard__meta">
-        <div className="epcard__line">
-          <span className="epcard__label mono">{label}</span>
-          <span className="epcard__title clamp-2">{title}</span>
-        </div>
+        <Link className="epcard__link" to={`/episodes/${episode.id}`} aria-label={`${label} ${title}，查看剧集详情`}>
+          <div className="epcard__line">
+            <span className="epcard__label mono">{label}</span>
+            <span className="epcard__title clamp-2">{title}</span>
+          </div>
+        </Link>
         {subtitle && <div className="epcard__orig clamp-1">{subtitle}</div>}
         <div className="epcard__sub dim">
           {air || '放送日未知'}
@@ -217,6 +166,111 @@ export function EpisodeCard({
         </div>
         {!compact && episode.summary && <p className="epcard__summary clamp-2">{episode.summary}</p>}
       </div>
+
+      {(menuOpen || menuAt) && (
+        <PortalMenu
+          label={`${label} 的菜单`}
+          onClose={() => {
+            setMenuOpen(false)
+            setMenuAt(null)
+          }}
+          anchor={menuAt ? undefined : moreRef}
+          at={menuAt ?? undefined}
+        >
+          {(() => {
+            const close = () => {
+              setMenuOpen(false)
+              setMenuAt(null)
+            }
+            return (
+              <>
+                <Link role="menuitem" to={`/episodes/${episode.id}`} onClick={close}>
+                  剧集详情
+                </Link>
+                {!locked && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close()
+                        onPick(episode)
+                      }}
+                    >
+                      选择字幕组下载
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close()
+                        onMark(episode, true)
+                      }}
+                    >
+                      标记为已看
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close()
+                        onMark(episode, false)
+                      }}
+                    >
+                      标记为未看
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close()
+                        onReset(episode)
+                      }}
+                    >
+                      重置进度
+                    </button>
+                    {hasFile && onVersions && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close()
+                          onVersions(episode)
+                        }}
+                      >
+                        管理版本…
+                      </button>
+                    )}
+                  </>
+                )}
+                <MenuGap />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    setDialog('refresh')
+                  }}
+                >
+                  获取元数据…
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    setDialog('images')
+                  }}
+                >
+                  编辑图片…
+                </button>
+              </>
+            )
+          })()}
+        </PortalMenu>
+      )}
+      {dialog === 'refresh' && <MetadataDialog target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
+      {dialog === 'images' && <ImageEditor target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
     </article>
   )
 }

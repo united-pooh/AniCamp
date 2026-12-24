@@ -10,7 +10,15 @@ import { PendingPage } from './pages/PendingPage'
 import { PlayPage } from './pages/PlayPage'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
-import { SettingsPage } from './pages/SettingsPage'
+import { AccountsPage } from './pages/settings/AccountsPage'
+import { EpisodePage } from './pages/EpisodePage'
+import { LogsPage } from './pages/LogsPage'
+import { MaintenancePage } from './pages/settings/MaintenancePage'
+import { NetworkPage } from './pages/settings/NetworkPage'
+import { PlaybackPage } from './pages/settings/PlaybackPage'
+import { SettingsLayout } from './pages/settings/SettingsLayout'
+import { SourcesPage } from './pages/settings/SourcesPage'
+import { StoragePage } from './pages/settings/StoragePage'
 import { SetupPage } from './pages/SetupPage'
 import { TasksPage } from './pages/TasksPage'
 import { WorkPage } from './pages/WorkPage'
@@ -80,9 +88,20 @@ export default function App() {
                 <Route path="/series" element={<SeriesListPage />} />
                 <Route path="/series/:id" element={<SeriesPage />} />
                 <Route path="/works/:id" element={<WorkPage />} />
+                <Route path="/episodes/:id" element={<EpisodePage />} />
                 <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/logs" element={<LogsPage />} />
                 <Route path="/pending" element={<PendingPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings" element={<SettingsLayout />}>
+                  <Route index element={<Navigate to="storage" replace />} />
+                  <Route path="storage" element={<StoragePage />} />
+                  <Route path="sources" element={<SourcesPage />} />
+                  <Route path="accounts" element={<AccountsPage />} />
+                  <Route path="network" element={<NetworkPage />} />
+                  <Route path="playback" element={<PlaybackPage />} />
+                  <Route path="logs" element={<Navigate to="/logs" replace />} />
+                  <Route path="maintenance" element={<MaintenancePage />} />
+                </Route>
               </Route>
               {/* 播放页全屏，不套侧栏 */}
               <Route path="/play/:fileId" element={<PlayPage />} />

@@ -8,6 +8,7 @@ import type { Episode, FileItem, Release } from '../api/types'
 import { CollectionMenu, useCollection } from '../components/CollectionMenu'
 import { Credits } from '../components/Credits'
 import { SourcePanel } from '../components/SourcePanel'
+import { ImageEditor, MetadataDialog } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
@@ -78,6 +79,7 @@ export function WorkPage() {
   const [batchBusy, setBatchBusy] = useState(false)
   const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
+  const [metaDialog, setMetaDialog] = useState<'refresh' | 'images' | null>(null)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
 
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
@@ -349,7 +351,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </button>
               {statusMenu && (
-                <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} />
+                <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} onMetadata={setMetaDialog} />
               )}
             </div>
             <button
@@ -688,6 +690,9 @@ export function WorkPage() {
           </div>
         </div>
       </section>
+
+      {metaDialog === 'refresh' && <MetadataDialog target={{ scope: 'work', work }} onClose={() => setMetaDialog(null)} />}
+      {metaDialog === 'images' && <ImageEditor target={{ scope: 'work', work }} onClose={() => setMetaDialog(null)} />}
 
       <VersionsSheet
         episode={versionsEp}

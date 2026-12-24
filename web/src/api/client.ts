@@ -1,10 +1,15 @@
 import type {
+  EpisodeDetail,
+  HLSState,
+  LogEntry,
   CollectionStatus,
   ContinueItem,
   Diagnostics,
   FileInfo,
   HomePayload,
   MediaProbe,
+  MetadataMode,
+  MetadataResult,
   MikanHit,
   ProbeResult,
   Proxy,
@@ -30,7 +35,7 @@ export class ApiError extends Error {
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     credentials: 'same-origin',
-    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
     ...init,
   })
   if (!res.ok) {
@@ -53,6 +58,13 @@ const put = <T>(path: string, body: unknown) => req<T>(path, { method: 'PUT', bo
 
 const del = <T>(path: string) => req<T>(path, { method: 'DELETE' })
 
+/** 上传一张图片（multipart）。不能带 JSON 的 Content-Type，让浏览器自己带上 boundary。 */
+const upload = <T>(path: string, file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return req<T>(path, { method: 'PUT', body: form, headers: {} })
+}
+
 export const api = {
   me: () => req<{ setupRequired: boolean; user: User | null }>('/auth/me'),
   setup: (b: { username: string; password: string; archiveRoot: string }) =>
@@ -61,6 +73,7 @@ export const api = {
   logout: () => post<{ ok: boolean }>('/auth/logout'),
 
   settings: () => req<Settings>('/settings'),
+  logs: (limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}`),
   putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
   testDownloader: (name: string) => post<{ ok: boolean; error?: string }>('/downloaders/test', { name }),
   testProxy: (proxy?: Proxy) => post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy }),
@@ -115,6 +128,13 @@ export const api = {
     post<WorkSources>(`/works/${id}/sources/rss`, { url, isBackup }),
   deleteRSS: (id: number, rid: number) => del<WorkSources>(`/works/${id}/sources/rss/${rid}`),
   refreshWork: (id: number) => post<RefreshResult>(`/works/${id}/refresh`),
+  refreshMetadata: (scope: 'work' | 'episode', id: number, mode: MetadataMode) =>
+    post<MetadataResult>(`/${scope === 'work' ? 'works' : 'episodes'}/${id}/metadata`, { mode }),
+  uploadEpisodeImage: (id: number, file: File) => upload<{ coverUrl: string }>(`/episodes/${id}/image`, file),
+  deleteEpisodeImage: (id: number) => del<{ ok: boolean }>(`/episodes/${id}/image`),
+  uploadWorkImage: (id: number, kind: 'poster' | 'banner', file: File) =>
+    upload<{ version: number }>(`/works/${id}/image?kind=${kind}`, file),
+  deleteWorkImage: (id: number, kind: 'poster' | 'banner') => del<{ ok: boolean }>(`/works/${id}/image?kind=${kind}`),
   downloadMissing: (id: number, subgroup: string) =>
     post<{ created: number; noRelease: number }>(`/works/${id}/download-missing`, { subgroup }),
   mergeWork: (id: number, into: number) => post<{ workId: number }>(`/works/${id}/merge`, { into }),
@@ -142,7 +162,9 @@ export const api = {
     req<{ ok: boolean }>(`/tasks/${id}?deleteFiles=${deleteFiles}`, { method: 'DELETE' }),
 
   fileInfo: (id: number) => req<FileInfo>(`/files/${id}`),
-  probe: (id: number) => req<MediaProbe>(`/files/${id}/probe`),
+  probe: (id: number, audio = 0) => req<MediaProbe>(`/files/${id}/probe?audio=${audio}`),
+  hlsStatus: (id: number, audio = 0) => req<HLSState>(`/files/${id}/hls-status?audio=${audio}`),
+  episode: (id: number) => req<EpisodeDetail>(`/episodes/${id}`),
   skips: (id: number, duration: number) =>
     req<{ segments: SkipSegment[]; autoSkip: boolean }>(`/files/${id}/skips?duration=${Math.round(duration)}`),
   setSkip: (id: number, b: { kind: 'op' | 'ed'; startSec: number; endSec: number; applyToSubgroup: boolean }) =>
