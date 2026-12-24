@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { ToastProvider } from './components/Toast'
 import { useAuth } from './lib/auth'
 import { HomePage } from './pages/HomePage'
+import { FFmpegSettingsPage } from './pages/FFmpegSettingsPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
 import { PendingPage } from './pages/PendingPage'
@@ -83,6 +84,7 @@ export default function App() {
                 <Route path="/tasks" element={<TasksPage />} />
                 <Route path="/pending" element={<PendingPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings/ffmpeg" element={<FFmpegSettingsPage />} />
               </Route>
               {/* 播放页全屏，不套侧栏 */}
               <Route path="/play/:fileId" element={<PlayPage />} />
