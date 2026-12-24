@@ -118,6 +118,8 @@ async function desktop() {
 
   await page.goto(`${BASE}/settings`, { waitUntil: 'networkidle' })
   await shot(page, '12-settings')
+  await page.goto(`${BASE}/settings/ffmpeg`, { waitUntil: 'networkidle' })
+  await shot(page, '15-settings-ffmpeg')
 
   await page.goto(`${BASE}/pending`, { waitUntil: 'networkidle' })
   await shot(page, '14-pending')

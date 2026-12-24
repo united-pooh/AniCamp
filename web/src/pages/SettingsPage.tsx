@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, backupUrl } from '../api/client'
 import type { ProbeResult, Settings } from '../api/types'
+import { SettingsTabs } from '../components/SettingsTabs'
 import { useToast } from '../components/Toast'
 import { formatBytes, relativeTime } from '../lib/format'
 
@@ -102,6 +103,8 @@ export function SettingsPage() {
           {save.isPending ? '保存中…' : '保存'}
         </button>
       </header>
+
+      <SettingsTabs />
 
       <div className="settings">
         <section className="card">
