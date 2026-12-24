@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { LogEntry } from '../api/types'
+import { Pills } from '../components/Pills'
 
 const MAX_KEEP = 3000
 const LEVELS: { key: LogEntry['level'] | 'ALL'; label: string }[] = [
@@ -130,20 +131,7 @@ export function LogsPage() {
       </header>
 
       <div className="logs__bar">
-        <div className="pills" role="tablist" aria-label="日志级别">
-          {LEVELS.map((l) => (
-            <button
-              key={l.key}
-              type="button"
-              role="tab"
-              aria-selected={level === l.key}
-              className={`pill ${level === l.key ? 'pill--active' : ''}`}
-              onClick={() => setLevel(l.key)}
-            >
-              {l.label}
-            </button>
-          ))}
-        </div>
+        <Pills tabs label="日志级别" items={LEVELS} value={level} onChange={setLevel} />
         <input
           className="input logs__search"
           type="search"

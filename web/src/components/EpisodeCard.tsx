@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AnimatePresence } from 'framer-motion'
 import type { Episode, FileItem, Work } from '../api/types'
 import { epLabel, episodeSubtitle, episodeTitle, formatAir, pct } from '../lib/format'
 import { wideArt } from '../lib/art'
-import { ImageEditor, MetadataDialog } from './MetadataDialogs'
+import { MetadataDialogs } from './MetadataDialogs'
+import type { MetadataAction } from './MetadataDialogs'
 import { Poster } from './Poster'
 import { MenuGap, PortalMenu } from './PortalMenu'
 
@@ -35,7 +37,7 @@ export function EpisodeCard({
 }: Props) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null) // 右键：贴着指针
   const [menuOpen, setMenuOpen] = useState(false) // 点「⋯」：贴着按钮
-  const [dialog, setDialog] = useState<'refresh' | 'images' | null>(null)
+  const [dialog, setDialog] = useState<MetadataAction | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
 
   const hasFile = episode.files.length > 0
@@ -167,110 +169,112 @@ export function EpisodeCard({
         {!compact && episode.summary && <p className="epcard__summary clamp-2">{episode.summary}</p>}
       </div>
 
-      {(menuOpen || menuAt) && (
-        <PortalMenu
-          label={`${label} 的菜单`}
-          onClose={() => {
-            setMenuOpen(false)
-            setMenuAt(null)
-          }}
-          anchor={menuAt ? undefined : moreRef}
-          at={menuAt ?? undefined}
-        >
-          {(() => {
-            const close = () => {
+      <AnimatePresence>
+        {(menuOpen || menuAt) && (
+          <PortalMenu
+            key={menuAt ? `${menuAt.x},${menuAt.y}` : 'more'}
+            label={`${label} 的菜单`}
+            onClose={() => {
               setMenuOpen(false)
               setMenuAt(null)
-            }
-            return (
-              <>
-                <Link role="menuitem" to={`/episodes/${episode.id}`} onClick={close}>
-                  剧集详情
-                </Link>
-                {!locked && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        close()
-                        onPick(episode)
-                      }}
-                    >
-                      选择字幕组下载
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        close()
-                        onMark(episode, true)
-                      }}
-                    >
-                      标记为已看
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        close()
-                        onMark(episode, false)
-                      }}
-                    >
-                      标记为未看
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        close()
-                        onReset(episode)
-                      }}
-                    >
-                      重置进度
-                    </button>
-                    {hasFile && onVersions && (
+            }}
+            anchor={menuAt ? undefined : moreRef}
+            at={menuAt ?? undefined}
+          >
+            {(() => {
+              const close = () => {
+                setMenuOpen(false)
+                setMenuAt(null)
+              }
+              return (
+                <>
+                  <Link role="menuitem" to={`/episodes/${episode.id}`} onClick={close}>
+                    剧集详情
+                  </Link>
+                  {!locked && (
+                    <>
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
                           close()
-                          onVersions(episode)
+                          onPick(episode)
                         }}
                       >
-                        管理版本…
+                        选择字幕组下载
                       </button>
-                    )}
-                  </>
-                )}
-                <MenuGap />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    setDialog('refresh')
-                  }}
-                >
-                  获取元数据…
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    setDialog('images')
-                  }}
-                >
-                  编辑图片…
-                </button>
-              </>
-            )
-          })()}
-        </PortalMenu>
-      )}
-      {dialog === 'refresh' && <MetadataDialog target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
-      {dialog === 'images' && <ImageEditor target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close()
+                          onMark(episode, true)
+                        }}
+                      >
+                        标记为已看
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close()
+                          onMark(episode, false)
+                        }}
+                      >
+                        标记为未看
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close()
+                          onReset(episode)
+                        }}
+                      >
+                        重置进度
+                      </button>
+                      {hasFile && onVersions && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            close()
+                            onVersions(episode)
+                          }}
+                        >
+                          管理版本…
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <MenuGap />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      setDialog('refresh')
+                    }}
+                  >
+                    获取元数据…
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      setDialog('images')
+                    }}
+                  >
+                    编辑图片…
+                  </button>
+                </>
+              )
+            })()}
+          </PortalMenu>
+        )}
+      </AnimatePresence>
+      <MetadataDialogs target={{ scope: 'episode', work, episode }} dialog={dialog} onClose={() => setDialog(null)} />
     </article>
   )
 }

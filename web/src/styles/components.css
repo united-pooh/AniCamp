@@ -58,6 +58,18 @@
   background: var(--danger-solid);
 }
 
+/* 按下反馈：按得快、松开回得慢一点 */
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.rail__btn:active:not(:disabled),
+.pill:active,
+.navitem:active,
+.tabitem:active,
+.settings__link:active {
+  transform: scale(var(--scale-press));
+  transition-duration: var(--dur-fast);
+}
+
 .btn--sm {
   height: 32px;
   padding: 0 14px;
@@ -108,7 +120,9 @@
   background: var(--glass);
   backdrop-filter: blur(var(--blur-sm));
   opacity: 0;
-  transition: opacity var(--dur) var(--ease);
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
 }
 
 /* ---------- 胶囊 / 分段 ---------- */
@@ -118,6 +132,7 @@
   overflow-x: auto;
   padding: 2px 0 6px;
   scrollbar-width: none;
+  isolation: isolate;
 }
 
 .pills::-webkit-scrollbar {
@@ -125,6 +140,7 @@
 }
 
 .pill {
+  position: relative;
   height: 34px;
   padding: 0 16px;
   border-radius: var(--radius-pill);
@@ -144,14 +160,33 @@
   background: var(--tint-hover);
 }
 
-.pill--active {
-  background: var(--text);
+.pill--active,
+.pill--active:hover {
+  background: none;
   color: var(--bg);
 }
 
-.pill--active:hover {
+/* 选中底块：垫在所有胶囊文字下面，切换时滑到新位置 */
+.pill__thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-pill);
+  background: var(--text);
+}
+
+.pill--active:hover .pill__thumb {
   background: var(--white);
-  color: var(--bg);
+}
+
+.pill__count {
+  margin-left: 6px;
+  color: var(--text-dim);
+}
+
+.pill--active .pill__count {
+  color: inherit;
+  opacity: 0.6;
 }
 
 /* ---------- 表单 ---------- */

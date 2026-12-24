@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { BoardCard, HomePayload, Work } from '../api/types'
 import { WithCollectionMenu } from '../components/CollectionMenu'
 import { Icon } from '../components/Icon'
+import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { useToast } from '../components/Toast'
@@ -264,24 +265,17 @@ export function HomePage() {
             <span className="rail__subtitle">本季正在放送 · 在看的排前面</span>
           </div>
         </header>
-        <div className="pills" role="tablist" aria-label="星期">
-          {data.week.map((d) => (
-            <button
-              key={d.weekday}
-              type="button"
-              role="tab"
-              aria-selected={d.weekday === day}
-              className={`pill ${d.weekday === day ? 'pill--active' : ''}`}
-              onClick={() => setWeekday(d.weekday)}
-            >
-              {WEEKDAYS[d.weekday]}
-              {d.weekday === data.todayWeekday ? ' · 今天' : ''}
-              <span className="dim" style={{ marginLeft: 6 }}>
-                {d.works.length}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Pills
+          tabs
+          label="星期"
+          items={data.week.map((d) => ({
+            key: d.weekday,
+            label: `${WEEKDAYS[d.weekday]}${d.weekday === data.todayWeekday ? ' · 今天' : ''}`,
+            count: d.works.length,
+          }))}
+          value={day}
+          onChange={setWeekday}
+        />
         {dayWorks.length === 0 ? (
           <div className="empty">
             <p className="empty__title">

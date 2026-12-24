@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
+import { EXIT, SPRING } from '../lib/motion'
 
 export type ToastKind = 'info' | 'success' | 'error'
 export type ToastAction = { label: string; onClick: () => void }
@@ -16,7 +17,6 @@ export function useToast() {
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const seq = useRef(0)
-  const reduce = useReducedMotion()
 
   const dismiss = useCallback((id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)), [])
 
@@ -42,10 +42,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <motion.div
               key={t.id}
               className={`toast toast--${t.kind}`}
-              initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+              exit={{ opacity: 0, scale: 0.94, transition: EXIT.menu }}
+              transition={SPRING.sheet}
             >
               <span className="toast__dot" aria-hidden />
               <span>{t.message}</span>

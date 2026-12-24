@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { motion, useIsPresent } from 'framer-motion'
+import { EXIT, SPRING } from '../lib/motion'
 
 type Props = {
   label: string
@@ -14,10 +16,12 @@ type Props = {
 /**
  * 挂在 body 上的弹出菜单，避免被 hero / rail 的 overflow: hidden 裁掉。
  * 右键时贴着指针，点按钮时贴着按钮；点外面 / Esc 关闭；打开后焦点落到第一项。
+ * 从指针 / 按钮处展开。收起动画要靠外层的 AnimatePresence，所以条件渲染它的地方都要包一层。
  */
 export function PortalMenu({ label, onClose, anchor, at, children }: Props) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; transformOrigin: string } | null>(null)
+  const present = useIsPresent()
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -29,19 +33,24 @@ export function PortalMenu({ label, onClose, anchor, at, children }: Props) {
     const vh = window.innerHeight
     let left = gap
     let top = gap
+    let from = { x: gap, y: gap }
     if (at) {
       left = at.x
       top = at.y
+      from = at
     } else if (anchor?.current) {
       const r = anchor.current.getBoundingClientRect()
       left = r.left
       top = r.bottom + 6
-      if (top + h > vh - gap) top = Math.max(gap, r.top - h - 6)
+      from = { x: r.left + r.width / 2, y: r.bottom }
+      if (top + h > vh - gap) {
+        top = Math.max(gap, r.top - h - 6)
+        from.y = r.top
+      }
     }
-    setPos({
-      left: Math.max(gap, Math.min(left, vw - w - gap)),
-      top: Math.max(gap, Math.min(top, vh - h - gap)),
-    })
+    left = Math.max(gap, Math.min(left, vw - w - gap))
+    top = Math.max(gap, Math.min(top, vh - h - gap))
+    setPos({ left, top, transformOrigin: `${from.x - left}px ${from.y - top}px` })
   }, [at, anchor])
 
   // 首次定位前是 visibility: hidden，focus() 要等定位生效后再调用
@@ -50,6 +59,7 @@ export function PortalMenu({ label, onClose, anchor, at, children }: Props) {
   }, [pos])
 
   useEffect(() => {
+    if (!present) return
     const onDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node
       if (ref.current?.contains(target)) return
@@ -65,18 +75,22 @@ export function PortalMenu({ label, onClose, anchor, at, children }: Props) {
       document.removeEventListener('touchstart', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [onClose, anchor])
+  }, [onClose, anchor, present])
 
   return createPortal(
-    <div
+    <motion.div
       className="menu menu--portal"
       role="menu"
       ref={ref}
-      style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
+      style={{ ...(pos ?? { visibility: 'hidden' }), pointerEvents: present ? 'auto' : 'none' }}
+      initial={{ opacity: 0, scale: 0.86 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.95, transition: EXIT.menu }}
+      transition={SPRING.menu}
       aria-label={label}
     >
       {children}
-    </div>,
+    </motion.div>,
     document.body,
   )
 }

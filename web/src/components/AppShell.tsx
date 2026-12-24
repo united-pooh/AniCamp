@@ -1,7 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { motion } from 'framer-motion'
 import { api } from '../api/client'
 import { useAuth } from '../lib/auth'
+import { SPRING } from '../lib/motion'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 
@@ -28,7 +30,8 @@ export function AppShell() {
 
   return (
     <div className="shell">
-      <aside className="sidebar" aria-label="主导航">
+      {/* layoutScroll + position: fixed：底块的位移不把页面滚动量算进去 */}
+      <motion.aside layoutScroll className="sidebar" aria-label="主导航">
         <div className="sidebar__brand">
           <span className="brand__mark" aria-hidden />
           <span className="brand__name">AniCamp</span>
@@ -42,10 +45,17 @@ export function AppShell() {
               end={item.end}
               className={({ isActive }) => `navitem ${isActive ? 'navitem--active' : ''}`}
             >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {item.to === '/tasks' && activeCount > 0 && (
-                <span className="navitem__badge mono">{activeCount}</span>
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span layoutId="nav" className="navitem__thumb" transition={SPRING.select} aria-hidden />
+                  )}
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                  {item.to === '/tasks' && activeCount > 0 && (
+                    <span className="navitem__badge mono">{activeCount}</span>
+                  )}
+                </>
               )}
             </NavLink>
           ))}
@@ -70,13 +80,13 @@ export function AppShell() {
             <Icon name="logout" />
           </button>
         </div>
-      </aside>
+      </motion.aside>
 
       <main className="main">
         <Outlet />
       </main>
 
-      <nav className="tabbar" aria-label="主导航（手机）">
+      <motion.nav layoutScroll className="tabbar" aria-label="主导航（手机）">
         {NAV.map((item) => (
           <NavLink
             key={item.to}
@@ -84,12 +94,19 @@ export function AppShell() {
             end={item.end}
             className={({ isActive }) => `tabitem ${isActive ? 'tabitem--active' : ''}`}
           >
-            <Icon name={item.icon} size={20} />
-            <span>{item.label}</span>
-            {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
+            {({ isActive }) => (
+              <>
+                {isActive && (
+                  <motion.span layoutId="tab" className="tabitem__thumb" transition={SPRING.select} aria-hidden />
+                )}
+                <Icon name={item.icon} size={20} />
+                <span>{item.label}</span>
+                {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
+              </>
+            )}
           </NavLink>
         ))}
-      </nav>
+      </motion.nav>
     </div>
   )
 }
