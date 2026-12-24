@@ -12,6 +12,7 @@ import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { wideArt } from '../lib/art'
+import { episodeQuery, workQuery } from '../lib/pageQueries'
 import {
   epLabel,
   episodeSubtitle,
@@ -107,15 +108,13 @@ export function EpisodePage() {
   const [dialog, setDialog] = useState<MetadataAction | null>(null)
 
   const { data, error } = useQuery({
-    queryKey: ['episode', epId],
-    queryFn: () => api.episode(epId),
+    ...episodeQuery(epId),
     enabled: Number.isFinite(epId) && epId > 0,
     refetchInterval: (q) => (q.state.data?.tasks.some((t) => t.status === 'downloading' || t.status === 'waiting') ? 3000 : false),
   })
   const workId = data?.work.id
   const { data: workDetail } = useQuery({
-    queryKey: ['work', workId],
-    queryFn: () => api.work(workId as number),
+    ...workQuery(workId as number),
     enabled: versionsOpen && !!workId,
   })
 
@@ -194,7 +193,7 @@ export function EpisodePage() {
       </nav>
 
       <header className="epdetail__hero">
-        <div className="epdetail__still">
+        <div className="epdetail__still" data-zoom-hero={`ep-${epId}`}>
           <Poster
             src={episode.coverUrl || undefined}
             fallbackSrc={art.src}

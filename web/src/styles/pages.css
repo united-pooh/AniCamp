@@ -319,6 +319,13 @@
   color: var(--text);
 }
 
+.seriesblock__poster,
+.timeline__poster {
+  align-self: start;
+  width: 100%;
+  border-radius: var(--radius-card);
+}
+
 /* ---------- 系列页 ---------- */
 .series-hero {
   position: relative;
@@ -601,6 +608,7 @@
   z-index: var(--z-player);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--black);
 }
 

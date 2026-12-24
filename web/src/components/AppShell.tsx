@@ -48,7 +48,7 @@ export function AppShell() {
               {({ isActive }) => (
                 <>
                   {isActive && (
-                    <motion.span layoutId="nav" className="navitem__thumb" transition={SPRING.select} aria-hidden />
+                    <motion.span layoutId="nav" layoutDependency={item.to} className="navitem__thumb" transition={SPRING.select} aria-hidden />
                   )}
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
@@ -97,7 +97,7 @@ export function AppShell() {
             {({ isActive }) => (
               <>
                 {isActive && (
-                  <motion.span layoutId="tab" className="tabitem__thumb" transition={SPRING.select} aria-hidden />
+                  <motion.span layoutId="tab" layoutDependency={item.to} className="tabitem__thumb" transition={SPRING.select} aria-hidden />
                 )}
                 <Icon name={item.icon} size={20} />
                 <span>{item.label}</span>

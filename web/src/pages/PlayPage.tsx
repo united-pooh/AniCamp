@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon'
 import { MediaSpec, codecName } from '../components/MediaSpec'
 import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
+import { fileQuery } from '../lib/pageQueries'
 
 const REPORT_INTERVAL = 5000
 
@@ -48,8 +49,7 @@ export function PlayPage() {
   const hlsRef = useRef<Hls | null>(null)
 
   const { data } = useQuery({
-    queryKey: ['file', id],
-    queryFn: () => api.fileInfo(id),
+    ...fileQuery(id),
     enabled: Number.isFinite(id) && id > 0,
   })
   // E1 播放协商：探测失败（本机没 ffmpeg）时只能直放
@@ -420,7 +420,7 @@ export function PlayPage() {
 
   if (!data) {
     return (
-      <div className="player">
+      <div className="player" data-zoom-hero="">
         <div className="player__stage">
           <span className="spinner" />
         </div>
@@ -436,6 +436,7 @@ export function PlayPage() {
   return (
     <div
       className={`player ${idle && !panel ? 'player--idle' : ''}`}
+      data-zoom-hero={episode ? `ep-${episode.id}` : undefined}
       onMouseMove={wake}
       ref={playerRef}
     >

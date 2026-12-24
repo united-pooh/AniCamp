@@ -113,7 +113,7 @@ export function SettingsLayout() {
               {({ isActive }) => (
                 <>
                   {isActive && (
-                    <motion.span layoutId="settings" className="settings__thumb" transition={SPRING.select} aria-hidden />
+                    <motion.span layoutId="settings" layoutDependency={s.key} className="settings__thumb" transition={SPRING.select} aria-hidden />
                   )}
                   {s.label}
                   {dirtyKeys.has(s.key) && <span className="settings__dot" role="img" aria-label="有未保存的改动" />}

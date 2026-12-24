@@ -8,6 +8,7 @@ import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
+import { usePageState } from '../lib/pageMemory'
 
 type Filter = 'all' | CollectionStatus | 'favorite' | 'downloaded' | 'unwatched' | 'airing'
 
@@ -27,11 +28,11 @@ const FILTERS: [Filter, string][] = [
 export function LibraryPage() {
   const navigate = useNavigate()
   const toast = useToast()
-  const [q, setQ] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  const [q, setQ] = usePageState('q', '')
+  const [filter, setFilter] = usePageState<Filter>('filter', 'all')
   // 停止输入一会儿再去蜜柑搜，免得每敲一个字发一次请求
-  const [keyword, setKeyword] = useState('')
-  const [askMikan, setAskMikan] = useState(false)
+  const [keyword, setKeyword] = useState(q.trim())
+  const [askMikan, setAskMikan] = usePageState('askMikan', false)
 
   useEffect(() => {
     const t = window.setTimeout(() => setKeyword(q.trim()), 400)

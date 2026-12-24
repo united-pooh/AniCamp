@@ -252,3 +252,43 @@
     max-width: none;
   }
 }
+
+/* ---------- 页面过渡（见 components/PageStage.tsx） ---------- */
+/* 外壳单独成层：换页时侧栏、标签栏、提示不跟着淡入淡出 */
+.sidebar {
+  view-transition-name: sidebar;
+}
+
+.tabbar {
+  view-transition-name: tabbar;
+}
+
+.toasts {
+  view-transition-name: toasts;
+}
+
+/* 过渡途中照样能点，点了就打断 */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(sidebar):not(:only-child),
+::view-transition-old(tabbar):not(:only-child),
+::view-transition-old(toasts):not(:only-child) {
+  display: none;
+}
+
+::view-transition-new(sidebar):not(:only-child),
+::view-transition-new(tabbar):not(:only-child),
+::view-transition-new(toasts):not(:only-child) {
+  animation: none;
+}
+
+/* 飞行的海报盖过侧栏，提示仍在最上 */
+::view-transition-group(.zoom) {
+  z-index: 1;
+}
+
+::view-transition-group(toasts) {
+  z-index: 2;
+}
