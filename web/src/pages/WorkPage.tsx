@@ -14,6 +14,7 @@ import type { MetadataAction } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
+import { EpisodePicker } from '../components/EpisodePicker'
 import { Icon } from '../components/Icon'
 import { PackList } from '../components/PackList'
 import { Pills } from '../components/Pills'
@@ -28,7 +29,6 @@ import { workQuery } from '../lib/pageQueries'
 import {
   COLLECTION_LABEL,
   epLabel,
-  episodeTitle,
   formatAir,
   formatDateFull,
   formatDuration,
@@ -81,7 +81,7 @@ export function WorkPage() {
   const [batchSubgroup, setBatchSubgroup] = useState('')
   const [batchTab, setBatchTab] = useState<'eps' | 'packs'>('eps')
   const [batchPack, setBatchPack] = useState<number | null>(null)
-  const [batchBusy, setBatchBusy] = useState(false)
+  const batchSent = useRef(false)
   const [openInfo, setOpenInfo] = usePageState<Record<string, boolean>>('openInfo', { summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
   const [metaDialog, setMetaDialog] = useState<MetadataAction | null>(null)
@@ -100,7 +100,7 @@ export function WorkPage() {
   const createTask = useMutation({
     mutationFn: api.createTask,
     onSuccess: (t) => {
-      toast.push(`已下发：${t.logicalName}`, 'success')
+      toast.push(`已加入下载：${t.logicalName}`, 'success')
       invalidate()
     },
     onError: (e: Error) => toast.push(e.message, 'error'),
@@ -172,6 +172,14 @@ export function WorkPage() {
     [byCategory.main],
   )
 
+  const downloadingEps = useMemo(() => {
+    const active = (r: Release) => ['waiting', 'downloading', 'paused'].includes(r.taskStatus)
+    const activePacks = packs.filter(active)
+    const inPack = (e: Episode) =>
+      activePacks.some((p) => p.epTo <= p.epFrom || [e.epNo, e.sort].some((n) => n >= p.epFrom && n <= p.epTo))
+    return new Set(undownloaded.filter((e) => e.releases.some(active) || inPack(e)).map((e) => e.id))
+  }, [undownloaded, packs])
+
   const knownSubgroups = useMemo(() => {
     const set = new Set<string>()
     for (const e of episodes) for (const r of e.releases) set.add(r.subgroup)
@@ -210,48 +218,44 @@ export function WorkPage() {
   const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
 
   const openBatch = () => {
-    setBatchSel(new Set(undownloaded.map((e) => e.id)))
+    // 默认从看到的下一集开始选；一集都没看过就是全部
+    const watchedTo = Math.max(...byCategory.main.filter((e) => e.progress?.finished).map((e) => e.epNo))
+    setBatchSel(new Set(undownloaded.filter((e) => e.epNo > watchedTo && !downloadingEps.has(e.id)).map((e) => e.id)))
     setBatchSubgroup(work.subgroupPref || batchSubgroups[0] || '')
     // 没有可逐集下载的集、却有合集时（完结番常见），直接打开合集页
     setBatchTab(undownloaded.length === 0 && packs.length > 0 ? 'packs' : 'eps')
     const pref = packs.find((p) => p.subgroup === work.subgroupPref) ?? packs[0]
     setBatchPack(pref ? pref.id : null)
+    batchSent.current = false
     setBatchOpen(true)
   }
 
-  const runBatch = async () => {
-    const targets = undownloaded.filter((e) => batchSel.has(e.id))
-    let ok = 0
-    for (const e of targets) {
-      const rel: Release | undefined =
-        e.releases.find((r) => r.subgroup === batchSubgroup) ?? e.releases[0]
-      if (!rel) continue
-      try {
-        await api.createTask({ workId, episodeId: e.id, releaseId: rel.id })
-        ok++
-      } catch {
-        /* 单条失败不阻断整批 */
-      }
-    }
+  // 点了就关窗：服务端先建好任务，再自己慢慢交给下载器
+  const startBatch = async (items: { episodeId: number; releaseId: number }[], done: string) => {
+    if (batchSent.current) return
+    batchSent.current = true
     setBatchOpen(false)
-    toast.push(`已下发 ${ok} 集`, 'success')
+    try {
+      const r = await api.createTasks(workId, items)
+      if (r.created > 0) toast.push(done, 'success', { label: '查看', onClick: () => navigate('/tasks') })
+      if (r.failed > 0) toast.push(`${r.failed} 集没能加入下载：${r.error}`, 'error')
+    } catch (e) {
+      toast.push(`没能加入下载：${(e as Error).message}`, 'error')
+    }
     invalidate()
   }
 
-  const runPack = async () => {
+  const runBatch = () => {
+    const items = undownloaded
+      .filter((e) => batchSel.has(e.id))
+      .map((e) => ({ episodeId: e.id, releaseId: (e.releases.find((r) => r.subgroup === batchSubgroup) ?? e.releases[0]).id }))
+    void startBatch(items, `已加入下载：${items.length} 集`)
+  }
+
+  const runPack = () => {
     const pack = packs.find((p) => p.id === batchPack)
     if (!pack) return
-    setBatchBusy(true)
-    try {
-      await api.createTask({ workId, episodeId: pack.episodeId, releaseId: pack.id })
-      setBatchOpen(false)
-      toast.push(`已下发：${packRange(pack)}合集 · ${pack.subgroup}`, 'success')
-      invalidate()
-    } catch (e) {
-      toast.push((e as Error).message, 'error')
-    } finally {
-      setBatchBusy(false)
-    }
+    void startBatch([{ episodeId: pack.episodeId, releaseId: pack.id }], `已加入下载：${packRange(pack)}合集 · ${pack.subgroup}`)
   }
 
   const visible = showAll ? current.slice(0, gridLimit) : current.slice(0, 14)
@@ -733,10 +737,10 @@ export function WorkPage() {
               <button
                 type="button"
                 className="btn btn--primary"
-                disabled={batchPack === null || batchBusy}
+                disabled={batchPack === null}
                 onClick={runPack}
               >
-                {batchBusy ? '下发中…' : '下载这个合集'}
+                下载这个合集
               </button>
             )}
           </>
@@ -783,43 +787,7 @@ export function WorkPage() {
               <span className="field__hint">某一集没有该字幕组的版本时，会退回该集的第一个可用版本。</span>
             </div>
 
-            <div className="relgroup__list">
-              {undownloaded.map((e) => {
-                const checked = batchSel.has(e.id)
-                return (
-                  <button
-                    key={e.id}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    className={`rel ${checked ? 'rel--selected' : ''}`}
-                    onClick={() =>
-                      setBatchSel((prev) => {
-                        const next = new Set(prev)
-                        if (next.has(e.id)) next.delete(e.id)
-                        else next.add(e.id)
-                        return next
-                      })
-                    }
-                  >
-                    <span className="rel__radio" aria-hidden />
-                    <span>
-                      <span className="rel__name">
-                        {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
-                      </span>
-                      <span className="rel__meta">
-                        {e.releases.find((r) => r.subgroup === batchSubgroup)?.resolution ?? e.releases[0]?.resolution}
-                        {' · '}
-                        {e.releases.length} 个可选版本
-                      </span>
-                    </span>
-                    <span className="rel__right">
-                      <span>{formatAir(e.airAt, e.airDate)}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            <EpisodePicker episodes={undownloaded} busy={downloadingEps} selected={batchSel} onChange={setBatchSel} />
           </>
         )}
       </Sheet>

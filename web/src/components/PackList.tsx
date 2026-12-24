@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Release } from '../api/types'
-import { formatAir, formatBytes, packRange } from '../lib/format'
+import { formatAir, formatBytes, packRange, statusLabel } from '../lib/format'
 
 type Props = {
   packs: Release[]
@@ -55,7 +55,9 @@ export function PackList({ packs, pref, selected, onSelect }: Props) {
                     <span className="rel__name">
                       {packRange(p)}
                       {p.downloaded && <span className="chip chip--ok">已下载</span>}
-                      {p.taskStatus === 'downloading' && <span className="chip">下载中</span>}
+                      {(p.taskStatus === 'downloading' || p.taskStatus === 'waiting') && (
+                        <span className="chip">{statusLabel(p.taskStatus)}</span>
+                      )}
                     </span>
                     <span className="rel__meta">
                       {[p.resolution, p.codec, p.source].filter(Boolean).join(' · ') || '规格未标注'}

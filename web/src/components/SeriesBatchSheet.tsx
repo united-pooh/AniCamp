@@ -54,7 +54,7 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
     setBusy(false)
     onClose()
     toast.push(
-      `已下发 ${created} 集${missing ? `；${missing} 集所选字幕组还没发布` : ''}${failed.length ? `；${failed.join('；')}` : ''}`,
+      `已加入下载：${created} 集${missing ? `；${missing} 集所选字幕组还没发布` : ''}${failed.length ? `；${failed.join('；')}` : ''}`,
       failed.length ? 'error' : 'success',
     )
     for (const key of ['series', 'home', 'tasks', 'works']) qc.invalidateQueries({ queryKey: [key] })
