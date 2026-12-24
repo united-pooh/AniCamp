@@ -25,7 +25,7 @@ COPY server/ ./
 
 FROM base AS fingerprint
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools && rm -rf /var/lib/apt/lists/*
-RUN fpcalc -version && go test ./internal/media/ -run 'Fingerprint|ProbeSubtitle' -count=1 -v
+RUN fpcalc -version && go test ./internal/media/ -run 'Fingerprint|ProbeSubtitle|Transcode|Remux|Hevc|InitSegment|SwitchQuality|Scale' -count=1 -v
 
 FROM base AS downloaders
 RUN apt-get update && apt-get install -y --no-install-recommends qbittorrent-nox aria2 && rm -rf /var/lib/apt/lists/*
