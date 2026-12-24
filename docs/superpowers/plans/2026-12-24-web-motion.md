@@ -40,8 +40,8 @@
 
 **产出：** `SPRING.menu | sheet | select | zoom`、`FADE.exit | page`、`TILT`。
 
-- [ ] 断言：按住 `.btn` 时 `transform` 约为 `scale(0.97)`；先失败
-- [ ] 实现并通过；提交
+- [x] 断言：按住 `.btn` 时 `transform` 约为 `scale(0.97)`；先失败
+- [x] 实现并通过；提交
 
 ### 任务 2：菜单和弹窗
 
@@ -49,9 +49,9 @@
 
 **产出：** `pressPoint(): { x: number; y: number }`（最近一次按下的位置；键盘触发时取当前焦点元素中心）。
 
-- [ ] 断言：右键菜单的 `transform-origin` 落在指针处；关闭后 60ms 仍在 DOM、400ms 后移除；「获取元数据」弹窗同样；收起途中再次右键，新菜单出现在新位置；先失败
-- [ ] 菜单、弹窗改用 `AnimatePresence`；`Sheet` 内层用 `propagate`；`WithCollectionMenu` 去掉写死的 180×300 估算，交给 `PortalMenu` 按真实尺寸收边
-- [ ] 通过；提交
+- [x] 断言：右键菜单的 `transform-origin` 落在指针处；关闭后 60ms 仍在 DOM、400ms 后移除；「获取元数据」弹窗同样；收起途中再次右键，新菜单出现在新位置；先失败
+- [x] 菜单、弹窗改用 `AnimatePresence`；`Sheet` 内层用 `propagate`；`WithCollectionMenu` 去掉写死的 180×300 估算，交给 `PortalMenu` 按真实尺寸收边
+- [x] 通过；提交
 
 ### 任务 3：选中底块与折叠
 
@@ -61,9 +61,9 @@
 - `Pills<K extends string | number>({ items: { key: K; label: ReactNode; count?: number }[]; value: K; onChange(key: K): void; label?: string; tabs?: boolean; className?: string })`
 - `Collapse({ open: boolean; children: ReactNode })`
 
-- [ ] 断言：点另一个胶囊后 60ms，底块位于新旧位置之间，500ms 后与新胶囊重合；侧栏在页面滚动过的情况下切换，底块竖向始终在侧栏内；折叠栏展开 80ms 时高度在 0 与最终值之间；先失败
-- [ ] 用 `layoutId`（侧栏加 `layoutRoot`）与高度动画实现；设置分类内容按路径淡入
-- [ ] 通过；提交
+- [x] 断言：点另一个胶囊后 60ms，底块位于新旧位置之间，500ms 后与新胶囊重合；侧栏在页面滚动过的情况下切换，底块竖向始终在侧栏内；折叠栏展开 80ms 时高度在 0 与最终值之间；先失败
+- [x] 用 `layoutId`（侧栏改 `position: fixed` 并加 `layoutScroll`；`layoutRoot` 实测无效）与高度动画实现；设置分类内容按路径淡入
+- [x] 通过；提交
 
 ### 任务 4：页面过渡与返回
 
@@ -72,21 +72,22 @@
 **产出：**
 - 标记：卡片 `data-zoom="work-12"`，详情页落点 `data-zoom-hero="work-12"`；前缀 `work- | series- | ep-`
 - `usePageState<T>(name: string, initial: T)`，用法同 `useState`，返回同一历史条目时还原
-- `pageSettled(): Promise<{ restored: boolean }>`，过渡结束后兑现
+- `pageSettled(): Promise<void>`，过渡结束后兑现；`usePageRestored(): boolean`，这一页是不是后退 / 前进回来的
+- `lib/pageQueries.ts`：首屏查询与 `preloadPage`；`lib/zoom.ts`：配对规则
 
 配对规则：前进时由按下的卡片飞到同名落点；后退时由落点缩回同名卡片，优先当初点的那张；前进到上级页（播放页、剧集页的返回按钮）也缩回，仅限 `ep-`。两端都必须在视口内，否则只淡入淡出。
 
-- [ ] 断言：首页点海报，图层里有一对海报飞行；作品页从顶部开始；后退后竖向、横排位置和星期还原，海报缩回原卡片；同番两张时缩回点的那张；卡片不在视口时没有飞行；连点两次停在最后一页；接口延迟 1 秒时 300ms 内已切换；「减弱动态效果」下 `startViewTransition` 调用 0 次；剧集卡 → 播放页 → 返回；先失败
-- [ ] 实现并通过；提交
+- [x] 断言：首页点海报，图层里有一对海报飞行；作品页从顶部开始；后退后竖向、横排位置和星期还原，海报缩回原卡片；同番两张时缩回点的那张；卡片不在视口时没有飞行；连点两次停在最后一页；接口延迟 1 秒时 300ms 内已切换；「减弱动态效果」下 `startViewTransition` 调用 0 次；剧集卡 → 播放页 → 返回；先失败
+- [x] 实现并通过；提交
 
 ### 任务 5：海报倾斜
 
 **文件：** 装 `react-parallax-tilt`；新建 `web/src/components/CardMedia.tsx`（`{ zoom: string; children }`）；改 `WorkCard.tsx`、`HomePage.tsx`、`SeriesListPage.tsx`、`SeriesPage.tsx`、`components.css`。
 
-- [ ] 断言：鼠标移到海报角上，旋转角大于 0 且不超过 8 度，反光可见；移开后归零；触屏与「减弱动态效果」下没有倾斜；媒体库 190 多张卡片时进入页面的长任务不明显增加；先失败
-- [ ] 实现并通过；提交
+- [x] 断言：鼠标移到海报角上，旋转角大于 0 且不超过 8 度，反光可见；移开后归零；触屏与「减弱动态效果」下没有倾斜；媒体库 190 多张卡片时进入页面的长任务不明显增加；先失败
+- [x] 实现并通过；提交
 
 ### 任务 6：收尾
 
-- [ ] 更新 `docs/design-system.md` §4、`.claude/skills/anicamp-design/SKILL.md`、`memory/`
-- [ ] `npm run build`、`motion.mjs`、`shots.mjs`、`e2e.mjs`；逐帧截图看过；提交
+- [x] 更新 `docs/design-system.md` §4、`.claude/skills/anicamp-design/SKILL.md`、`memory/`
+- [x] `npm run build`、`motion.mjs`、`shots.mjs`、`e2e.mjs`；逐帧截图看过；提交
