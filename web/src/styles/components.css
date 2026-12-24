@@ -603,6 +603,15 @@
   gap: 3px;
 }
 
+.epcard__link {
+  display: block;
+  border-radius: var(--radius-xs);
+}
+
+.epcard__link:hover .epcard__title {
+  text-decoration: underline;
+}
+
 .epcard__line {
   display: flex;
   align-items: baseline;
@@ -677,7 +686,8 @@
   z-index: var(--z-menu);
 }
 
-.menu button {
+.menu button,
+.menu a {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -689,7 +699,8 @@
   color: var(--text);
 }
 
-.menu button:hover {
+.menu button:hover,
+.menu a:hover {
   background: var(--tint-hover);
 }
 
@@ -702,6 +713,11 @@
   height: 1px;
   margin: 4px 6px;
   background: var(--line-strong);
+}
+
+/* 「设置状态」与「获取元数据」之间留一大段，避免手滑点错 */
+.menu__sep--wide {
+  margin: 14px 6px;
 }
 
 .ctxwrap {
@@ -895,4 +911,146 @@
 
 .meter__fill--dl {
   background: linear-gradient(90deg, #ffb547, #ffd88a);
+}
+
+/* ---------- 媒体规格（剧集详情页 / 播放信息共用） ---------- */
+.spec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.spec__row {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.spec__row dt {
+  color: var(--text-faint);
+}
+
+.spec__row dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* ---------- 获取元数据 / 编辑图片 对话框 ---------- */
+.mdlg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mdlg__opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  text-align: left;
+  border-radius: var(--radius-md);
+  background: var(--tint);
+  color: var(--text);
+  transition: background var(--dur) var(--ease);
+}
+
+.mdlg__opt:hover:not(:disabled) {
+  background: var(--tint-hover);
+}
+
+.mdlg__opt--on {
+  background: var(--tint-active);
+}
+
+.mdlg__opt .rel__radio {
+  margin-top: 3px;
+}
+
+.mdlg__opt--on .rel__radio {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 40%, transparent 44%);
+}
+
+.mdlg__title {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.mdlg__desc {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.mdlg__result {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--ok-soft);
+  font-size: 13.5px;
+}
+
+.mdlg__result p {
+  margin: 0;
+}
+
+.imged {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.imged__slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.imged__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.imged__drop {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  transition: background var(--dur) var(--ease);
+}
+
+.imged__drop--wide {
+  aspect-ratio: 16 / 9;
+}
+
+.imged__drop--poster {
+  width: 160px;
+  aspect-ratio: 2 / 3;
+}
+
+.imged__drop--over {
+  background: var(--accent-soft);
+}
+
+.imged__drop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.imged__actions {
+  display: flex;
+  gap: 8px;
 }

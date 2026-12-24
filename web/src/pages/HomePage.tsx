@@ -128,7 +128,7 @@ function Notices({ data }: { data: HomePayload }) {
         </Link>
       )}
       {failing.length > 0 && (
-        <Link className="notice notice--danger notice--action" to="/settings#network">
+        <Link className="notice notice--danger notice--action" to="/settings/network">
           <span className="notice__dot" aria-hidden />
           <span className="notice__text">
             {failing

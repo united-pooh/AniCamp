@@ -44,6 +44,8 @@ export type Work = {
   titleRomaji: string
   coverUrl: string
   bannerUrl: string
+  coverCustom: number
+  bannerCustom: number
   accentColor: string
   year: number
   season: string
@@ -149,6 +151,7 @@ export type Episode = {
   titleOrig: string
   airAt: string
   stillUrl: string
+  stillCustom: number
   releases: Release[]
   files: FileItem[]
   progress: Progress | null
@@ -358,7 +361,43 @@ export type Diagnostics = {
   viaProxy: boolean
 }
 
-export type Track = { index: number; codec: string; language: string; title: string; default: boolean }
+export type Track = {
+  index: number
+  codec: string
+  profile: string
+  language: string
+  title: string
+  default: boolean
+  channels: number
+  channelLayout: string
+  sampleRate: number
+  bitRate: number
+}
+
+export type VideoStream = {
+  codec: string
+  profile: string
+  level: string
+  pixFmt: string
+  bitDepth: number
+  width: number
+  height: number
+  fps: number
+  bitRate: number
+  bitRateGuessed: boolean
+  colorSpace: string
+  colorTransfer: string
+  colorPrimaries: string
+  hdr: string
+}
+
+export type TranscodePlan = {
+  container: string
+  segmentSec: number
+  video: { action: 'copy' | 'transcode'; encoder: string; preset: string; crf: number; pixFmt: string }
+  audio: { codec: string; channels: number; bitRate: number; sourceTrack: number; sourceCodec: string }
+  command: string
+}
 
 export type MediaProbe = {
   container: string
@@ -366,9 +405,38 @@ export type MediaProbe = {
   width: number
   height: number
   duration: number
+  bitRate: number
+  sizeBytes: number
+  video: VideoStream | null
   audio: Track[]
   subtitles: Track[]
   directLikely: boolean
+  transcode: TranscodePlan
+}
+
+export type HLSState = {
+  active: boolean
+  done: boolean
+  segments: number
+  transcodedSec: number
+  elapsedSec: number
+}
+
+export type FileVersion = FileItem & {
+  release: Release | null
+  skips: SkipSegment[]
+}
+
+export type EpisodeRef = { id: number; type: EpisodeType; epNo: number; title: string }
+
+export type EpisodeDetail = {
+  episode: Episode
+  work: Work
+  files: FileVersion[]
+  subtitles: FileItem[]
+  tasks: Task[]
+  prev: EpisodeRef | null
+  next: EpisodeRef | null
 }
 
 export type SkipSegment = {
@@ -388,4 +456,23 @@ export type FileInfo = {
   next: { episodeId: number; fileId: number; label: string; title: string } | null
   subFiles: FileItem[]
   autoSkip: boolean
+}
+
+export type LogEntry = {
+  seq: number
+  time: string
+  level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'
+  mod: string
+  msg: string
+  attrs: { k: string; v: string }[]
+}
+
+export type MetadataMode = 'missing' | 'replace'
+
+export type MetadataResult = {
+  work: boolean
+  episodes: number
+  stills: number
+  banner: boolean
+  stillsError?: string
 }
