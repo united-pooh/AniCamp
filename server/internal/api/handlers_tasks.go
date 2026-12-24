@@ -83,6 +83,42 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, s.taskDTO(*t))
 }
 
+// handleCreateTasks 一次建好一批任务（批量下载）；单条失败不影响其他的。
+func (s *Server) handleCreateTasks(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		WorkID int64 `json:"workId"`
+		Items  []struct {
+			EpisodeID int64 `json:"episodeId"`
+			ReleaseID int64 `json:"releaseId"`
+		} `json:"items"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if req.WorkID == 0 || len(req.Items) == 0 {
+		writeErr(w, http.StatusBadRequest, "没有要下载的剧集")
+		return
+	}
+	var res struct {
+		Created int    `json:"created"`
+		Failed  int    `json:"failed"`
+		Error   string `json:"error"` // 第一条失败的原因
+	}
+	for _, it := range req.Items {
+		_, err := s.tasks.Create(r.Context(), tasks.CreateRequest{WorkID: req.WorkID, EpisodeID: it.EpisodeID, ReleaseID: it.ReleaseID})
+		if err == nil {
+			res.Created++
+			continue
+		}
+		res.Failed++
+		if res.Error == "" {
+			res.Error = err.Error()
+		}
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
 func (s *Server) handleTaskOp(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := pathID(r)

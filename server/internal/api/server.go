@@ -152,6 +152,7 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/logs/export", s.auth(http.HandlerFunc(s.handleLogExport)))
 	m.Handle("GET /api/v1/tasks", s.auth(http.HandlerFunc(s.handleListTasks)))
 	m.Handle("POST /api/v1/tasks", s.auth(http.HandlerFunc(s.handleCreateTask)))
+	m.Handle("POST /api/v1/tasks/batch", s.auth(http.HandlerFunc(s.handleCreateTasks)))
 	m.Handle("POST /api/v1/tasks/{id}/pause", s.auth(http.HandlerFunc(s.handleTaskOp("pause"))))
 	m.Handle("POST /api/v1/tasks/{id}/resume", s.auth(http.HandlerFunc(s.handleTaskOp("resume"))))
 	m.Handle("POST /api/v1/tasks/{id}/retry", s.auth(http.HandlerFunc(s.handleTaskOp("retry"))))

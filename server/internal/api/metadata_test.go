@@ -21,6 +21,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/tasks"
 )
 
 var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
@@ -62,9 +63,10 @@ func newEnv(t *testing.T) *env {
 	ms := media.New(st, hub, status, filepath.Join(dir, "cache"), func() string { return "" })
 	ms.CustomDir = filepath.Join(dir, "custom")
 
+	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	s := New(Deps{
 		Config: config.Config{DataDir: dir, SessionTTL: time.Hour}, Store: st,
-		Reg: downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour)), Hub: hub, Status: status,
+		Reg: reg, Tasks: tasks.New(st, reg, func() (string, error) { return dir, nil }), Hub: hub, Status: status,
 		Syncer: catalog.NewSyncer(st, bc, bd, nil), Media: ms,
 	})
 	srv := httptest.NewServer(s.Handler())
