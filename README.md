@@ -37,7 +37,9 @@ cd web && npm install && npm run build
 
 需要代理时在设置页「网络与代理」里填：所有数据源（蜜柑、RSS、bgm、TMDB、AniList、AniSkip、bangumi-data、图片）走代理，下载器永远直连。
 
-环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`。
+环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
+
+日志：终端彩色输出；同时写进数据目录的 `logs/anicamp.log`（单个文件 10MB 滚动，保留 5 个、30 天）；设置页「运行日志」可实时查看并导出日志文件。写入前会去掉密码、token 和密钥。
 国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
 
 ## 文档
