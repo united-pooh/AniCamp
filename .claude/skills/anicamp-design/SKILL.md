@@ -17,7 +17,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 1. **一个强调色**：`--accent` 只给主按钮 / 进度条 / 选中态 / 状态点。别的元素用 `--text-dim` 或 `--tint-*`。
 2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
 3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
-4. **动效走 token**：位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`。`prefers-reduced-motion` 下位移降为瞬时。
+4. **动效走 token**：CSS 位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`，按下 `--scale-press`；弹簧等 JS 参数只来自 `web/src/lib/motion.ts`。换页动画由 `<PageStage>` 统一管，**页面里不要再写入场动画**（配对与还原的写法见 `docs/design-system.md` §4）。`prefers-reduced-motion` 下位移降为瞬时。
 5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player）；0–3 留给组件内部叠放。
 
 ## 常用取值
@@ -33,6 +33,8 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 任何封面/剧照位 → `<Poster>`；只有竖版封面却要 16:9 → 用 `wideArt()` 拿 `{src, backdrop}` 传进去，**不要硬裁**
 - 横向内容条 → `<Rail>`（自带翻页与方向键）
 - 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
+- 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
+- 一排互斥选项 → `<Pills>`；展开收起 → `<Collapse>`
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
 - 一次性反馈 → `useToast().push(msg, kind)`
 
@@ -49,6 +51,7 @@ cd web
 npm run check:design   # 裸值守卫
 npm run build          # tsc + vite
 node scripts/shots.mjs # 桌面 + 手机截图，看一眼没坏
+node scripts/motion.mjs # 动画、打断、返回还原（约 15 秒）
 ```
 
 再问自己：焦点环还在吗？Esc 能关弹层吗？文字压在图上看得清吗？手机上溢出了吗？reduced-motion 降级了吗？
