@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { CollectionStatus, MikanHit } from '../api/types'
+import { CardMedia } from '../components/CardMedia'
 import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
@@ -159,11 +160,11 @@ export function LibraryPage() {
                       disabled={importer.isPending}
                       onClick={() => openHit(h)}
                     >
-                      <div className="workcard__media">
+                      <CardMedia>
                         <Poster src={h.cover} title={h.title} ratio="poster">
                           <span className="badge badge--ghost">{h.workId ? '已在库' : pending ? '加入中…' : '加入'}</span>
                         </Poster>
-                      </div>
+                      </CardMedia>
                       <div className="workcard__meta">
                         <span className="workcard__title clamp-2">{h.title}</span>
                         <span className="workcard__sub dim">蜜柑番剧 #{h.mikanId}</span>

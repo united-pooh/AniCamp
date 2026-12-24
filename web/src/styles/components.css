@@ -493,21 +493,28 @@
 .workcard__media {
   position: relative;
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  transition:
-    transform var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
 }
 
-.workcard:hover .workcard__media,
-.workcard:focus-visible .workcard__media {
-  transform: scale(1.06);
+/* 鼠标悬停的放大与倾斜由 CardMedia 接管，这里只管阴影和键盘焦点 */
+.workcard__tilt {
+  position: relative;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--dur) var(--ease);
+}
+
+/* 倾斜库给每张卡都留着行内 3D transform；没指着的卡摊平，媒体库才不会多出几百个图层 */
+.workcard__tilt:not(:hover) {
+  transform: none !important;
+}
+
+.workcard:hover .workcard__tilt,
+.workcard:focus-visible .workcard__tilt {
   box-shadow: var(--shadow-card-hover);
 }
 
-.workcard:hover .poster img,
-.workcard:focus-visible .poster img {
-  transform: scale(1.05);
+.workcard:focus-visible .workcard__tilt {
+  scale: var(--scale-hover);
 }
 
 .workcard__meta {
