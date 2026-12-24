@@ -157,6 +157,8 @@ export const api = {
     collection?: boolean
     files?: string[]
   }) => post<Task>('/tasks', b),
+  createTasks: (workId: number, items: { episodeId: number; releaseId: number }[]) =>
+    post<{ created: number; failed: number; error: string }>('/tasks/batch', { workId, items }),
   taskOp: (id: number, op: 'pause' | 'resume' | 'retry') => post<Task>(`/tasks/${id}/${op}`),
   deleteTask: (id: number, deleteFiles = false) =>
     req<{ ok: boolean }>(`/tasks/${id}?deleteFiles=${deleteFiles}`, { method: 'DELETE' }),

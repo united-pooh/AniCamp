@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Episode, Release, Work } from '../api/types'
-import { episodeTitle, formatAir, formatBytes, langLabel } from '../lib/format'
+import { episodeTitle, formatAir, formatBytes, langLabel, statusLabel } from '../lib/format'
 import { Sheet } from './Sheet'
 
 type Props = {
@@ -110,7 +110,9 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
                           {r.subgroup}
                           {isPref && <span className="chip chip--pref">上次使用</span>}
                           {r.downloaded && <span className="chip chip--ok">已下载</span>}
-                          {r.taskStatus === 'downloading' && <span className="chip">下载中</span>}
+                          {(r.taskStatus === 'downloading' || r.taskStatus === 'waiting') && (
+                            <span className="chip">{statusLabel(r.taskStatus)}</span>
+                          )}
                         </span>
                         <span className="rel__meta">
                           {[r.resolution, r.codec, r.source].filter(Boolean).join(' · ') || '规格未标注'}

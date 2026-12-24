@@ -136,7 +136,7 @@ export function EpisodePage() {
   const createTask = useMutation({
     mutationFn: api.createTask,
     onSuccess: () => {
-      toast.push('已下发下载', 'success')
+      toast.push('已加入下载', 'success')
       refresh()
     },
     onError: (e: Error) => toast.push(e.message, 'error'),

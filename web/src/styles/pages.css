@@ -466,6 +466,92 @@
   margin: 0 0 var(--space-4);
 }
 
+/* 批量选集的数字方格 */
+.epick__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.epick__range,
+.epick__quick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.epick__num {
+  width: 60px;
+  height: 36px;
+  padding: 0;
+  text-align: center;
+}
+
+.epick__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.epick__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: var(--text-base);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.epick__cell:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+
+.epick__cell--on,
+.epick__cell--on:hover {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 22%, var(--surface-2));
+}
+
+.epick__cell--busy,
+.epick__cell--busy:hover {
+  background: none;
+  border-color: var(--line);
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.epick__note {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-faint);
+}
+
+.epick__hint {
+  margin: var(--space-3) 0 0;
+}
+
+@media (hover: none) {
+  .epick__mouse {
+    display: none;
+  }
+}
+
 .relgroups {
   display: flex;
   flex-direction: column;
