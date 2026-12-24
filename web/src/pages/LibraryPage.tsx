@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { CollectionStatus, MikanHit } from '../api/types'
 import { Icon } from '../components/Icon'
+import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
@@ -98,18 +99,7 @@ export function LibraryPage() {
             aria-label="搜索作品"
           />
         </div>
-        <div className="pills">
-          {FILTERS.map(([key, label]) => (
-            <button
-              key={key || 'none'}
-              type="button"
-              className={`pill ${filter === key ? 'pill--active' : ''}`}
-              onClick={() => setFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Pills label="筛选" items={FILTERS.map(([key, label]) => ({ key, label }))} value={filter} onChange={setFilter} />
       </div>
 
       {isLoading && <div className="skeleton" style={{ height: 240 }} />}

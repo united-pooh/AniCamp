@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence } from 'framer-motion'
 import { api } from '../api/client'
 import type { Episode, MetadataMode, MetadataResult, Work } from '../api/types'
 import { img } from '../lib/art'
@@ -7,6 +8,7 @@ import { epLabel, episodeTitle } from '../lib/format'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
+export type MetadataAction = 'refresh' | 'images'
 export type MetadataTarget = { scope: 'work'; work: Work } | { scope: 'episode'; work: Work; episode: Episode }
 
 const targetTitle = (t: MetadataTarget) =>
@@ -44,7 +46,7 @@ function resultText(r: MetadataResult, scope: 'work' | 'episode'): string {
 }
 
 /** 「获取元数据」：先选补齐还是覆盖，再开始；结果留在对话框里。 */
-export function MetadataDialog({ target, onClose }: { target: MetadataTarget; onClose: () => void }) {
+function MetadataDialog({ target, onClose }: { target: MetadataTarget; onClose: () => void }) {
   const toast = useToast()
   const refreshAll = useRefreshAll()
   const [mode, setMode] = useState<MetadataMode>('missing')
@@ -178,7 +180,7 @@ function Slot({
 }
 
 /** 「编辑图片」：自定义剧集剧照，或作品海报 / 背景图；可拖图进来，也可点上传。 */
-export function ImageEditor({ target, onClose }: { target: MetadataTarget; onClose: () => void }) {
+function ImageEditor({ target, onClose }: { target: MetadataTarget; onClose: () => void }) {
   const toast = useToast()
   const refreshAll = useRefreshAll()
   const [busy, setBusy] = useState('')
@@ -246,5 +248,23 @@ export function ImageEditor({ target, onClose }: { target: MetadataTarget; onClo
         )}
       </div>
     </Sheet>
+  )
+}
+
+/** 「获取元数据」「编辑图片」两个弹窗，按 dialog 打开其中一个。 */
+export function MetadataDialogs({
+  target,
+  dialog,
+  onClose,
+}: {
+  target: MetadataTarget
+  dialog: MetadataAction | null
+  onClose: () => void
+}) {
+  return (
+    <AnimatePresence>
+      {dialog === 'refresh' && <MetadataDialog key="refresh" target={target} onClose={onClose} />}
+      {dialog === 'images' && <ImageEditor key="images" target={target} onClose={onClose} />}
+    </AnimatePresence>
   )
 }

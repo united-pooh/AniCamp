@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { EXIT, SPRING } from '../lib/motion'
+import { pressPoint } from '../lib/pressPoint'
 
 type SheetProps = {
   open: boolean
@@ -13,11 +15,20 @@ type SheetProps = {
 }
 
 /**
- * 弹层：桌面居中、手机底部上滑；Esc 关闭；打开时锁滚动并把焦点移进面板。
+ * 弹层：朝触发它的位置放大出现、缩回；Esc 关闭；打开时锁滚动并把焦点移进面板。
+ * 整个组件被条件渲染时，外面包一层 AnimatePresence 才有收起动画。
  */
 export function Sheet({ open, onClose, title, subtitle, children, footer, centered = true }: SheetProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const reduce = useReducedMotion()
+  const [origin, setOrigin] = useState('50% 50%')
+
+  // offsetLeft / offsetTop 不受正在进行的缩放影响，量到的是面板最终位置
+  useLayoutEffect(() => {
+    const el = panelRef.current
+    if (!open || !el) return
+    const from = pressPoint()
+    setOrigin(`${from.x - el.offsetLeft}px ${from.y - el.offsetTop}px`)
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -44,7 +55,7 @@ export function Sheet({ open, onClose, title, subtitle, children, footer, center
   }, [open, onClose])
 
   return (
-    <AnimatePresence>
+    <AnimatePresence propagate>
       {open && (
         <div className={`sheet ${centered ? 'sheet--centered' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
           <motion.div
@@ -52,16 +63,17 @@ export function Sheet({ open, onClose, title, subtitle, children, footer, center
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
+            transition={EXIT.sheet}
             onClick={onClose}
           />
           <motion.div
             className="sheet__panel"
             ref={panelRef}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 28, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.985 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            style={{ transformOrigin: origin }}
+            initial={{ opacity: 0, scale: 0.86 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.92, transition: EXIT.sheet }}
+            transition={SPRING.sheet}
           >
             <header className="sheet__head">
               <div>

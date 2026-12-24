@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Task } from '../api/types'
+import { Collapse } from '../components/Collapse'
+import { Pills } from '../components/Pills'
 import { Sheet } from '../components/Sheet'
 import { useToast } from '../components/Toast'
 import { formatBytes, formatDuration, statusLabel } from '../lib/format'
@@ -175,28 +177,18 @@ export function TasksPage() {
         </div>
       </header>
 
-      <div className="pills" style={{ marginBottom: 18 }}>
-        {(
-          [
-            ['all', '全部', counts.all],
-            ['active', '进行中', counts.active],
-            ['done', '已完成', counts.done],
-            ['failed', '失败', counts.failed],
-          ] as [Filter, string, number][]
-        ).map(([key, label, n]) => (
-          <button
-            key={key}
-            type="button"
-            className={`pill ${filter === key ? 'pill--active' : ''}`}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-            <span className="dim" style={{ marginLeft: 6 }}>
-              {n}
-            </span>
-          </button>
-        ))}
-      </div>
+      <Pills
+        label="任务状态"
+        style={{ marginBottom: 18 }}
+        items={[
+          { key: 'all', label: '全部', count: counts.all },
+          { key: 'active', label: '进行中', count: counts.active },
+          { key: 'done', label: '已完成', count: counts.done },
+          { key: 'failed', label: '失败', count: counts.failed },
+        ]}
+        value={filter}
+        onChange={(key: Filter) => setFilter(key)}
+      />
 
       {isLoading && <div className="skeleton" style={{ height: 120 }} />}
 
@@ -223,7 +215,9 @@ export function TasksPage() {
               {doneCollapsed ? '展开' : '收起'}
             </span>
           </button>
-          {!doneCollapsed && <div className="taskrows">{done.map(row)}</div>}
+          <Collapse open={!doneCollapsed}>
+            <div className="taskrows">{done.map(row)}</div>
+          </Collapse>
         </section>
       )}
 

@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { EpisodeDetail, FileVersion, SkipSegment, Task } from '../api/types'
+import { Collapse } from '../components/Collapse'
 import { MediaSpec } from '../components/MediaSpec'
-import { ImageEditor, MetadataDialog } from '../components/MetadataDialogs'
+import { MetadataDialogs } from '../components/MetadataDialogs'
+import type { MetadataAction } from '../components/MetadataDialogs'
 import { Poster } from '../components/Poster'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
@@ -85,11 +87,11 @@ function FileCard({ f, onPlay }: { f: FileVersion; onPlay: () => void }) {
       <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         {open ? '收起媒体信息' : '查看媒体信息'}
       </button>
-      {open && (
+      <Collapse open={open}>
         <div className="epfile__probe">
           <FileProbe fileId={f.id} />
         </div>
-      )}
+      </Collapse>
     </section>
   )
 }
@@ -102,7 +104,7 @@ export function EpisodePage() {
   const toast = useToast()
   const [pickOpen, setPickOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
-  const [dialog, setDialog] = useState<'refresh' | 'images' | null>(null)
+  const [dialog, setDialog] = useState<MetadataAction | null>(null)
 
   const { data, error } = useQuery({
     queryKey: ['episode', epId],
@@ -320,8 +322,7 @@ export function EpisodePage() {
         )}
       </div>
 
-      {dialog === 'refresh' && <MetadataDialog target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
-      {dialog === 'images' && <ImageEditor target={{ scope: 'episode', work, episode }} onClose={() => setDialog(null)} />}
+      <MetadataDialogs target={{ scope: 'episode', work, episode }} dialog={dialog} onClose={() => setDialog(null)} />
       <SubgroupSheet
         open={pickOpen}
         work={work}

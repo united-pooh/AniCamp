@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { NavLink, Outlet } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { Settings } from '../../api/types'
 import { useToast } from '../../components/Toast'
+import { PAGE_RISE, SPRING } from '../../lib/motion'
 import type { SettingsCtx } from './context'
 
 /** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。 */
@@ -21,6 +23,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function SettingsLayout() {
   const qc = useQueryClient()
   const toast = useToast()
+  const { pathname } = useLocation()
   const { data } = useQuery({ queryKey: ['settings'], queryFn: api.settings })
   const [form, setForm] = useState<Settings | null>(null)
   const baseline = useRef<Settings | null>(null)
@@ -107,14 +110,29 @@ export function SettingsLayout() {
               to={s.key}
               className={({ isActive }) => `settings__link ${isActive ? 'settings__link--active' : ''}`}
             >
-              {s.label}
-              {dirtyKeys.has(s.key) && <span className="settings__dot" role="img" aria-label="有未保存的改动" />}
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span layoutId="settings" className="settings__thumb" transition={SPRING.select} aria-hidden />
+                  )}
+                  {s.label}
+                  {dirtyKeys.has(s.key) && <span className="settings__dot" role="img" aria-label="有未保存的改动" />}
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
-        <div className="settings__body">
-          <Outlet context={ctx} />
-        </div>
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={pathname}
+            className="settings__body settings__page"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={PAGE_RISE}
+          >
+            <Outlet context={ctx} />
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       <div className="settings__save" role="region" aria-label="保存设置">

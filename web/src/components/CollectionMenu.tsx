@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence } from 'framer-motion'
 import { api } from '../api/client'
 import type { CollectionStatus, Work } from '../api/types'
 import { COLLECTION_LABEL, COLLECTION_ORDER } from '../lib/format'
 import { Icon } from './Icon'
-import { ImageEditor, MetadataDialog } from './MetadataDialogs'
+import { MetadataDialogs } from './MetadataDialogs'
+import type { MetadataAction } from './MetadataDialogs'
 import { MenuGap, PortalMenu } from './PortalMenu'
 import { useToast } from './Toast'
 
@@ -43,7 +45,7 @@ type MenuProps = {
   /** 直接指定视口坐标（右键 / 长按菜单） */
   at?: { x: number; y: number }
   /** 给了就在菜单底部（隔开一大段）加上「获取元数据… / 编辑图片…」 */
-  onMetadata?: (action: 'refresh' | 'images') => void
+  onMetadata?: (action: MetadataAction) => void
 }
 
 /**
@@ -128,28 +130,22 @@ export function CollectionMenu({ work, onClose, anchor, at, onMetadata }: MenuPr
  */
 export function WithCollectionMenu({ work, children }: { work: Work; children: React.ReactNode }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
-  const [dialog, setDialog] = useState<'refresh' | 'images' | null>(null)
+  const [dialog, setDialog] = useState<MetadataAction | null>(null)
   const timer = useRef<number | null>(null)
   const suppressClick = useRef(false)
-
-  const open = (x: number, y: number) => {
-    const w = 180
-    const h = 300
-    setAt({ x: Math.min(x, window.innerWidth - w - 8), y: Math.min(y, window.innerHeight - h - 8) })
-  }
 
   return (
     <div
       className="ctxwrap"
       onContextMenu={(e) => {
         e.preventDefault()
-        open(e.clientX, e.clientY)
+        setAt({ x: e.clientX, y: e.clientY })
       }}
       onTouchStart={(e) => {
         const t = e.touches[0]
         timer.current = window.setTimeout(() => {
           suppressClick.current = true
-          open(t.clientX, t.clientY)
+          setAt({ x: t.clientX, y: t.clientY })
         }, 520)
       }}
       onTouchEnd={() => timer.current && window.clearTimeout(timer.current)}
@@ -163,9 +159,19 @@ export function WithCollectionMenu({ work, children }: { work: Work; children: R
       }}
     >
       {children}
-      {at && <CollectionMenu work={work} onClose={() => setAt(null)} at={at} onMetadata={setDialog} />}
-      {dialog === 'refresh' && <MetadataDialog target={{ scope: 'work', work }} onClose={() => setDialog(null)} />}
-      {dialog === 'images' && <ImageEditor target={{ scope: 'work', work }} onClose={() => setDialog(null)} />}
+      {/* key 带坐标：收起途中换个地方再右键，旧菜单在原地收起，新菜单另开一个 */}
+      <AnimatePresence>
+        {at && (
+          <CollectionMenu
+            key={`${at.x},${at.y}`}
+            work={work}
+            onClose={() => setAt(null)}
+            at={at}
+            onMetadata={setDialog}
+          />
+        )}
+      </AnimatePresence>
+      <MetadataDialogs target={{ scope: 'work', work }} dialog={dialog} onClose={() => setDialog(null)} />
     </div>
   )
 }

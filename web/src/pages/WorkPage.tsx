@@ -2,18 +2,21 @@ import { img } from '../lib/art'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { api } from '../api/client'
 import type { Episode, FileItem, Release } from '../api/types'
 import { CollectionMenu, useCollection } from '../components/CollectionMenu'
+import { Collapse } from '../components/Collapse'
 import { Credits } from '../components/Credits'
 import { SourcePanel } from '../components/SourcePanel'
-import { ImageEditor, MetadataDialog } from '../components/MetadataDialogs'
+import { MetadataDialogs } from '../components/MetadataDialogs'
+import type { MetadataAction } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
 import { Icon } from '../components/Icon'
 import { PackList } from '../components/PackList'
+import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { Sheet } from '../components/Sheet'
@@ -79,7 +82,7 @@ export function WorkPage() {
   const [batchBusy, setBatchBusy] = useState(false)
   const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
-  const [metaDialog, setMetaDialog] = useState<'refresh' | 'images' | null>(null)
+  const [metaDialog, setMetaDialog] = useState<MetadataAction | null>(null)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
 
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
@@ -350,9 +353,11 @@ export function WorkPage() {
               >
                 <Icon name="chevron-down" size={16} />
               </button>
-              {statusMenu && (
-                <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} onMetadata={setMetaDialog} />
-              )}
+              <AnimatePresence>
+                {statusMenu && (
+                  <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} onMetadata={setMetaDialog} />
+                )}
+              </AnimatePresence>
             </div>
             <button
               type="button"
@@ -411,33 +416,21 @@ export function WorkPage() {
           </span>
         </div>
 
-        <div className="pills" role="tablist" aria-label="分类">
-          {(
-            [
-              ['main', `正片`, byCategory.main.length],
-              ['sp', `特别篇`, byCategory.sp.length],
-              ['extra', `特典 · OP/ED/PV`, byCategory.extra.length],
-            ] as [Category, string, number][]
-          ).map(([key, label, n]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={category === key}
-              className={`pill ${category === key ? 'pill--active' : ''}`}
-              onClick={() => {
-                setCategory(key)
-                setShowAll(false)
-                setGridLimit(GRID_STEP)
-              }}
-            >
-              {label}
-              <span className="dim" style={{ marginLeft: 6 }}>
-                {n}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Pills
+          tabs
+          label="分类"
+          items={[
+            { key: 'main', label: '正片', count: byCategory.main.length },
+            { key: 'sp', label: '特别篇', count: byCategory.sp.length },
+            { key: 'extra', label: '特典 · OP/ED/PV', count: byCategory.extra.length },
+          ]}
+          value={category}
+          onChange={(key: Category) => {
+            setCategory(key)
+            setShowAll(false)
+            setGridLimit(GRID_STEP)
+          }}
+        />
 
         {current.length === 0 ? (
           <div className="empty">
@@ -543,7 +536,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.summary && (
+            <Collapse open={!!openInfo.summary}>
               <div className="accordion__panel">
                 <p className="work__summary">{work.summary || '暂无简介。'}</p>
                 {work.tags.length > 0 && (
@@ -556,7 +549,7 @@ export function WorkPage() {
                   </div>
                 )}
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -571,7 +564,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.air && (
+            <Collapse open={!!openInfo.air}>
               <div className="accordion__panel">
                 <dl className="kv">
                   <dt>首播</dt>
@@ -614,7 +607,7 @@ export function WorkPage() {
                   </dd>
                 </dl>
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -629,11 +622,11 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.credits && (
+            <Collapse open={!!openInfo.credits}>
               <div className="accordion__panel">
                 <Credits workId={work.id} />
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -651,11 +644,11 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.sources && (
+            <Collapse open={!!openInfo.sources}>
               <div className="accordion__panel">
                 <SourcePanel work={work} />
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -670,7 +663,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.prefs && (
+            <Collapse open={!!openInfo.prefs}>
               <div className="accordion__panel">
                 <WorkPrefsForm
                   key={work.id}
@@ -686,13 +679,12 @@ export function WorkPage() {
                   onSaved={invalidate}
                 />
               </div>
-            )}
+            </Collapse>
           </div>
         </div>
       </section>
 
-      {metaDialog === 'refresh' && <MetadataDialog target={{ scope: 'work', work }} onClose={() => setMetaDialog(null)} />}
-      {metaDialog === 'images' && <ImageEditor target={{ scope: 'work', work }} onClose={() => setMetaDialog(null)} />}
+      <MetadataDialogs target={{ scope: 'work', work }} dialog={metaDialog} onClose={() => setMetaDialog(null)} />
 
       <VersionsSheet
         episode={versionsEp}
@@ -754,28 +746,17 @@ export function WorkPage() {
           </>
         }
       >
-        <div className="pills batch__tabs" role="tablist" aria-label="下载方式">
-          {(
-            [
-              ['eps', '逐集', undownloaded.length],
-              ['packs', '合集', packs.length],
-            ] as ['eps' | 'packs', string, number][]
-          ).map(([key, label, n]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={batchTab === key}
-              className={`pill ${batchTab === key ? 'pill--active' : ''}`}
-              onClick={() => setBatchTab(key)}
-            >
-              {label}
-              <span className="dim" style={{ marginLeft: 6 }}>
-                {n}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Pills
+          tabs
+          label="下载方式"
+          className="batch__tabs"
+          items={[
+            { key: 'eps', label: '逐集', count: undownloaded.length },
+            { key: 'packs', label: '合集', count: packs.length },
+          ]}
+          value={batchTab}
+          onChange={(key: 'eps' | 'packs') => setBatchTab(key)}
+        />
 
         {batchTab === 'packs' ? (
           <>
