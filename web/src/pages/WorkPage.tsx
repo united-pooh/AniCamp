@@ -151,9 +151,9 @@ export function WorkPage() {
       setGridLimit(Math.max(GRID_STEP, idx + 8))
     }
     void pageSettled().then(() => {
-      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center' })
     })
-  }, [data, highlight, byCategory.main, setCategory, setShowAll, setGridLimit])
+  }, [data, highlight, byCategory.main, reduce, setCategory, setShowAll, setGridLimit])
 
   const resume = useMemo(() => {
     const withFiles = byCategory.main.filter((e) => e.files.length > 0)
@@ -317,7 +317,7 @@ export function WorkPage() {
               className="btn btn--primary btn--lg"
               onClick={() => {
                 if (resume) onPlay(resume.files[0])
-                else document.getElementById('episodes')?.scrollIntoView({ behavior: 'smooth' })
+                else document.getElementById('episodes')?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth' })
               }}
             >
               <Icon name="play" size={16} />
