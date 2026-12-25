@@ -48,8 +48,13 @@ type SyncState struct {
 }
 
 func NewSyncer(st *store.Store, b *bgm.Client, bd *BangumiData, al *anilist.Client) *Syncer {
-	return &Syncer{st: st, bgm: b, bd: bd, al: al, slots: make(chan struct{}, bgmParallel)}
+	s := &Syncer{st: st, bgm: b, bd: bd, al: al, slots: make(chan struct{}, bgmParallel)}
+	s.state.LastErr, _ = st.GetSetting(syncErrKey)
+	return s
 }
+
+// 上次同步的失败原因也存一份：catalogSyncedAt 在只同步了一部分时也会写，重启后光看它分不出有没有缺。
+const syncErrKey = "catalogSyncErr"
 
 func (s *Syncer) BangumiData() *BangumiData { return s.bd }
 
@@ -161,16 +166,17 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	var syncErr error
 	count := 0
 	defer func() {
+		lastErr := ""
+		if syncErr != nil {
+			lastErr = syncErr.Error()
+		}
+		_ = s.st.SetSetting(syncErrKey, lastErr)
 		s.mu.Lock()
 		s.running = false
 		s.state.LastAt = time.Now()
 		s.state.Works = count
 		s.state.Progress = ""
-		if syncErr != nil {
-			s.state.LastErr = syncErr.Error()
-		} else {
-			s.state.LastErr = ""
-		}
+		s.state.LastErr = lastErr
 		s.mu.Unlock()
 	}()
 

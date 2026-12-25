@@ -81,6 +81,56 @@ func TestProxyChangeDuringSyncRunsAgain(t *testing.T) {
 	}
 }
 
+// 只同步了一部分就重启，之后换代理仍要重新同步；同步好了再重启就不用。
+func TestProxyChangeAfterRestartRetriesFailedSync(t *testing.T) {
+	var calls atomic.Int32
+	var healthy atomic.Bool
+	s, st := newSeasonSyncer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/calendar":
+			calls.Add(1)
+			_, _ = w.Write([]byte(`[{"weekday":{"id":1},"items":[{"id":500}]}]`))
+		case !healthy.Load():
+			http.Error(w, "坏了", http.StatusInternalServerError)
+		case r.URL.Path == "/bd.json":
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		case r.URL.Path == "/v0/subjects/500":
+			_, _ = w.Write([]byte(`{"id":500,"name":"作品","date":"2026-01-11","platform":"TV"}`))
+		case r.URL.Path == "/v0/episodes":
+			_, _ = w.Write([]byte(`{"total":0,"limit":200,"offset":0,"data":[]}`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	})
+	restart := func() *Syncer { return NewSyncer(st, s.bgm, s.bd, s.al) }
+	if _, err := s.SyncSeason(t.Context()); err == nil {
+		t.Fatal("这一轮应该有失败")
+	}
+	if at, _ := st.GetSetting("catalogSyncedAt"); at == "" {
+		t.Fatal("前提不成立：只同步了一部分时也会记下时间")
+	}
+
+	healthy.Store(true)
+	again := restart()
+	if again.State().LastErr == "" {
+		t.Fatal("重启后失败原因丢了")
+	}
+	again.ProxyChanged(context.Background())
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) && (calls.Load() < 2 || again.State().Running) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := calls.Load(); n != 2 || again.State().LastErr != "" {
+		t.Fatalf("读了 %d 次放送表，want 2；LastErr = %q", n, again.State().LastErr)
+	}
+
+	restart().ProxyChanged(context.Background())
+	time.Sleep(200 * time.Millisecond)
+	if n := calls.Load(); n != 2 {
+		t.Fatalf("已经同步好了还在重新同步，读了 %d 次", n)
+	}
+}
+
 func TestNoSyncBeforeFirstUser(t *testing.T) {
 	var calls atomic.Int32
 	s, _ := newSeasonSyncer(t, func(w http.ResponseWriter, r *http.Request) {
