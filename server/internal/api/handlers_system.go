@@ -21,18 +21,20 @@ import (
 // ---- D28 测试代理 ----
 
 type probeResult struct {
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	OK     bool   `json:"ok"`
-	Status int    `json:"status"`
-	Ms     int64  `json:"ms"`
-	Error  string `json:"error"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Required bool   `json:"required"` // 连不上就没有放送表或下载源
+	OK       bool   `json:"ok"`
+	Status   int    `json:"status"`
+	Ms       int64  `json:"ms"`
+	Error    string `json:"error"`
 }
 
 // handleTestProxy 用（尚未保存的）代理设置把每个数据源都试一遍：显示是否连通和耗时。
 func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Proxy *netx.Proxy `json:"proxy"`
+		Proxy        *netx.Proxy `json:"proxy"`
+		RequiredOnly bool        `json:"requiredOnly"` // 首次设置只测必需的
 	}
 	_ = readJSON(r, &req)
 	p := s.hub.Proxy()
@@ -50,18 +52,25 @@ func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 	if set.TmdbKey != "" {
 		tmdb += "?api_key=" + set.TmdbKey
 	}
-	targets := []struct {
+	type target struct {
 		name, method, url, body string
-	}{
-		{"bgm.tv", http.MethodGet, "https://api.bgm.tv/calendar", ""},
-		{"蜜柑计划", http.MethodGet, "https://" + domain + "/", ""},
-		{"bangumi-data", http.MethodGet, "https://cdn.jsdelivr.net/npm/bangumi-data@0/package.json", ""},
-		{"AniList", http.MethodPost, "https://graphql.anilist.co", `{"query":"{ Media(id: 1) { id } }"}`},
-		{"TMDB", http.MethodGet, tmdb, ""},
-		{"AniSkip", http.MethodGet, "https://api.aniskip.com/v2/skip-times/21/1?types=op&episodeLength=0", ""},
+		required                bool
+	}
+	targets := []target{
+		{"bgm.tv", http.MethodGet, "https://api.bgm.tv/calendar", "", true},
+		{"蜜柑计划", http.MethodGet, "https://" + domain + "/", "", true},
+	}
+	var ids []int64
+	if !req.RequiredOnly {
+		targets = append(targets,
+			target{"bangumi-data", http.MethodGet, "https://cdn.jsdelivr.net/npm/bangumi-data@0/package.json", "", false},
+			target{"AniList", http.MethodPost, "https://graphql.anilist.co", `{"query":"{ Media(id: 1) { id } }"}`, false},
+			target{"TMDB", http.MethodGet, tmdb, "", false},
+			target{"AniSkip", http.MethodGet, "https://api.aniskip.com/v2/skip-times/21/1?types=op&episodeLength=0", "", false},
+		)
+		ids, _ = s.st.DoingWorkIDs()
 	}
 	feeds := map[string]bool{}
-	ids, _ := s.st.DoingWorkIDs()
 	for _, id := range ids {
 		rss, _ := s.st.ListWorkRSS(id)
 		for _, f := range rss {
@@ -70,7 +79,7 @@ func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			feeds[host] = true
-			targets = append(targets, struct{ name, method, url, body string }{"RSS · " + f.URL, http.MethodGet, f.URL, ""})
+			targets = append(targets, target{"RSS · " + f.URL, http.MethodGet, f.URL, "", false})
 		}
 	}
 
@@ -78,9 +87,9 @@ func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 	var wg sync.WaitGroup
 	for i, t := range targets {
 		wg.Add(1)
-		go func(i int, name, method, url, body string) {
+		go func(i int, name, method, url, body string, required bool) {
 			defer wg.Done()
-			res := probeResult{Name: name, URL: redactKey(url)}
+			res := probeResult{Name: name, URL: redactKey(url), Required: required}
 			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 			defer cancel()
 			var rd io.Reader
@@ -114,7 +123,7 @@ func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 				res.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
 			}
 			out[i] = res
-		}(i, t.name, t.method, t.url, t.body)
+		}(i, t.name, t.method, t.url, t.body, t.required)
 	}
 	wg.Wait()
 	bad := []string{}

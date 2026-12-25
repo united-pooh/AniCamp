@@ -14,6 +14,9 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+// ErrHasUsers 表示已经有用户，不能再创建首个管理员。
+var ErrHasUsers = errors.New("已经有用户了")
+
 const (
 	pbkdf2Iter = 210_000
 	pbkdf2Len  = 32
@@ -78,6 +81,47 @@ func (s *Store) CreateUser(username, password string, isAdmin bool) (*User, erro
 	}
 	id, _ := res.LastInsertId()
 	return &User{ID: id, Username: username, IsAdmin: isAdmin, CreatedAt: mustTime(ts)}, nil
+}
+
+// CreateFirstAdmin 创建首个管理员，并一起写入首次设置的内容：要么全部成功，要么什么都不留下。
+// 已经有用户时返回 ErrHasUsers。
+func (s *Store) CreateFirstAdmin(username, password string, settings map[string]string) (*User, error) {
+	hash, err := HashPassword(password)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.pool.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	ts := now()
+	res, err := tx.Exec(
+		`INSERT INTO users (username, password_hash, is_admin, created_at)
+		 SELECT ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+		username, hash, ts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		return nil, ErrHasUsers
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range settings {
+		if _, err := tx.Exec(upsertSetting, k, v); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &User{ID: id, Username: username, IsAdmin: true, CreatedAt: mustTime(ts)}, nil
 }
 
 // UserByName 返回用户与密码哈希（仅供登录校验）。

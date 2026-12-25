@@ -94,6 +94,7 @@ func (s *Server) routes() {
 	s.opPublic("POST /api/v1/auth/setup", "创建管理员", s.handleSetup)
 	s.opPublic("POST /api/v1/auth/login", "登录", s.handleLogin)
 	s.opPublic("POST /api/v1/auth/logout", "退出登录", s.handleLogout)
+	s.op("POST /api/v1/setup/next", "首次设置", s.handleSetupNext)
 
 	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))

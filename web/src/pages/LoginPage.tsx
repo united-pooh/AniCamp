@@ -16,9 +16,9 @@ export function LoginPage() {
     setError('')
     setBusy(true)
     try {
-      const { user } = await api.login({ username, password })
-      setUser(user)
-      navigate('/', { replace: true })
+      const { user, setupStep } = await api.login({ username, password })
+      setUser(user, setupStep)
+      navigate(setupStep ? '/setup' : '/', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : '登录失败')
     } finally {

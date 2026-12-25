@@ -1642,10 +1642,10 @@ body:has(.settings__save) .toasts {
   letter-spacing: -0.02em;
 }
 
-.auth__desc {
-  font-size: 13.5px;
-  color: var(--text-dim);
-  line-height: 1.6;
+.auth__step {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-faint);
 }
 
 .auth__form {
@@ -1657,6 +1657,59 @@ body:has(.settings__save) .toasts {
 .auth__error {
   font-size: 13px;
   color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.auth__pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.auth__pair .input {
+  width: 100%;
+  min-width: 0;
+}
+
+.auth__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* 每行高度固定，出结果时下面的输入框不会跳 */
+.auth__probe {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 13.5px;
+}
+
+.auth__probe li {
+  display: flex;
+  align-items: center;
+}
+
+.auth__probe li > :last-child {
+  margin-left: auto;
+  color: var(--text-dim);
+}
+
+.auth__probe--stale {
+  opacity: 0.45;
+}
+
+@media (max-width: 480px) {
+  .auth__card {
+    padding: 24px 20px;
+  }
+
+  .auth__pair {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- 首页：我的追番 + 放送日历（§8.3 / §8.4） ---------- */
@@ -2033,6 +2086,10 @@ body:has(.settings__save) .toasts {
 
 .probe__dot--ok {
   background: var(--ok);
+}
+
+.probe__dot--wait {
+  background: var(--tint-strong);
 }
 
 .diag__tools {

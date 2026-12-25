@@ -43,7 +43,7 @@ void qc.prefetchQuery(meQuery())
 void preloadPage(qc, window.location.pathname)
 
 function RequireAuth() {
-  const { isLoading, setupRequired, user } = useAuth()
+  const { isLoading, setupRequired, setupStep, user } = useAuth()
   if (isLoading) {
     return (
       <div className="boot">
@@ -54,6 +54,7 @@ function RequireAuth() {
   }
   if (setupRequired) return <Navigate to="/setup" replace />
   if (!user) return <Navigate to="/login" replace />
+  if (setupStep) return <Navigate to="/setup" replace />
   return <Outlet />
 }
 
@@ -66,9 +67,9 @@ function GuestOnly({ children }: { children: React.ReactNode }) {
 }
 
 function SetupOnly({ children }: { children: React.ReactNode }) {
-  const { isLoading, setupRequired } = useAuth()
+  const { isLoading, setupRequired, setupStep } = useAuth()
   if (isLoading) return null
-  if (!setupRequired) return <Navigate to="/" replace />
+  if (!setupRequired && !setupStep) return <Navigate to="/" replace />
   return <>{children}</>
 }
 

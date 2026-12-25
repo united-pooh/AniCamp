@@ -15,6 +15,10 @@ echo "✓ 前端构建产物由服务端托管"
 curl -sf $B/api/v1/auth/me | grep -q '"setupRequired":true' || fail "首次启动应要求设置"
 curl -sf -c $J -H 'Content-Type: application/json' \
   -d '{"username":"smoke","password":"smoke123","archiveRoot":"/data/archive"}' $B/api/v1/auth/setup | grep -q '"username":"smoke"' || fail "首次设置"
+for step in proxy downloader; do
+  curl -sf -b $J -H 'Content-Type: application/json' -d "{\"step\":\"$step\",\"skipped\":true}" $B/api/v1/setup/next >/dev/null || fail "首次设置：跳过 $step"
+done
+curl -sf -b $J $B/api/v1/auth/me | grep -q '"setupStep":""' || fail "首次设置没走完"
 echo "✓ 首次设置完成"
 D=$(curl -sf -b $J $B/api/v1/diagnostics)
 for tool in ffmpeg ffprobe fpcalc; do echo "$D" | grep -q "\"$tool\":true" || fail "镜像里缺 $tool"; done

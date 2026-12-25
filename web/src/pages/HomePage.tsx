@@ -311,7 +311,9 @@ function Board({ data, newKeys }: { data: HomePayload; newKeys: Set<string> }) {
             <p className="empty__title">
               {data.catalogEmpty ? '还没有放送数据' : `${WEEKDAYS[day]}没有放送`}
             </p>
-            {data.catalogEmpty && <p>可以在「设置 → 数据源」里同步</p>}
+            {data.catalogEmpty && !data.catalog.running && (
+              <p>{data.catalog.lastErr || '可以在「设置 → 数据源」里同步'}</p>
+            )}
           </div>
         ) : (
           <div className="calendar__grid" role="tabpanel">
