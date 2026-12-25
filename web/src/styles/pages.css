@@ -1206,6 +1206,11 @@
   color: var(--text-dim);
 }
 
+/* 设置页的提示排在保存条上方，不盖住它 */
+body:has(.settings__save) .toasts {
+  bottom: 94px;
+}
+
 @media (max-width: 860px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
@@ -1228,6 +1233,10 @@
     left: var(--gutter);
     justify-content: space-between;
     bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.settings__save) .toasts {
+    bottom: calc(146px + env(safe-area-inset-bottom));
   }
 }
 
