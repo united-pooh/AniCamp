@@ -48,6 +48,7 @@
 | `Pills` | 一排互斥选项 | `tabs` 用于切换内容，默认是筛选；底块自己会滑 |
 | `Collapse` | 展开 / 收起 | 传 `open` |
 | `Select` | 从一列里选一个 | 基于 Base UI；传 `options`，没选时用 `placeholder`；播放器里传 `container={playerRef}`，否则全屏时看不到选项。不用原生 `<select>`：箭头位置和选项样式改不了 |
+| `SearchBox` | 在页面里搜一个列表 | 自带区分大小写 / 全字匹配 / 正则表达式三个开关；规则在 `lib/textSearch.ts`，命中处用 `<Highlight>` 标出 |
 | `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
