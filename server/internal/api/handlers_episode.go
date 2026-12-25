@@ -86,9 +86,7 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if ep.StillURL != "" || ep.StillCustom > 0 || len(dto.Files) > 0 {
-		dto.CoverURL = episodeCoverURL(*ep)
-	}
+	dto.CoverURL = episodeCover(*ep, dto.Files, dto.Progress)
 	if tasks, err := s.st.ListTasksByEpisode(ep.ID); err == nil {
 		for _, t := range tasks {
 			out.Tasks = append(out.Tasks, s.taskDTO(t))

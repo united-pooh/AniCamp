@@ -463,13 +463,47 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 	return "", ErrNoCover
 }
 
+// ResumeFrame 是某个用户在 src 里看到 at 秒退出时的那一帧。每人每集只留最新的一张。
+func (m *Service) ResumeFrame(ctx context.Context, userID, episodeID, fileID int64, src string, at float64) (string, error) {
+	if m.ffmpeg == "" {
+		return "", ErrNoCover
+	}
+	l := m.coverLock(episodeID)
+	l.Lock()
+	defer l.Unlock()
+	dir := filepath.Join(m.cacheDir, "covers")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	prefix := filepath.Join(dir, fmt.Sprintf("%d-resume-%d-", episodeID, userID))
+	p := fmt.Sprintf("%s%d-%d.jpg", prefix, fileID, int64(math.Round(at*1000)))
+	if fileExists(p) {
+		return p, nil
+	}
+	// 屏幕上停着的是 at 之前最近的一帧，而 ffmpeg 给的是 at 之后的第一帧：往前让一帧，刚好切镜头时才不会截到下一个画面
+	frame := 1.0 / 24
+	if info, err := m.Probe(ctx, src); err == nil && info.Video != nil && info.Video.FPS > 0 {
+		frame = 1 / info.Video.FPS
+	}
+	if err := m.grabFrame(ctx, src, p, max(0, at-frame+0.002)); err != nil {
+		return "", err
+	}
+	old, _ := filepath.Glob(prefix + "*")
+	for _, f := range old {
+		if f != p {
+			_ = os.Remove(f)
+		}
+	}
+	return p, nil
+}
+
 func (m *Service) grabFrame(ctx context.Context, src, dst string, at float64) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ctx, span := trace.Start(ctx, "ffmpeg 截帧")
 	defer span.Finish()
 	tmp := dst + ".tmp.jpg"
-	cmd := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-ss", strconv.FormatFloat(at, 'f', 2, 64), "-i", src,
+	cmd := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-i", src,
 		"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", tmp)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)

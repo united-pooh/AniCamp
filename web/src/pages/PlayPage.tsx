@@ -1,5 +1,5 @@
 import { img } from '../lib/art'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Hls from 'hls.js'
@@ -292,14 +292,14 @@ export function PlayPage() {
   }, [panel])
 
   const report = useCallback(
-    (finished?: boolean) => {
+    async (finished?: boolean) => {
       const v = videoRef.current
       if (!v || !data || !data.episode) return
       const at = position()
       const duration = dur || (Number.isFinite(v.duration) ? v.duration : 0)
       const auto = duration > 0 && at / duration > 0.95
-      void api
-        .progress({
+      try {
+        const r = await api.progress({
           workId: data.work.id,
           episodeId: data.episode.id,
           fileId: data.file.id,
@@ -307,24 +307,29 @@ export function PlayPage() {
           durationSec: duration,
           finished: finished ?? auto,
         })
-        .then((r) => {
-          if (r.autoCollection === 'doing') {
-            toast.push(`已把「${data.work.titleCn}」设为在看`)
-          } else if (r.autoCollection === 'collect') {
-            toast.push(`「${data.work.titleCn}」正片全部看完，已改为看过`, 'success', {
-              label: '撤销',
-              onClick: () => {
-                void api.setCollection(data.work.id, 'doing').then(() => qc.invalidateQueries({ queryKey: ['home'] }))
-              },
-            })
-          }
-        })
-        .catch(() => {
-          /* 进度上报失败不打断播放 */
-        })
+        if (r.autoCollection === 'doing') {
+          toast.push(`已把「${data.work.titleCn}」设为在看`)
+        } else if (r.autoCollection === 'collect') {
+          toast.push(`「${data.work.titleCn}」正片全部看完，已改为看过`, 'success', {
+            label: '撤销',
+            onClick: () => {
+              void api.setCollection(data.work.id, 'doing').then(() => qc.invalidateQueries({ queryKey: ['home'] }))
+            },
+          })
+        }
+        return r
+      } catch {
+        /* 进度上报失败不打断播放 */
+      }
     },
     [data, dur, toast, qc, position],
   )
+
+  /** 停在这里时上报，并先把这一帧要过来：剧集卡的封面会换成它，截帧要一会儿。 */
+  const reportStop = useCallback(async () => {
+    const r = await report()
+    if (r?.coverUrl) new Image().src = r.coverUrl
+  }, [report])
 
   const fallbackToTranscode = () => {
     toast.push('浏览器不能直接播放这个格式，改用转码播放')
@@ -380,16 +385,28 @@ export function PlayPage() {
   // 播放中每 5 秒上报一次
   useEffect(() => {
     if (!playing) return
-    const timer = window.setInterval(() => report(), REPORT_INTERVAL)
+    const timer = window.setInterval(() => void report(), REPORT_INTERVAL)
     return () => window.clearInterval(timer)
   }, [playing, report])
 
-  // 退出页面时上报
-  useEffect(() => {
-    return () => {
-      report()
+  // 离开这一集时上报。用 layout effect：普通 effect 清理时 <video> 已经拆掉，读不到位置
+  const leave = useRef(() => {})
+  useLayoutEffect(() => {
+    leave.current = () => {
+      // 还没真正放起来就走了：没有新进度，别盖掉原来的
+      if ((videoRef.current?.currentTime ?? 0) < 1) return
+      // 回到的页面可能赶在上报之前就取了数据，写进去以后再取一次
+      void reportStop().then(() => {
+        for (const key of ['work', 'episode', 'series', 'home']) void qc.invalidateQueries({ queryKey: [key] })
+      })
     }
-  }, [report])
+  }, [reportStop, qc])
+  useLayoutEffect(() => () => leave.current(), [id])
+  useEffect(() => {
+    const onHide = () => leave.current()
+    window.addEventListener('pagehide', onHide)
+    return () => window.removeEventListener('pagehide', onHide)
+  }, [])
 
   const wake = () => {
     setIdle(false)
@@ -606,12 +623,12 @@ export function PlayPage() {
           }}
           onPause={() => {
             setPlaying(false)
-            report()
+            void reportStop()
           }}
-          onSeeked={() => report()}
+          onSeeked={() => void report()}
           onEnded={() => {
             setPlaying(false)
-            report(true)
+            void report(true)
           }}
           onClick={toggle}
         >
@@ -997,7 +1014,7 @@ export function PlayPage() {
                 type="button"
                 className="player__version player__version--active"
                 onClick={() => {
-                  report()
+                  void report()
                   navigate(`/play/${next.fileId}`)
                 }}
               >
