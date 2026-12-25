@@ -202,6 +202,10 @@ var migrations = [][]string{
 		`DROP INDEX IF EXISTS idx_releases_ep`,
 		`CREATE INDEX IF NOT EXISTS idx_releases_group ON releases(episode_id, pack, subgroup)`,
 	},
+	// 从任务列表移除：视频的存放目录记在任务上，所以有文件的任务只标记、不删行。
+	{
+		`ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0`,
+	},
 }
 
 const schema = `

@@ -703,13 +703,47 @@ func (s *Service) Retry(ctx context.Context, id int64) error {
 	return s.resume(ctx, t)
 }
 
+// Dismiss 把任务移出列表，视频留着、照常播放。没有入库文件的任务没有可留的，直接删掉。
+func (s *Service) Dismiss(ctx context.Context, id int64) error {
+	t, unlock, err := s.lockTask(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	counts, err := s.st.FileCountsByTask()
+	if err != nil {
+		return err
+	}
+	if counts[id] == 0 {
+		return s.remove(ctx, t, false)
+	}
+	// 先移出列表再停，否则页面会弹「下载失败」
+	if err := s.st.DismissTask(id); err != nil {
+		return err
+	}
+	switch downloader.Status(t.Status) {
+	case downloader.StatusWaiting, downloader.StatusDownloading, downloader.StatusPaused:
+		if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
+			_ = adapter.Remove(ctx, t.ExternalID, false)
+		}
+		t.Status, t.SpeedBps = string(downloader.StatusFailed), 0
+		return s.st.UpdateTaskState(t)
+	}
+	return nil
+}
+
 // Remove 删除任务。默认不删源文件（C8），deleteFiles=true 时才删索引里登记的那些文件。
+// 不删文件时，已入库的视频会失去存放目录：用户要留着视频时用 Dismiss。
 func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error {
 	t, unlock, err := s.lockTask(id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	return s.remove(ctx, t, deleteFiles)
+}
+
+func (s *Service) remove(ctx context.Context, t *store.Task, deleteFiles bool) error {
 	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
 		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
 	}
@@ -726,5 +760,5 @@ func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error 
 			_ = s.WriteManifest(work, t.SavePath)
 		}
 	}
-	return s.st.DeleteTask(id)
+	return s.st.DeleteTask(t.ID)
 }
