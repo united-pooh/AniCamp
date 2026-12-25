@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion'
 import type { Episode, FileItem, Work } from '../api/types'
 import { epLabel, episodeSubtitle, episodeTitle, formatAir, pct } from '../lib/format'
 import { wideArt } from '../lib/art'
+import { useLoadedImage } from '../lib/useLoadedImage'
 import { MetadataDialogs } from './MetadataDialogs'
 import type { MetadataAction } from './MetadataDialogs'
 import { Poster } from './Poster'
@@ -39,6 +40,7 @@ export function EpisodeCard({
   const [menuOpen, setMenuOpen] = useState(false) // 点「⋯」：贴着按钮
   const [dialog, setDialog] = useState<MetadataAction | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
+  const cover = useLoadedImage(episode.coverUrl)
 
   const hasFile = episode.files.length > 0
   const versions = episode.files.length
@@ -102,7 +104,7 @@ export function EpisodeCard({
           }`}
         >
           <Poster
-            src={episode.coverUrl || undefined}
+            src={cover || undefined}
             fallbackSrc={art.src}
             fallbackBackdrop={art.backdrop}
             title={work.titleCn}

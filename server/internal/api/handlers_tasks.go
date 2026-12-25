@@ -436,10 +436,11 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := s.episodeFinished(u.ID, req.WorkID, req.EpisodeID)
-	if err := s.st.UpsertProgress(&store.Progress{
+	p := store.Progress{
 		UserID: u.ID, WorkID: req.WorkID, EpisodeID: req.EpisodeID, FileID: req.FileID,
 		PositionSec: req.PositionSec, DurationSec: req.DurationSec, Finished: req.Finished,
-	}); err != nil {
+	}
+	if err := s.st.UpsertProgress(&p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -448,7 +449,12 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		s.pushEpisode(req.WorkID, req.EpisodeID, true)
 	}
 	auto := s.autoCollection(r, req.WorkID, req.PositionSec > 0 || req.Finished)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto})
+	cover := ""
+	if ep, err := s.st.GetEpisode(req.EpisodeID); err == nil {
+		files, _ := s.st.ListFilesByEpisode(ep.ID)
+		cover = episodeCover(*ep, files, &p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto, "coverUrl": cover})
 }
 
 func (s *Server) episodeFinished(userID, workID, episodeID int64) bool {

@@ -78,7 +78,8 @@
   - 首屏数据在 `lib/pageQueries.ts` 登记，切换前最多等 150ms，等不到就先切到骨架。
   - 后退要还原的选项用 `usePageState(名字, 初值)`（`lib/pageMemory.ts`），滚动位置自动还原。
   - 进页面后要自己滚动的，先 `await pageSettled()`，并用 `usePageRestored()` 避开后退的情况。
-- 进度条：宽度变化 `--dur-slow`，不要用 JS 逐帧。
+- 进度条：宽度变化 `--dur-slow`，不要用 JS 逐帧。剧集卡上的进度条浮在封面里、不贴边，否则两端会被圆角切掉。
+- 横滑区里的卡悬停会放大，滚动区左右要留出余量（见 `.rail--episodes`），否则两端的卡会被裁掉一截。
 - 一切位移动效在 `prefers-reduced-motion` 下必须降级为瞬时或纯淡入（`global.css` 已有全局兜底，组件里用 `useReducedMotion()` 决定初值）。
 
 ## 5. 图片与文字
