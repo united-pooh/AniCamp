@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Episode, Release, Work } from '../api/types'
-import { episodeTitle, formatAir, formatBytes, langLabel } from '../lib/format'
+import { episodeTitle, formatAir, formatBytes, langLabel, statusLabel } from '../lib/format'
 import { Sheet } from './Sheet'
 
 type Props = {
@@ -57,7 +57,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
       open={open}
       onClose={onClose}
       title={episode ? `选择字幕组 · ${episodeTitle(episode)}` : '选择字幕组'}
-      subtitle={`${work.titleCn} · 下发后归档到「${work.seriesName ? `${work.seriesName} / ` : ''}${work.titleCn}」`}
+      subtitle={work.titleCn}
       footer={
         <>
           <button type="button" className="btn btn--subtle" onClick={onClose}>
@@ -76,12 +76,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
     >
       {ordered.length === 0 ? (
         <div className="empty">
-          <p className="empty__title">{refreshing ? '正在从蜜柑拉取字幕组…' : '这一集还没有字幕组发布'}</p>
-          <p>
-            {refreshing
-              ? '蜜柑比较慢，通常要十几秒，拉到后这里会自动刷新。'
-              : '在看的番会按设置的间隔自动检测；也可以到作品页「下载源」里立即拉取，或检查是否已对应蜜柑番剧。'}
-          </p>
+          <p className="empty__title">{refreshing ? '正在拉取字幕组…' : '这一集还没有字幕组发布'}</p>
         </div>
       ) : (
         <div className="relgroups">
@@ -110,7 +105,9 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
                           {r.subgroup}
                           {isPref && <span className="chip chip--pref">上次使用</span>}
                           {r.downloaded && <span className="chip chip--ok">已下载</span>}
-                          {r.taskStatus === 'downloading' && <span className="chip">下载中</span>}
+                          {(r.taskStatus === 'downloading' || r.taskStatus === 'waiting') && (
+                            <span className="chip">{statusLabel(r.taskStatus)}</span>
+                          )}
                         </span>
                         <span className="rel__meta">
                           {[r.resolution, r.codec, r.source].filter(Boolean).join(' · ') || '规格未标注'}

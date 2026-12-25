@@ -14,7 +14,7 @@ export function PendingPage() {
       <header className="page__head">
         <div>
           <h1 className="page__title">待确认</h1>
-          <p className="page__sub">这些在看的番还没对上蜜柑番剧，查不到字幕组更新。选一个候选、填 ID，或到作品页加一条 RSS。</p>
+          <p className="page__sub">没对上蜜柑番剧，查不到更新</p>
         </div>
       </header>
       {isLoading ? (
@@ -22,7 +22,6 @@ export function PendingPage() {
       ) : works.length === 0 ? (
         <div className="empty">
           <p className="empty__title">没有待确认的番</p>
-          <p>在看的番都已经对上下载源了。</p>
         </div>
       ) : (
         <div className="pending">

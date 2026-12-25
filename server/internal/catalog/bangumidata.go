@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 const (
@@ -123,6 +124,8 @@ func (b *BangumiData) download(ctx context.Context) error {
 }
 
 func (b *BangumiData) loadFile(at time.Time) error {
+	_, span := trace.Start(context.Background(), "读取 bangumi-data 缓存")
+	defer span.Finish()
 	raw, err := os.ReadFile(b.path)
 	if err != nil {
 		return err

@@ -16,6 +16,8 @@ type Props = {
   /** 主图加载失败时换用的图（D22：单集封面没有时退回作品图） */
   fallbackSrc?: string
   fallbackBackdrop?: boolean
+  /** 页面过渡的落点：图片立刻解码，飞过来时不会先空一下 */
+  eager?: boolean
   children?: React.ReactNode
 }
 
@@ -33,13 +35,14 @@ export function Poster({
   backdrop = false,
   fallbackSrc,
   fallbackBackdrop = false,
+  eager = false,
   children,
 }: Props) {
   const [failures, setFailures] = useState(0)
   useEffect(() => setFailures(0), [src])
   const color = accentOf(title, accent)
   const useFallback = failures === 1 || (!src && failures === 0)
-  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined)
+  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined, 'card')
   const showImage = Boolean(current)
   const isPrimary = failures === 0 && Boolean(src)
   const isBackdrop = isPrimary ? backdrop : fallbackBackdrop
@@ -54,8 +57,8 @@ export function Poster({
           key={current}
           src={current}
           alt=""
-          loading="lazy"
-          decoding="async"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding={eager ? 'sync' : 'async'}
           onError={() => setFailures(isPrimary && fallbackSrc ? 1 : 2)}
           style={
             ratio === 'wide' && !isBackdrop && !isPrimary

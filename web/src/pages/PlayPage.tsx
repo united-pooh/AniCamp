@@ -3,19 +3,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Hls from 'hls.js'
+import { AnimatePresence, motion } from 'framer-motion'
 import { api, hlsUrl, streamUrl, subtitleUrl } from '../api/client'
 import type { SkipSegment } from '../api/types'
+import { MediaSpec, codecName } from '../components/MediaSpec'
 import { PlayerButton } from '../components/PlayerButton'
 import { useToast } from '../components/Toast'
-import { epLabel, episodeTitle, formatBytes, formatDuration } from '../lib/format'
+import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
+import { EXIT, SPRING } from '../lib/motion'
+import { fileQuery, probeQuery } from '../lib/pageQueries'
 import {
+  AUTO,
   ORIGINAL,
-  TARGET_LABEL,
-  codecLabel,
   formatKbps,
   initialSource,
+  isOriginal,
+  modeFor,
   pickTarget,
+  qualityLabel,
   saveQuality,
+  streamOf,
+  tierLabel,
 } from '../lib/playback'
 import type { PlaySource } from '../lib/playback'
 
@@ -23,6 +31,17 @@ const REPORT_INTERVAL = 5000
 
 // 浏览器能转成 WebVTT 的字幕编码；图形字幕（PGS / VobSub）不行
 const TEXT_SUBS = new Set(['ass', 'ssa', 'subrip', 'srt', 'webvtt', 'mov_text', 'text'])
+
+type LiveStats = {
+  width: number
+  height: number
+  ahead: number
+  dropped: number
+  total: number
+  rate: number
+  bandwidth: number
+  waiting: boolean
+}
 
 type SubOption = { key: string; label: string; src: string }
 
@@ -69,23 +88,27 @@ export function PlayPage() {
   // 当前这一路从几秒开始放：画面出来之前 currentTime 还是 0，不能当成真实进度
   const startedAt = useRef(0)
   const skipped = useRef<Set<string>>(new Set())
+  const hlsRef = useRef<Hls | null>(null)
+  const qualityRef = useRef<HTMLDivElement>(null)
+  // 直放已经失败过的文件：之后不管选哪一档都不再试直放
+  const directFailed = useRef(0)
+  // 上一次记进操作日志的是哪一路
+  const playedAs = useRef<(PlaySource & { fileId: number }) | null>(null)
 
   const { data } = useQuery({
-    queryKey: ['file', id],
-    queryFn: () => api.fileInfo(id),
+    ...fileQuery(id),
     enabled: Number.isFinite(id) && id > 0,
   })
   // E1 播放协商：探测失败（本机没 ffmpeg）时只能直放
   const { data: probe, isFetched: probed } = useQuery({
-    queryKey: ['probe', id],
-    queryFn: () => api.probe(id),
+    ...probeQuery(id),
     enabled: Number.isFinite(id) && id > 0,
-    retry: false,
   })
 
   // 换集时页面不重建，用文件 id 区分这一路是不是给当前文件定的
   const [chosen, setChosen] = useState<(PlaySource & { fileId: number }) | null>(null)
   const source = chosen?.fileId === id ? chosen : null
+  const stream = source ? streamOf(source) : ''
   const mode = source?.mode ?? 'direct'
   const audio = source?.audio ?? 0
   const [loading, setLoading] = useState(true)
@@ -98,6 +121,10 @@ export function PlayPage() {
   const [fullscreen, setFullscreen] = useState(false)
   const [hoverAt, setHoverAt] = useState<{ x: number; t: number } | null>(null)
   const [panel, setPanel] = useState<'' | 'versions' | 'quality' | 'tracks' | 'mark'>('')
+  const [info, setInfo] = useState(false)
+  const [live, setLive] = useState<LiveStats | null>(null)
+  // 正在放的这一路在服务端的缓存键：播放途中改了转码设置，看到的仍是这一路的规格
+  const [streamKey, setStreamKey] = useState('')
   const [sub, setSub] = useState<string | null>(null)
   const [segments, setSegments] = useState<SkipSegment[]>([])
   const [mark, setMark] = useState<{ opStart?: number; opEnd?: number; edStart?: number; edEnd?: number; apply: boolean }>({
@@ -126,6 +153,7 @@ export function PlayPage() {
   }, [])
 
   // 挂载视频源：直放用 Range 流；转码用 HLS（Safari 原生，其它浏览器走 hls.js）
+  // <video> 要等文件信息回来才渲染：没渲染出来就跑一次、之后又没有依赖变化的话，视频会永远没有 src
   const loaded = Boolean(data)
   useEffect(() => {
     const v = videoRef.current
@@ -146,6 +174,7 @@ export function PlayPage() {
     resumeAt.current = at
     setPos(at)
     setLoading(true)
+    setStreamKey('')
     if (source.mode === 'direct' || !probe) {
       v.src = streamUrl(id)
       return
@@ -162,6 +191,8 @@ export function PlayPage() {
       manifestLoadPolicy: slowLoad,
       fragLoadPolicy: slowLoad,
     })
+    hlsRef.current = hls
+    hls.on(Hls.Events.LEVEL_LOADED, (_, d) => setStreamKey(new URL(d.details.fragments[0].url).searchParams.get('k') ?? ''))
     let recovered = false
     hls.on(Hls.Events.ERROR, (_, err) => {
       if (!err.fatal) return
@@ -176,23 +207,88 @@ export function PlayPage() {
     })
     hls.loadSource(url)
     hls.attachMedia(v)
-    return () => hls.destroy()
+    return () => {
+      hlsRef.current = null
+      hls.destroy()
+    }
     // 只在换文件 / 换源时重新挂载；片长、进度等后来才变的数据不能打断播放
-  }, [source, loaded, id])
+  }, [stream, loaded, id])
 
-  const switchSource = (next: Partial<PlaySource>) => {
-    if (!source) return
-    resumeAt.current = position()
-    keepPaused.current = Boolean(videoRef.current?.paused) && !loading
-    setChosen({ ...source, ...next })
+  // 播放信息面板：打开着、而且正在转码播放时才轮询规格与进度
+  const { data: hlsState, error: hlsError } = useQuery({
+    queryKey: ['hls-status', id, source?.quality, audio, streamKey],
+    queryFn: () => api.hlsStatus(id, { audio, quality: source?.quality ?? ORIGINAL, target: probe ? pickTarget(probe) : '', key: streamKey }),
+    enabled: info && mode === 'hls' && Boolean(probe),
+    refetchInterval: 2000,
+    retry: false,
+  })
+  useEffect(() => {
+    if (!info) return
+    const read = () => {
+      const v = videoRef.current
+      if (!v) return
+      let ahead = 0
+      for (let i = 0; i < v.buffered.length; i++) {
+        if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime
+      }
+      const q = v.getVideoPlaybackQuality?.()
+      const bw = hlsRef.current?.bandwidthEstimate
+      setLive({
+        width: v.videoWidth,
+        height: v.videoHeight,
+        ahead,
+        dropped: q?.droppedVideoFrames ?? 0,
+        total: q?.totalVideoFrames ?? 0,
+        rate: v.playbackRate,
+        bandwidth: bw && Number.isFinite(bw) ? bw : 0,
+        waiting: v.readyState < 3 && !v.paused,
+      })
+    }
+    read()
+    const timer = window.setInterval(read, 1000)
+    return () => window.clearInterval(timer)
+  }, [info, mode])
+
+  const logPlayed = (now: PlaySource & { fileId: number }) => {
+    const was = playedAs.current
+    if (was && was.fileId === now.fileId && was.quality === now.quality && was.mode === now.mode && was.audio === now.audio) return
+    playedAs.current = now
+    const event = was?.fileId !== now.fileId ? 'start' : was.audio !== now.audio ? 'audio' : 'quality'
+    void api
+      .played(now.fileId, { event, mode: now.mode, quality: qualityLabel(probe, now.quality), audio: now.audio })
+      .catch(() => {
+        /* 只是日志，记不上不影响播放 */
+      })
   }
 
-  const pickQuality = (quality: string, nextMode: PlaySource['mode']) => {
+  const switchSource = (next: Partial<Pick<PlaySource, 'quality' | 'audio'>>) => {
+    if (!source) return
+    const to = { ...source, ...next }
+    to.mode = directFailed.current === id ? 'hls' : modeFor(probe, to.quality, to.audio)
+    if (streamOf(to) === stream) {
+      // 实际放的还是同一路（比如原片码率本来就没超），不打断播放
+      if (playing) logPlayed(to)
+    } else {
+      resumeAt.current = position()
+      keepPaused.current = Boolean(videoRef.current?.paused) && !loading
+    }
+    setChosen(to)
+  }
+
+  const pickQuality = (quality: string) => {
     saveQuality(quality)
     setPanel('')
-    if (source?.quality === quality && source.mode === nextMode) return
-    switchSource({ quality, mode: nextMode })
+    switchSource({ quality })
   }
+
+  useEffect(() => {
+    if (panel !== 'quality') return
+    const onDown = (e: PointerEvent) => {
+      if (!qualityRef.current?.contains(e.target as Node)) setPanel('')
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [panel])
 
   const report = useCallback(
     (finished?: boolean) => {
@@ -231,7 +327,8 @@ export function PlayPage() {
 
   const fallbackToTranscode = () => {
     toast.push('浏览器不能直接播放这个格式，改用转码播放')
-    switchSource({ mode: 'hls' })
+    directFailed.current = id
+    switchSource({})
   }
 
   const onLoadedMetadata = () => {
@@ -376,15 +473,20 @@ export function PlayPage() {
         case 'F':
           toggleFullscreen()
           break
+        case 'i':
+        case 'I':
+          setInfo((v) => !v)
+          break
         case 'Escape':
-          if (panel) setPanel('')
+          if (info) setInfo(false)
+          else if (panel) setPanel('')
           else navigate(-1)
           break
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [toggle, seekBy, navigate, panel, applyVolume, toggleMute, toggleFullscreen])
+  }, [toggle, seekBy, navigate, panel, info, applyVolume, toggleMute, toggleFullscreen])
 
   // 字幕：内封（转成 WebVTT）+ 同一版本带的外挂字幕文件（E5）
   const subs: SubOption[] = useMemo(() => {
@@ -447,7 +549,7 @@ export function PlayPage() {
 
   if (!data) {
     return (
-      <div className="player">
+      <div className="player" data-zoom-hero="">
         <div className="player__stage">
           <span className="spinner" />
         </div>
@@ -458,25 +560,23 @@ export function PlayPage() {
   const { work, episode, file, versions, next } = data
   const label = episode ? epLabel(episode.type, episode.epNo) : ''
   const audioTracks = probe?.audio ?? []
-  const playback = probe?.playback
-  const tier = playback?.qualities.find((q) => q.id === source?.quality)
-  const qualityName = tier ? tier.id : '原画'
-  // 现在这一路是怎么来的，写在画质菜单里
-  const target = probe ? TARGET_LABEL[pickTarget(probe)] : ''
-  const howItPlays = !probe
-    ? '服务器上没有 ffmpeg / ffprobe，只能播放原文件。'
-    : mode === 'direct'
-      ? `正在直放原文件：${codecLabel(probe.videoCodec)}${probe.bitrateKbps ? `，约 ${formatKbps(probe.bitrateKbps)}` : ''}`
-      : tier
-        ? `正在转码：${codecLabel(probe.videoCodec)} → ${target}${tier.id}，最高 ${formatKbps(tier.videoKbps)}`
-        : probe.playback.copyVideo
-          ? `正在换封装：${target}，画面不重新编码`
-          : `正在转码：${codecLabel(probe.videoCodec)} → ${target}，分辨率不变`
+  const quality = source?.quality ?? AUTO
+  const qualityName = qualityLabel(probe, quality)
+  const choices = [
+    ...(probe ? [{ id: AUTO, label: '自动', tag: '' }] : []),
+    { id: ORIGINAL, label: '原画', tag: probe?.bitrateKbps ? formatKbps(probe.bitrateKbps) : '' },
+    ...(probe?.playback.qualities ?? []).map((q) => ({
+      id: q.id,
+      label: tierLabel(q),
+      tag: probe && isOriginal(probe, q) ? '同原画' : '',
+    })),
+  ]
   const fmt = (t?: number) => (t === undefined ? '—' : formatDuration(t))
 
   return (
     <div
       className={`player ${idle && !panel ? 'player--idle' : ''}`}
+      data-zoom-hero={episode ? `ep-${episode.id}` : undefined}
       onMouseMove={wake}
       ref={playerRef}
     >
@@ -495,7 +595,10 @@ export function PlayPage() {
           }}
           onWaiting={() => setLoading(true)}
           onCanPlay={() => setLoading(false)}
-          onPlaying={() => setLoading(false)}
+          onPlaying={() => {
+            setLoading(false)
+            if (source) logPlayed(source)
+          }}
           onPlay={() => {
             setPlaying(true)
             wake()
@@ -555,6 +658,115 @@ export function PlayPage() {
           </div>
         </div>
 
+        {info && (
+          <aside className="player__info" aria-label="播放信息">
+            <div className="player__infohead">
+              <strong>播放信息</strong>
+              <PlayerButton icon="close" label="关闭播放信息（I）" onClick={() => setInfo(false)} tipSide="bottom" tipAlign="end" />
+            </div>
+
+            <h3>播放方式</h3>
+            <dl className="spec">
+              <div className="spec__row">
+                <dt>当前</dt>
+                <dd>{`${qualityName} · ${mode === 'hls' ? '转码播放' : '直接播放原文件'}`}</dd>
+              </div>
+            </dl>
+
+            <h3>实时</h3>
+            <dl className="spec">
+              <div className="spec__row">
+                <dt>画面</dt>
+                <dd>{live && live.width > 0 ? `${live.width}×${live.height}（实际解码）` : '—'}</dd>
+              </div>
+              <div className="spec__row">
+                <dt>缓冲</dt>
+                <dd>
+                  {live ? `${live.ahead.toFixed(1)} 秒` : '—'}
+                  {live?.waiting && <span className="chip">缓冲中</span>}
+                </dd>
+              </div>
+              <div className="spec__row">
+                <dt>丢帧</dt>
+                <dd>
+                  {live ? `${live.dropped} / ${live.total}` : '—'}
+                  {live && live.total > 0 && <span className="dim"> （{((live.dropped / live.total) * 100).toFixed(1)}%）</span>}
+                </dd>
+              </div>
+              {mode === 'hls' && (
+                <div className="spec__row">
+                  <dt>下载带宽</dt>
+                  <dd>{live && live.bandwidth > 0 ? formatBitrate(live.bandwidth) : '—'}</dd>
+                </div>
+              )}
+              <div className="spec__row">
+                <dt>倍速</dt>
+                <dd>{live ? `${live.rate}×` : '—'}</dd>
+              </div>
+            </dl>
+
+            {mode === 'hls' && (
+              <>
+                <h3>转码规格</h3>
+                {hlsState ? (
+                  <dl className="spec">
+                    <div className="spec__row">
+                      <dt>视频</dt>
+                      <dd>
+                        {hlsState.plan.video.action === 'copy'
+                          ? `${codecName(probe?.videoCodec ?? '')} · 只换封装，不重新编码`
+                          : `重新编码：${hlsState.plan.video.encoder} · preset ${hlsState.plan.video.preset} · CRF ${hlsState.plan.video.crf} · ${hlsState.plan.video.pixFmt}`}
+                        {hlsState.plan.video.height > 0 && ` · ${hlsState.plan.video.height}p，最高 ${formatKbps(hlsState.plan.video.maxKbps)}`}
+                      </dd>
+                    </div>
+                    <div className="spec__row">
+                      <dt>音频</dt>
+                      <dd>
+                        {codecName(hlsState.plan.audio.codec)} · {channelLabel(hlsState.plan.audio.channels, '')} ·{' '}
+                        {formatBitrate(hlsState.plan.audio.bitRate)}
+                        <span className="dim">
+                          {' '}
+                          ← 音轨 {hlsState.plan.audio.sourceTrack + 1}（{codecName(hlsState.plan.audio.sourceCodec)}）
+                        </span>
+                      </dd>
+                    </div>
+                    <div className="spec__row">
+                      <dt>封装</dt>
+                      <dd>HLS（MP4 分片）· 每片约 {hlsState.plan.segmentSec} 秒</dd>
+                    </div>
+                    <div className="spec__row">
+                      <dt>进度</dt>
+                      <dd>
+                        已转 {formatDuration(hlsState.transcodedSec)} / {formatDuration(dur)}（
+                        {Math.min(100, Math.round((hlsState.transcodedSec / (dur || 1)) * 100))}%）·{' '}
+                        {hlsState.done ? '已转完' : hlsState.active ? '转码中' : '已暂停'}
+                      </dd>
+                    </div>
+                    <div className="spec__row">
+                      <dt>命令</dt>
+                      <dd>
+                        <details className="player__cmd">
+                          <summary>ffmpeg 参数</summary>
+                          <code>{hlsState.plan.command}</code>
+                        </details>
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <span className="player__hint">{hlsError ? hlsError.message : '读取中…'}</span>
+                )}
+              </>
+            )}
+
+            <h3>源文件</h3>
+            {probe ? (
+              <MediaSpec info={probe} audio={audio} />
+            ) : (
+              <span className="player__hint">{probed ? '读不到文件信息' : '读取中…'}</span>
+            )}
+          </aside>
+        )}
+
         <div className="player__controls">
           {panel === 'versions' && versions.length > 1 && (
             <div className="player__versions">
@@ -571,41 +783,6 @@ export function PlayPage() {
                   {v.relPath.split(']')[0].replace('[', '') || `版本 ${v.id}`}
                 </button>
               ))}
-            </div>
-          )}
-
-          {panel === 'quality' && (
-            <div className="player__panel" role="group" aria-label="画质">
-              <button
-                type="button"
-                className={`player__version ${mode === 'direct' ? 'player__version--active' : ''}`}
-                aria-pressed={mode === 'direct'}
-                onClick={() => pickQuality(ORIGINAL, 'direct')}
-              >
-                原画 · 直放
-              </button>
-              {probe && (
-                <button
-                  type="button"
-                  className={`player__version ${mode === 'hls' && !tier ? 'player__version--active' : ''}`}
-                  aria-pressed={mode === 'hls' && !tier}
-                  onClick={() => pickQuality(ORIGINAL, 'hls')}
-                >
-                  原画 · 转成 {target}
-                </button>
-              )}
-              {playback?.qualities.map((q) => (
-                <button
-                  key={q.id}
-                  type="button"
-                  className={`player__version ${tier?.id === q.id ? 'player__version--active' : ''}`}
-                  aria-pressed={tier?.id === q.id}
-                  onClick={() => pickQuality(q.id, 'hls')}
-                >
-                  {q.id} · {formatKbps(q.videoKbps)}
-                </button>
-              ))}
-              <span className="player__hint player__hint--row">{howItPlays}</span>
             </div>
           )}
 
@@ -628,7 +805,7 @@ export function PlayPage() {
                   <select
                     className="select"
                     value={audio}
-                    onChange={(e) => switchSource({ mode: 'hls', audio: Number(e.target.value) })}
+                    onChange={(e) => switchSource({ audio: Number(e.target.value) })}
                   >
                     {audioTracks.map((t) => (
                       <option key={t.index} value={t.index}>
@@ -638,7 +815,7 @@ export function PlayPage() {
                   </select>
                 </label>
               )}
-              {subs.length === 0 && <span className="player__hint">这个版本没有可用的文字字幕（图形字幕暂不支持）。</span>}
+              {subs.length === 0 && <span className="player__hint">没有可用的字幕</span>}
             </div>
           )}
 
@@ -681,7 +858,7 @@ export function PlayPage() {
               <span className="player__hint">
                 当前区间：
                 {segments.length === 0
-                  ? '没有（AniSkip / 指纹检测都还没数据）'
+                  ? '没有'
                   : segments
                       .map(
                         (s) =>
@@ -747,14 +924,43 @@ export function PlayPage() {
               {formatDuration(pos)} / {formatDuration(dur)}
             </span>
             <span className="player__spacer" />
-            <button
-              type="button"
-              className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
-              onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
-              aria-expanded={panel === 'quality'}
-            >
-              画质 · {qualityName}
-            </button>
+            <div className="player__menuwrap" ref={qualityRef}>
+              <button
+                type="button"
+                className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
+                onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
+                aria-expanded={panel === 'quality'}
+              >
+                画质 · {qualityName}
+              </button>
+              <AnimatePresence>
+                {panel === 'quality' && (
+                  <motion.div
+                    className="player__menu"
+                    role="group"
+                    aria-label="画质"
+                    initial={{ opacity: 0, scale: 0.94, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.97, transition: EXIT.menu }}
+                    transition={SPRING.menu}
+                  >
+                    {choices.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`player__menuitem ${c.id === quality ? 'player__menuitem--active' : ''}`}
+                        aria-pressed={c.id === quality}
+                        onClick={() => pickQuality(c.id)}
+                      >
+                        {c.label}
+                        {c.tag && <span className="player__menutag">{c.tag}</span>}
+                      </button>
+                    ))}
+                    {!probe && <span className="player__hint">服务器上没有 ffmpeg，不能转码</span>}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             <button
               type="button"
               className={`player__version ${panel === 'tracks' ? 'player__version--active' : ''}`}
@@ -762,6 +968,15 @@ export function PlayPage() {
               aria-expanded={panel === 'tracks'}
             >
               字幕 / 音轨
+            </button>
+            <button
+              type="button"
+              className={`player__version ${info ? 'player__version--active' : ''}`}
+              onClick={() => setInfo((v) => !v)}
+              aria-expanded={info}
+              title="播放信息（I）"
+            >
+              播放信息
             </button>
             <button
               type="button"

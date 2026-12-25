@@ -105,6 +105,7 @@
   --dur-image: 600ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --scale-hover: 1.06;
+  --scale-press: 0.97;
   --lift: translateY(-1px);
 
   /* ---------- 层级 ---------- */

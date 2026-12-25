@@ -8,9 +8,9 @@
 }
 
 .sidebar {
-  position: sticky;
-  top: 0;
-  height: 100vh;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-w);
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -46,9 +46,11 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  isolation: isolate;
 }
 
 .navitem {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -60,7 +62,8 @@
   font-weight: 550;
   transition:
     background var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+    color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
 }
 
 .navitem:hover {
@@ -68,9 +71,20 @@
   color: var(--text);
 }
 
-.navitem--active {
-  background: var(--tint-hover);
+.navitem--active,
+.navitem--active:hover {
+  background: none;
   color: var(--text);
+}
+
+/* 选中底块：垫在文字下面，切换时滑到新位置（选中态本身不再有底色） */
+.navitem__thumb,
+.tabitem__thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-md);
+  background: var(--tint-hover);
 }
 
 .navitem--active .icon {
@@ -129,6 +143,7 @@
 }
 
 .main {
+  grid-column: 2;
   min-width: 0;
   padding-bottom: 64px;
 }
@@ -179,6 +194,7 @@
   }
 
   .main {
+    grid-column: 1;
     padding-bottom: 88px;
   }
 
@@ -189,11 +205,12 @@
     bottom: 0;
     z-index: var(--z-tabbar);
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
     background: var(--glass-strong);
     backdrop-filter: blur(var(--blur-md));
     border-top: 1px solid var(--line);
+    isolation: isolate;
   }
 
   .tabitem {
@@ -234,4 +251,44 @@
   .toast {
     max-width: none;
   }
+}
+
+/* ---------- 页面过渡（见 components/PageStage.tsx） ---------- */
+/* 外壳单独成层：换页时侧栏、标签栏、提示不跟着淡入淡出 */
+.sidebar {
+  view-transition-name: sidebar;
+}
+
+.tabbar {
+  view-transition-name: tabbar;
+}
+
+.toasts {
+  view-transition-name: toasts;
+}
+
+/* 过渡途中照样能点，点了就打断 */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(sidebar):not(:only-child),
+::view-transition-old(tabbar):not(:only-child),
+::view-transition-old(toasts):not(:only-child) {
+  display: none;
+}
+
+::view-transition-new(sidebar):not(:only-child),
+::view-transition-new(tabbar):not(:only-child),
+::view-transition-new(toasts):not(:only-child) {
+  animation: none;
+}
+
+/* 飞行的海报盖过侧栏，提示仍在最上 */
+::view-transition-group(.zoom) {
+  z-index: 1;
+}
+
+::view-transition-group(toasts) {
+  z-index: 2;
 }

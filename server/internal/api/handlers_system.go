@@ -117,6 +117,13 @@ func (s *Server) handleTestProxy(w http.ResponseWriter, r *http.Request) {
 		}(i, t.name, t.method, t.url, t.body)
 	}
 	wg.Wait()
+	bad := []string{}
+	for _, o := range out {
+		if !o.OK {
+			bad = append(bad, o.Name)
+		}
+	}
+	note(r, "viaProxy", p.Enabled(), "ok", len(out)-len(bad), "failed", firstNonEmpty(strings.Join(bad, "、"), "无"))
 	writeJSON(w, http.StatusOK, map[string]any{"viaProxy": p.Enabled(), "results": out})
 }
 
@@ -140,6 +147,9 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCatalogSync(w http.ResponseWriter, r *http.Request) {
 	started := s.syncer.Trigger(context.Background())
+	if !started {
+		note(r, "result", "已经在同步了")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"started": started, "catalog": s.syncer.State()})
 }
 
@@ -187,6 +197,7 @@ func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	note(r, "checked", checked, "missing", len(miss))
 	writeJSON(w, http.StatusOK, map[string]any{"checked": checked, "missing": miss, "manifests": manifests})
 }
 
@@ -205,6 +216,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "备份失败："+err.Error())
 		return
 	}
+	note(r, "name", name)
 	info, _ := os.Stat(full)
 	size := int64(0)
 	if info != nil {
@@ -263,5 +275,6 @@ func (s *Server) handleAccountSync(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	note(r, "bgmUser", res.Username, "remote", res.Remote, "adopted", res.Adopted, "imported", res.Imported, "kept", res.Kept)
 	writeJSON(w, http.StatusOK, res)
 }

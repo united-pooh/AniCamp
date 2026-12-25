@@ -4,16 +4,17 @@ package tracker
 
 import (
 	"context"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 type Tracker struct {
@@ -93,6 +94,9 @@ func (t *Tracker) Refresh() bool {
 	}
 }
 
+// 同时查几部番。大头是等蜜柑返回页面，几部一起等；再多会给对方站点添负担。
+const mikanParallel = 4
+
 // RunOnce 检测一轮：放送中的在看番每轮都查；已完结的在看番一天查一次。
 func (t *Tracker) RunOnce(ctx context.Context) {
 	t.mu.Lock()
@@ -115,13 +119,15 @@ func (t *Tracker) RunOnce(ctx context.Context) {
 		t.mu.Unlock()
 	}()
 
+	ctx, span := trace.Start(ctx, "更新检测")
+	defer span.Finish()
 	ids, err := t.st.DoingWorkIDs()
 	if err != nil {
 		errs = append(errs, err.Error())
 		return
 	}
 	var mu sync.Mutex
-	sem := make(chan struct{}, 2)
+	sem := make(chan struct{}, mikanParallel)
 	var wg sync.WaitGroup
 	for _, id := range ids {
 		w, err := t.st.GetWork(id)
@@ -152,7 +158,7 @@ func (t *Tracker) RunOnce(ctx context.Context) {
 	}
 	wg.Wait()
 	if newCount > 0 || autoCount > 0 {
-		log.Printf("更新检测：新发布 %d 条，自动下载 %d 集", newCount, autoCount)
+		logx.L("tracker").Info("更新检测", "newReleases", newCount, "autoDownloads", autoCount)
 	}
 }
 
@@ -195,7 +201,7 @@ func (t *Tracker) autoDownload(ctx context.Context, w *store.Work, fresh []store
 		if _, err := t.tasks.Create(ctx, tasks.CreateRequest{
 			WorkID: w.ID, EpisodeID: epID, ReleaseID: best.ID, Downloader: t.downloader(),
 		}); err != nil {
-			log.Printf("自动下载 %s 失败：%v", w.TitleCN, err)
+			logx.L("tracker").Warn("自动下载失败", "work", w.TitleCN, "err", err)
 			continue
 		}
 		n++
@@ -274,7 +280,7 @@ func (t *Tracker) DownloadMissing(ctx context.Context, userID, workID int64, sub
 		}
 	}
 	active, _ := t.st.ActiveTasksByEpisode(workID)
-	releases, _ := t.st.ListReleasesForWork(workID)
+	releases, _, _ := t.st.ListReleasesForWork(workID)
 	now := time.Now()
 	res := &MissingResult{}
 	for _, e := range eps {

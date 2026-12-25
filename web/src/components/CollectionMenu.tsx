@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence } from 'framer-motion'
 import { api } from '../api/client'
 import type { CollectionStatus, Work } from '../api/types'
 import { COLLECTION_LABEL, COLLECTION_ORDER } from '../lib/format'
 import { Icon } from './Icon'
+import { MetadataDialogs } from './MetadataDialogs'
+import type { MetadataAction } from './MetadataDialogs'
+import { MenuGap, PortalMenu } from './PortalMenu'
 import { useToast } from './Toast'
 
 /** 收藏状态与最爱的修改（D26），改完刷新所有用到作品状态的查询。 */
@@ -41,78 +44,18 @@ type MenuProps = {
   anchor?: React.RefObject<HTMLElement | null>
   /** 直接指定视口坐标（右键 / 长按菜单） */
   at?: { x: number; y: number }
+  /** 给了就在菜单底部（隔开一大段）加上「获取元数据… / 编辑图片…」 */
+  onMetadata?: (action: MetadataAction) => void
 }
 
 /**
- * 状态菜单：五种收藏状态 + 清除 + 最爱。
- * 挂到 body 上，避免被 hero / rail 的 overflow: hidden 裁掉。
+ * 状态菜单：五种收藏状态 + 清除 + 最爱；底部（隔开一大段）是元数据操作。
  */
-export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
+export function CollectionMenu({ work, onClose, anchor, at, onMetadata }: MenuProps) {
   const { status, favorite } = useCollection(work)
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
 
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const gap = 8
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    let left: number
-    let top: number
-    if (at) {
-      left = at.x
-      top = at.y
-    } else if (anchor?.current) {
-      const r = anchor.current.getBoundingClientRect()
-      left = r.left
-      top = r.bottom + 6
-      if (top + h > vh - gap) top = Math.max(gap, r.top - h - 6)
-    } else {
-      left = gap
-      top = gap
-    }
-    setPos({
-      left: Math.max(gap, Math.min(left, vw - w - gap)),
-      top: Math.max(gap, Math.min(top, vh - h - gap)),
-    })
-  }, [at, anchor])
-
-  // 首次定位前是 visibility: hidden，focus() 要等定位生效后再调用（§7 焦点移入菜单）
-  useEffect(() => {
-    if (pos) ref.current?.querySelector<HTMLButtonElement>('button')?.focus()
-  }, [pos])
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node
-      if (ref.current?.contains(target)) return
-      if (anchor?.current?.contains(target)) return
-      onClose()
-    }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('touchstart', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('touchstart', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [onClose, anchor])
-
-  if (typeof document === 'undefined') return null
-
-  return createPortal(
-    <div
-      className="menu menu--collection menu--portal"
-      role="menu"
-      ref={ref}
-      style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
-      aria-label={`${work.titleCn} 的收藏状态`}
-    >
+  return (
+    <PortalMenu label={`${work.titleCn} 的菜单`} onClose={onClose} anchor={anchor} at={at}>
       {COLLECTION_ORDER.map((s) => (
         <button
           key={s}
@@ -153,8 +96,32 @@ export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
       >
         {work.favorite ? '♥ 移出最爱' : '♡ 加入最爱'}
       </button>
-    </div>,
-    document.body,
+      {onMetadata && (
+        <>
+          <MenuGap />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              onMetadata('refresh')
+            }}
+          >
+            获取元数据…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              onMetadata('images')
+            }}
+          >
+            编辑图片…
+          </button>
+        </>
+      )}
+    </PortalMenu>
   )
 }
 
@@ -163,27 +130,22 @@ export function CollectionMenu({ work, onClose, anchor, at }: MenuProps) {
  */
 export function WithCollectionMenu({ work, children }: { work: Work; children: React.ReactNode }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const [dialog, setDialog] = useState<MetadataAction | null>(null)
   const timer = useRef<number | null>(null)
   const suppressClick = useRef(false)
-
-  const open = (x: number, y: number) => {
-    const w = 180
-    const h = 300
-    setAt({ x: Math.min(x, window.innerWidth - w - 8), y: Math.min(y, window.innerHeight - h - 8) })
-  }
 
   return (
     <div
       className="ctxwrap"
       onContextMenu={(e) => {
         e.preventDefault()
-        open(e.clientX, e.clientY)
+        setAt({ x: e.clientX, y: e.clientY })
       }}
       onTouchStart={(e) => {
         const t = e.touches[0]
         timer.current = window.setTimeout(() => {
           suppressClick.current = true
-          open(t.clientX, t.clientY)
+          setAt({ x: t.clientX, y: t.clientY })
         }, 520)
       }}
       onTouchEnd={() => timer.current && window.clearTimeout(timer.current)}
@@ -197,7 +159,19 @@ export function WithCollectionMenu({ work, children }: { work: Work; children: R
       }}
     >
       {children}
-      {at && <CollectionMenu work={work} onClose={() => setAt(null)} at={at} />}
+      {/* key 带坐标：收起途中换个地方再右键，旧菜单在原地收起，新菜单另开一个 */}
+      <AnimatePresence>
+        {at && (
+          <CollectionMenu
+            key={`${at.x},${at.y}`}
+            work={work}
+            onClose={() => setAt(null)}
+            at={at}
+            onMetadata={setDialog}
+          />
+        )}
+      </AnimatePresence>
+      <MetadataDialogs target={{ scope: 'work', work }} dialog={dialog} onClose={() => setDialog(null)} />
     </div>
   )
 }

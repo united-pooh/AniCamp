@@ -68,29 +68,27 @@ export function WorkPrefsForm(p: Props) {
           placeholder={p.titleAuto}
           onChange={(e) => setTitle(e.target.value)}
         />
-        <span className="field__hint">留空用 bgm 中文名「{p.titleAuto}」；改名不影响已下载文件的归档目录。</span>
       </div>
       <div className="field">
         <label className="field__label" htmlFor="pref-sg">
           偏好字幕组
         </label>
         <select id="pref-sg" className="select" value={pref} onChange={(e) => setPref(e.target.value)}>
-          <option value="">不指定（任意字幕组发布就算有更新）</option>
+          <option value="">不限</option>
           {options.map((sg) => (
             <option key={sg} value={sg}>
               {sg}
             </option>
           ))}
         </select>
-        <span className="field__hint">「有更新 / 等字幕」以它为准；下载时也会自动记住。</span>
       </div>
       <div className="field">
         <span className="field__label">自动下载</span>
         <label className="check">
           <input type="checkbox" checked={auto} disabled={!pref} onChange={(e) => setAuto(e.target.checked)} />
-          偏好字幕组一发布就自动下载
+          有新集自动下载
         </label>
-        <span className="field__hint">{pref ? '只下新出现的发布，不会把旧集全拉下来。' : '先选一个偏好字幕组才能开。'}</span>
+        {!pref && <span className="field__hint">先选偏好字幕组</span>}
       </div>
       <div className="field">
         <span className="field__label">自动下载集数区间</span>
@@ -113,7 +111,6 @@ export function WorkPrefsForm(p: Props) {
             onChange={(e) => setEpTo(e.target.value.replace(/[^\d.]/g, ''))}
           />
         </div>
-        <span className="field__hint">只自动下载这个区间里的集；留空不限。</span>
       </div>
       <div className="field">
         <label className="field__label" htmlFor="pref-ex">
@@ -127,7 +124,6 @@ export function WorkPrefsForm(p: Props) {
           placeholder={'每行一个，支持正则，例如：\n720p\n繁体'}
           onChange={(e) => setExcludes(e.target.value)}
         />
-        <span className="field__hint">命中的发布不会出现；和设置页的全局排除词叠加生效。</span>
       </div>
       <div>
         <button type="submit" className="btn btn--primary" disabled={save.isPending}>
@@ -155,7 +151,7 @@ function MergeWork({ workId }: { workId: number }) {
   const merge = useMutation({
     mutationFn: () => api.mergeWork(workId, target),
     onSuccess: (r) => {
-      toast.push('已合并，文件与归档目录都没动', 'success')
+      toast.push('已合并', 'success')
       navigate(`/works/${r.workId}`, { replace: true })
     },
     onError: (e: Error) => toast.push(e.message, 'error'),
@@ -164,7 +160,7 @@ function MergeWork({ workId }: { workId: number }) {
     <div className="field merge">
       <span className="field__label">合并到另一部作品</span>
       <span className="field__hint">
-        这部是误建或配错了 bgm 条目时用：下载任务、索引、进度、收藏都并过去，然后删掉这部；文件不改名、不搬移。
+        下载、进度和收藏转到目标作品，这部会被删除。
       </span>
       <div className="sources__form">
         <input

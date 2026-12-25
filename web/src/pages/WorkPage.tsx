@@ -2,29 +2,38 @@ import { img } from '../lib/art'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import { api } from '../api/client'
 import type { Episode, FileItem, Release } from '../api/types'
 import { CollectionMenu, useCollection } from '../components/CollectionMenu'
+import { Collapse } from '../components/Collapse'
 import { Credits } from '../components/Credits'
 import { SourcePanel } from '../components/SourcePanel'
+import { MetadataDialogs } from '../components/MetadataDialogs'
+import type { MetadataAction } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
+import { EpisodePicker } from '../components/EpisodePicker'
 import { Icon } from '../components/Icon'
+import { PackList } from '../components/PackList'
+import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { Sheet } from '../components/Sheet'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
+import { pageSettled } from '../components/PageStage'
+import { usePageRestored, usePageState } from '../lib/pageMemory'
+import { workQuery } from '../lib/pageQueries'
 import {
   COLLECTION_LABEL,
   epLabel,
-  episodeTitle,
   formatAir,
   formatDateFull,
   formatDuration,
   formatRemain,
+  packRange,
   pct,
   seasonLabel,
   WEEKDAYS,
@@ -45,8 +54,7 @@ export function WorkPage() {
   const statusRef = useRef<HTMLDivElement>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['work', workId],
-    queryFn: () => api.work(workId),
+    ...workQuery(workId),
     enabled: Number.isFinite(workId) && workId > 0,
     // 有任务在跑、或后台正在从蜜柑拉字幕组时轮询，卡片会自己更新
     refetchInterval: (query) => {
@@ -64,15 +72,19 @@ export function WorkPage() {
     [params],
   )
 
-  const [category, setCategory] = useState<Category>('main')
-  const [showAll, setShowAll] = useState(false)
-  const [gridLimit, setGridLimit] = useState(GRID_STEP)
+  const [category, setCategory] = usePageState<Category>('category', 'main')
+  const [showAll, setShowAll] = usePageState('showAll', false)
+  const [gridLimit, setGridLimit] = usePageState('gridLimit', GRID_STEP)
   const [pickEp, setPickEp] = useState<Episode | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchSel, setBatchSel] = useState<Set<number>>(new Set())
   const [batchSubgroup, setBatchSubgroup] = useState('')
-  const [openInfo, setOpenInfo] = useState<Record<string, boolean>>({ summary: true })
+  const [batchTab, setBatchTab] = useState<'eps' | 'packs'>('eps')
+  const [batchPack, setBatchPack] = useState<number | null>(null)
+  const batchSent = useRef(false)
+  const [openInfo, setOpenInfo] = usePageState<Record<string, boolean>>('openInfo', { summary: true })
   const [statusMenu, setStatusMenu] = useState(false)
+  const [metaDialog, setMetaDialog] = useState<MetadataAction | null>(null)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
 
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
@@ -88,7 +100,7 @@ export function WorkPage() {
   const createTask = useMutation({
     mutationFn: api.createTask,
     onSuccess: (t) => {
-      toast.push(`已下发：${t.logicalName}`, 'success')
+      toast.push(`已加入下载：${t.logicalName}`, 'success')
       invalidate()
     },
     onError: (e: Error) => toast.push(e.message, 'error'),
@@ -115,6 +127,7 @@ export function WorkPage() {
 
   const work = data?.work
   const episodes = useMemo(() => data?.episodes ?? [], [data])
+  const packs = useMemo(() => data?.packs ?? [], [data])
 
   const byCategory = useMemo(() => {
     const main = episodes.filter((e) => e.type === 0)
@@ -125,8 +138,8 @@ export function WorkPage() {
 
   const current = byCategory[category]
 
-  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，并滚过去
-  const scrolled = useRef(false)
+  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，等海报落稳再滚过去。返回到这一页时位置已经还原，不再滚
+  const scrolled = useRef(usePageRestored())
   useEffect(() => {
     if (!data || scrolled.current || highlight.size === 0) return
     const idx = byCategory.main.findIndex((e) => highlight.has(e.id))
@@ -137,10 +150,10 @@ export function WorkPage() {
       setShowAll(true)
       setGridLimit(Math.max(GRID_STEP, idx + 8))
     }
-    window.setTimeout(() => {
-      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }, 120)
-  }, [data, highlight, byCategory.main])
+    void pageSettled().then(() => {
+      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center' })
+    })
+  }, [data, highlight, byCategory.main, reduce, setCategory, setShowAll, setGridLimit])
 
   const resume = useMemo(() => {
     const withFiles = byCategory.main.filter((e) => e.files.length > 0)
@@ -158,6 +171,14 @@ export function WorkPage() {
     () => byCategory.main.filter((e) => e.aired && e.files.length === 0 && e.releases.length > 0),
     [byCategory.main],
   )
+
+  const downloadingEps = useMemo(() => {
+    const active = (r: Release) => ['waiting', 'downloading', 'paused'].includes(r.taskStatus)
+    const activePacks = packs.filter(active)
+    const inPack = (e: Episode) =>
+      activePacks.some((p) => p.epTo <= p.epFrom || [e.epNo, e.sort].some((n) => n >= p.epFrom && n <= p.epTo))
+    return new Set(undownloaded.filter((e) => e.releases.some(active) || inPack(e)).map((e) => e.id))
+  }, [undownloaded, packs])
 
   const knownSubgroups = useMemo(() => {
     const set = new Set<string>()
@@ -197,44 +218,57 @@ export function WorkPage() {
   const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
 
   const openBatch = () => {
-    setBatchSel(new Set(undownloaded.map((e) => e.id)))
+    // 默认从看到的下一集开始选；一集都没看过就是全部
+    const watchedTo = Math.max(...byCategory.main.filter((e) => e.progress?.finished).map((e) => e.epNo))
+    setBatchSel(new Set(undownloaded.filter((e) => e.epNo > watchedTo && !downloadingEps.has(e.id)).map((e) => e.id)))
     setBatchSubgroup(work.subgroupPref || batchSubgroups[0] || '')
+    // 没有可逐集下载的集、却有合集时（完结番常见），直接打开合集页
+    setBatchTab(undownloaded.length === 0 && packs.length > 0 ? 'packs' : 'eps')
+    const pref = packs.find((p) => p.subgroup === work.subgroupPref) ?? packs[0]
+    setBatchPack(pref ? pref.id : null)
+    batchSent.current = false
     setBatchOpen(true)
   }
 
-  const runBatch = async () => {
-    const targets = undownloaded.filter((e) => batchSel.has(e.id))
-    let ok = 0
-    for (const e of targets) {
-      const rel: Release | undefined =
-        e.releases.find((r) => r.subgroup === batchSubgroup) ?? e.releases[0]
-      if (!rel) continue
-      try {
-        await api.createTask({ workId, episodeId: e.id, releaseId: rel.id })
-        ok++
-      } catch {
-        /* 单条失败不阻断整批 */
-      }
-    }
+  // 点了就关窗：服务端先建好任务，再自己慢慢交给下载器
+  const startBatch = async (items: { episodeId: number; releaseId: number }[], done: string) => {
+    if (batchSent.current) return
+    batchSent.current = true
     setBatchOpen(false)
-    toast.push(`已下发 ${ok} 集`, 'success')
+    try {
+      const r = await api.createTasks(workId, items)
+      if (r.created > 0) toast.push(done, 'success', { label: '查看', onClick: () => navigate('/tasks') })
+      if (r.failed > 0) toast.push(`${r.failed} 集没能加入下载：${r.error}`, 'error')
+    } catch (e) {
+      toast.push(`没能加入下载：${(e as Error).message}`, 'error')
+    }
     invalidate()
+  }
+
+  const runBatch = () => {
+    const items = undownloaded
+      .filter((e) => batchSel.has(e.id))
+      .map((e) => ({ episodeId: e.id, releaseId: (e.releases.find((r) => r.subgroup === batchSubgroup) ?? e.releases[0]).id }))
+    void startBatch(items, `已加入下载：${items.length} 集`)
+  }
+
+  const runPack = () => {
+    const pack = packs.find((p) => p.id === batchPack)
+    if (!pack) return
+    void startBatch([{ episodeId: pack.episodeId, releaseId: pack.id }], `已加入下载：${packRange(pack)}合集 · ${pack.subgroup}`)
   }
 
   const visible = showAll ? current.slice(0, gridLimit) : current.slice(0, 14)
 
   return (
     <div className="work">
-      <section className="work__hero" ref={heroRef}>
+      <section className="work__hero" ref={heroRef} data-zoom-hero={`work-${workId}`}>
         <motion.div
           className={`work__hero-bg ${hasBanner ? '' : 'work__hero-bg--blur'}`}
           style={{ opacity: bgOpacity, y: bgY }}
-          initial={{ opacity: 0, scale: reduce ? 1 : 1.06 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }}
         >
           {bg ? (
-            <img src={img(bg)} alt="" />
+            <img src={img(bg, hasBanner ? undefined : 'card')} alt="" />
           ) : (
             <div
               style={{
@@ -248,14 +282,9 @@ export function WorkPage() {
         <div className="work__hero-scrim" aria-hidden />
 
         {!hasBanner && work.coverUrl && (
-          <motion.div
-            className="hero__poster"
-            initial={{ opacity: 0, y: reduce ? 0 : 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: [0.2, 0.8, 0.2, 1] }}
-          >
-            <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" />
-          </motion.div>
+          <div className="hero__poster" data-zoom-hero={`work-${workId}`}>
+            <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" eager />
+          </div>
         )}
 
         <div className="work__hero-body">
@@ -292,7 +321,7 @@ export function WorkPage() {
               className="btn btn--primary btn--lg"
               onClick={() => {
                 if (resume) onPlay(resume.files[0])
-                else document.getElementById('episodes')?.scrollIntoView({ behavior: 'smooth' })
+                else document.getElementById('episodes')?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth' })
               }}
             >
               <Icon name="play" size={16} />
@@ -322,9 +351,11 @@ export function WorkPage() {
               >
                 <Icon name="chevron-down" size={16} />
               </button>
-              {statusMenu && (
-                <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} />
-              )}
+              <AnimatePresence>
+                {statusMenu && (
+                  <CollectionMenu work={work} onClose={() => setStatusMenu(false)} anchor={statusRef} onMetadata={setMetaDialog} />
+                )}
+              </AnimatePresence>
             </div>
             <button
               type="button"
@@ -383,43 +414,29 @@ export function WorkPage() {
           </span>
         </div>
 
-        <div className="pills" role="tablist" aria-label="分类">
-          {(
-            [
-              ['main', `正片`, byCategory.main.length],
-              ['sp', `特别篇`, byCategory.sp.length],
-              ['extra', `特典 · OP/ED/PV`, byCategory.extra.length],
-            ] as [Category, string, number][]
-          ).map(([key, label, n]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={category === key}
-              className={`pill ${category === key ? 'pill--active' : ''}`}
-              onClick={() => {
-                setCategory(key)
-                setShowAll(false)
-                setGridLimit(GRID_STEP)
-              }}
-            >
-              {label}
-              <span className="dim" style={{ marginLeft: 6 }}>
-                {n}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Pills
+          tabs
+          label="分类"
+          items={[
+            { key: 'main', label: '正片', count: byCategory.main.length },
+            { key: 'sp', label: '特别篇', count: byCategory.sp.length },
+            { key: 'extra', label: '特典 · OP/ED/PV', count: byCategory.extra.length },
+          ]}
+          value={category}
+          onChange={(key: Category) => {
+            setCategory(key)
+            setShowAll(false)
+            setGridLimit(GRID_STEP)
+          }}
+        />
 
         {current.length === 0 ? (
           <div className="empty">
             <p className="empty__title">这个分类下还没有内容</p>
-            <p>合集种子里的 SP / NCOP / NCED 下载完成后会出现在这里。</p>
           </div>
         ) : (
           <Rail
             title={category === 'main' ? '正片' : category === 'sp' ? '特别篇' : '特典'}
-            subtitle={showAll ? '全部' : '横滑查看更多'}
             className="rail--inpage"
             itemWidth="272px"
             action={
@@ -485,7 +502,9 @@ export function WorkPage() {
                   to={`/works/${w.id}`}
                   className={`seriesblock__item ${w.id === work.id ? 'seriesblock__item--current' : ''}`}
                 >
-                  <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                  <div className="seriesblock__poster" data-zoom={`work-${w.id}`}>
+                    <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                  </div>
                   <span className="clamp-2">{w.titleCn}</span>
                   <span className="mono" style={{ fontSize: 11.5 }}>
                     {w.stat.watchedMain}/{w.stat.totalMain}
@@ -515,7 +534,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.summary && (
+            <Collapse open={!!openInfo.summary}>
               <div className="accordion__panel">
                 <p className="work__summary">{work.summary || '暂无简介。'}</p>
                 {work.tags.length > 0 && (
@@ -528,7 +547,7 @@ export function WorkPage() {
                   </div>
                 )}
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -543,7 +562,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.air && (
+            <Collapse open={!!openInfo.air}>
               <div className="accordion__panel">
                 <dl className="kv">
                   <dt>首播</dt>
@@ -573,7 +592,7 @@ export function WorkPage() {
                     </>
                   )}
                   <dt>字幕组偏好</dt>
-                  <dd>{work.subgroupPref || '尚未选择（下载时自动记住）'}</dd>
+                  <dd>{work.subgroupPref || '未选择'}</dd>
                   <dt>bgm 条目</dt>
                   <dd>
                     {work.bgmSubjectId > 0 ? (
@@ -586,7 +605,7 @@ export function WorkPage() {
                   </dd>
                 </dl>
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -601,11 +620,11 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.credits && (
+            <Collapse open={!!openInfo.credits}>
               <div className="accordion__panel">
                 <Credits workId={work.id} />
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -623,11 +642,11 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.sources && (
+            <Collapse open={!!openInfo.sources}>
               <div className="accordion__panel">
                 <SourcePanel work={work} />
               </div>
-            )}
+            </Collapse>
           </div>
 
           <div className="accordion__item">
@@ -642,7 +661,7 @@ export function WorkPage() {
                 <Icon name="chevron-down" size={16} />
               </span>
             </button>
-            {openInfo.prefs && (
+            <Collapse open={!!openInfo.prefs}>
               <div className="accordion__panel">
                 <WorkPrefsForm
                   key={work.id}
@@ -658,10 +677,12 @@ export function WorkPage() {
                   onSaved={invalidate}
                 />
               </div>
-            )}
+            </Collapse>
           </div>
         </div>
       </section>
+
+      <MetadataDialogs target={{ scope: 'work', work }} dialog={metaDialog} onClose={() => setMetaDialog(null)} />
 
       <VersionsSheet
         episode={versionsEp}
@@ -701,74 +722,69 @@ export function WorkPage() {
             <button type="button" className="btn btn--subtle" onClick={() => setBatchOpen(false)}>
               取消
             </button>
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={batchSel.size === 0}
-              onClick={runBatch}
-            >
-              下发所选（{batchSel.size}）
-            </button>
+            {batchTab === 'eps' ? (
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={batchSel.size === 0}
+                onClick={runBatch}
+              >
+                下发所选（{batchSel.size}）
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={batchPack === null}
+                onClick={runPack}
+              >
+                下载这个合集
+              </button>
+            )}
           </>
         }
       >
-        <div className="field" style={{ marginBottom: 16 }}>
-          <label className="field__label" htmlFor="batch-subgroup">
-            字幕组
-          </label>
-          <select
-            id="batch-subgroup"
-            className="select"
-            value={batchSubgroup}
-            onChange={(e) => setBatchSubgroup(e.target.value)}
-          >
-            {batchSubgroups.map((sg) => (
-              <option key={sg} value={sg}>
-                {sg}
-                {sg === work.subgroupPref ? '（上次使用）' : ''}
-              </option>
-            ))}
-          </select>
-          <span className="field__hint">某一集没有该字幕组的版本时，会退回该集的第一个可用版本。</span>
-        </div>
+        <Pills
+          tabs
+          label="下载方式"
+          className="batch__tabs"
+          items={[
+            { key: 'eps', label: '逐集', count: undownloaded.length },
+            { key: 'packs', label: '合集', count: packs.length },
+          ]}
+          value={batchTab}
+          onChange={(key: 'eps' | 'packs') => setBatchTab(key)}
+        />
 
-        <div className="relgroup__list">
-          {undownloaded.map((e) => {
-            const checked = batchSel.has(e.id)
-            return (
-              <button
-                key={e.id}
-                type="button"
-                role="checkbox"
-                aria-checked={checked}
-                className={`rel ${checked ? 'rel--selected' : ''}`}
-                onClick={() =>
-                  setBatchSel((prev) => {
-                    const next = new Set(prev)
-                    if (next.has(e.id)) next.delete(e.id)
-                    else next.add(e.id)
-                    return next
-                  })
-                }
+        {batchTab === 'packs' ? (
+          <>
+            <PackList packs={packs} pref={work.subgroupPref} selected={batchPack} onSelect={setBatchPack} />
+          </>
+        ) : (
+          <>
+            <div className="field" style={{ marginBottom: 16 }}>
+              <label className="field__label" htmlFor="batch-subgroup">
+                字幕组
+              </label>
+              <select
+                id="batch-subgroup"
+                className="select"
+                value={batchSubgroup}
+                onChange={(e) => setBatchSubgroup(e.target.value)}
               >
-                <span className="rel__radio" aria-hidden />
-                <span>
-                  <span className="rel__name">
-                    {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
-                  </span>
-                  <span className="rel__meta">
-                    {e.releases.find((r) => r.subgroup === batchSubgroup)?.resolution ?? e.releases[0]?.resolution}
-                    {' · '}
-                    {e.releases.length} 个可选版本
-                  </span>
-                </span>
-                <span className="rel__right">
-                  <span>{formatAir(e.airAt, e.airDate)}</span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
+                {batchSubgroups.map((sg) => (
+                  <option key={sg} value={sg}>
+                    {sg}
+                    {sg === work.subgroupPref ? '（上次使用）' : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="field__hint">缺的集会改用其他字幕组</span>
+            </div>
+
+            <EpisodePicker episodes={undownloaded} busy={downloadingEps} selected={batchSel} onChange={setBatchSel} />
+          </>
+        )}
       </Sheet>
     </div>
   )

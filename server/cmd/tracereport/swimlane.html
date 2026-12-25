@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泳道图</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--dim:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+--k0:#257de0;--k1:#f47230;--k2:#00b894;--k3:#f2a600;--k4:#ee7fac;--k5:#008a17;--k-1:#c2c2c2}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#efefef;--dim:#9c9c9c;--grid:#303030;--axis:#474747;
+--k0:#338ced;--k1:#e76624;--k2:#00a888;--k3:#d28e05;--k4:#e24d8b;--k5:#0aac23;--k-1:#474747}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--dim)}
+nav a{color:inherit}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 0;color:var(--dim);font-size:13px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+section{margin-top:40px}
+h2{font-size:18px;margin:0}
+h3{font-size:14px;font-weight:400;color:var(--dim);margin:14px 0 4px}
+h3 b{color:var(--ink);font-size:20px;font-weight:600;margin-right:8px;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--dim);font-size:12px}
+.lane{fill:var(--ink)}
+.bar{cursor:default}
+.bar:hover,.bar:focus{stroke:var(--ink);stroke-width:1.5;outline:none}
+.off{opacity:.32}
+#tip{position:fixed;z-index:9;pointer-events:none;max-width:420px;padding:8px 10px;border-radius:8px;background:var(--bg);
+border:1px solid var(--axis);box-shadow:0 4px 16px #0003;font-size:13px;opacity:0}
+#tip b{display:block;font-size:15px}
+#tip span{color:var(--dim);overflow-wrap:anywhere}
+details{margin-top:8px;color:var(--dim)}
+summary{cursor:pointer}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;margin-top:8px;font-size:13px;color:var(--ink)}
+th,td{padding:4px 16px 4px 0;border-bottom:1px solid var(--grid);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{color:var(--dim);font-weight:400}
+th:first-child,td:first-child{text-align:left}
+</style>
+<main><nav id="nav"></nav><div class="legend" id="legend"></div><div id="out"></div></main>
+<div id="tip" role="status"></div>
+<script>
+const DATA = /*DATA*/null
+const NS = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v)
+  e.append(...kids)
+  return e
+}
+const svg = (tag, attrs = {}, text) => {
+  const e = document.createElementNS(NS, tag)
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v)
+  if (text !== undefined) e.textContent = text
+  return e
+}
+const time = (us) => us >= 1e6 ? (us / 1e6).toFixed(us >= 1e7 ? 1 : 2) + ' 秒' : us >= 1e4 ? Math.round(us / 1e3) + ' 毫秒' : (us / 1e3).toFixed(1) + ' 毫秒'
+const color = (k) => `var(--k${k})`
+const LEFT = 190, tip = document.getElementById('tip')
+
+function show(e, b) {
+  tip.replaceChildren(el('b', {}, time(b.e - b.s)), el('span', {}, b.many ?? (b.m ? `${b.n} 等 ${b.m} 步` : b.n)), el('br'),
+    el('span', {}, `第 ${time(b.s)} 开始${b.path || b.c ? ' · 在关键路径上' : ''}`))
+  const at = e.clientX === undefined || e.type === 'focus' ? e.target.getBoundingClientRect() : { left: e.clientX, bottom: e.clientY }
+  tip.style.opacity = 1
+  tip.style.left = Math.max(8, Math.min(at.left + 12, innerWidth - tip.offsetWidth - 8)) + 'px'
+  tip.style.top = Math.min(at.bottom + 14, innerHeight - tip.offsetHeight - 8) + 'px'
+}
+const hide = () => (tip.style.opacity = 0)
+
+function draw(p, span, width) {
+  const root = svg('svg', { role: 'img', 'aria-label': `${p.name} ${p.label} 泳道图，共 ${time(p.dur)}` })
+  const W = width - LEFT, x = (t) => LEFT + (t / span) * W
+  const add = (b, y, h, cls) => {
+    const w = Math.max(x(b.e) - x(b.s), 1)
+    const r = svg('rect', { x: x(b.s), y, width: w > 4 ? w - 1 : w, height: h, rx: Math.min(3, w / 3), fill: color(b.k), class: 'bar ' + cls })
+    if (w > 6) r.setAttribute('tabindex', 0)
+    for (const t of ['pointermove', 'focus']) r.addEventListener(t, (e) => show(e, b))
+    for (const t of ['pointerleave', 'blur']) r.addEventListener(t, hide)
+    root.append(r)
+  }
+  const grid = svg('g')
+  root.append(grid)
+  let y = 22
+  root.append(svg('text', { x: 0, y: y + 14, class: 'lane', 'font-weight': 600 }, '关键路径'))
+  let free = 0
+  for (const b of p.path) {
+    add({ ...b, path: true, many: b.k < 0 ? '没有记录步骤的时间' : undefined }, y, 20, '')
+    const name = b.n.replace(/^浏览器 (请求|视频：)/, '').trim(), room = x(b.e) - x(b.s)
+    if (b.k >= 0 && room > 64 && x(b.s) >= free) {
+      const fit = Math.floor(room / 7.2)
+      root.append(svg('text', { x: x(b.s), y: y + 35 }, name.length > fit ? name.slice(0, fit - 1) + '…' : name))
+      free = x(b.e)
+    }
+  }
+  y += 50
+  for (const l of p.lanes) {
+    const h = l.rows.length > 6 ? 7 : 11, gap = 2
+    const label = l.name.length > 24 ? l.name.slice(0, 23) + '…' : l.name
+    root.append(svg('text', { x: 0, y: y + 10, class: 'lane' }, label))
+    if (l.rows.length > 1) root.append(svg('text', { x: LEFT - 10, y: y + 10, 'text-anchor': 'end' }, `×${l.rows.length}`))
+    for (const row of l.rows) {
+      for (const b of row) add(b, y, h, b.c ? '' : 'off')
+      y += h + gap
+    }
+    y += 7
+    grid.append(svg('line', { x1: 0, x2: width, y1: y - 4, y2: y - 4, stroke: 'var(--grid)' }))
+  }
+  const raw = span / (W / 90), mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find((m) => m * mag >= raw) * mag
+  for (let t = 0; t <= span; t += step) {
+    grid.append(svg('line', { x1: x(t), x2: x(t), y1: 16, y2: y, stroke: 'var(--grid)' }))
+    grid.append(svg('text', { x: x(t), y: 10, 'text-anchor': t ? 'middle' : 'start' }, t ? time(t).replace(/\.0+(?= )/, '').replace(/(\.\d*?)0+(?= )/, '$1') : '0'))
+  }
+  if (p.dur < span * 0.995) grid.append(svg('line', { x1: x(p.dur), x2: x(p.dur), y1: 16, y2: y, stroke: 'var(--axis)', 'stroke-width': 2 }))
+  root.setAttribute('viewBox', `0 0 ${width} ${y}`)
+  return root
+}
+
+function table(p) {
+  const t = el('table', {}, el('tr', {}, ...['步骤', '在关键路径上', '占比', '次数', '合计耗时'].map((s) => el('th', {}, s))))
+  for (const s of p.steps) t.append(el('tr', {}, ...[s.name, time(s.crit), Math.round((s.crit / p.dur) * 100) + '%', s.count, time(s.total)].map((v) => el('td', {}, String(v)))))
+  return el('details', {}, el('summary', {}, '数据表'), el('div', { class: 'scroll' }, t))
+}
+
+const flows = [...new Set(DATA.panels.map((p) => p.name))]
+function render() {
+  const out = document.getElementById('out')
+  out.replaceChildren()
+  const width = Math.max(out.clientWidth, 720)
+  flows.forEach((name, i) => {
+    const group = DATA.panels.filter((p) => p.name === name), span = Math.max(...group.map((p) => p.dur))
+    const box = el('section', { id: 'f' + i }, el('h2', {}, name))
+    for (const p of group) {
+      const head = el('h3', {}, el('b', {}, time(p.dur)), p.label)
+      box.append(head, el('div', { class: 'scroll' }, draw(p, span, width)), table(p))
+    }
+    out.append(box)
+  })
+}
+document.getElementById('nav').append(...(flows.length > 1 ? flows.map((n, i) => el('a', { href: '#f' + i }, n)) : []))
+const used = new Set(DATA.panels.flatMap((p) => p.lanes.map((l) => l.kind)))
+document.getElementById('legend').append(
+  ...DATA.kinds.flatMap((k, i) => (used.has(i) ? [el('span', {}, el('i', { style: `background:${color(i)}` }), k)] : [])),
+  el('span', {}, el('i', { style: `background:${color(0)};opacity:.32` }), '浅色：不在关键路径上'),
+  el('span', {}, '×N：同时跑几个'),
+)
+render()
+let last = innerWidth
+addEventListener('resize', () => { if (innerWidth !== last) { last = innerWidth; render() } })
+</script>
+</html>

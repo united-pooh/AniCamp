@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { Work } from '../api/types'
 import { COLLECTION_LABEL, seasonLabel, WEEKDAYS } from '../lib/format'
+import { CardMedia } from './CardMedia'
 import { WithCollectionMenu } from './CollectionMenu'
 import { Poster } from './Poster'
 
@@ -17,7 +18,7 @@ export function WorkCard({ work, showWeekday = false }: Props) {
   return (
     <WithCollectionMenu work={work}>
     <Link className="workcard" to={`/works/${work.id}`} aria-label={work.titleCn}>
-      <div className="workcard__media">
+      <CardMedia zoom={`work-${work.id}`}>
         <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster">
           {work.collection && (
             <span className={`badge ${work.collection === 'doing' ? 'badge--follow' : 'badge--ghost'}`}>
@@ -40,7 +41,7 @@ export function WorkCard({ work, showWeekday = false }: Props) {
             <span className="workcard__fill" style={{ width: `${progressPct}%` }} />
           </span>
         )}
-      </div>
+      </CardMedia>
       <div className="workcard__meta">
         <span className="workcard__title clamp-2">{work.titleCn}</span>
         <span className="workcard__sub dim">

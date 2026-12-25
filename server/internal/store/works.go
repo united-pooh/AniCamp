@@ -22,7 +22,7 @@ type WorkFilter struct {
 
 const workColumns = `w.id, COALESCE(w.series_id,0), COALESCE(s.name,''), w.sort_order,
  w.bgm_subject_id, w.anilist_id, w.title_cn, w.title_orig, w.title_romaji,
- w.cover_url, w.banner_url, w.accent_color, w.year, w.season, w.air_date, w.weekday, w.air_time,
+ w.cover_url, w.banner_url, w.cover_custom, w.banner_custom, w.accent_color, w.year, w.season, w.air_date, w.weekday, w.air_time,
  w.episodes_count, w.summary, w.tags, w.rating, w.popularity,
  w.studio, w.format, w.status, w.subgroup_pref,
  w.title_override, w.mikan_id, w.tmdb_id, w.mal_id, w.air_end, w.auto_download, w.exclude_json,
@@ -40,7 +40,7 @@ func scanWork(sc rowScanner) (*Work, error) {
 	err := sc.Scan(
 		&w.ID, &w.SeriesID, &w.SeriesName, &w.SortOrder,
 		&w.BgmSubjectID, &w.AnilistID, &w.TitleCN, &w.TitleOrig, &w.TitleRomaji,
-		&w.CoverURL, &w.BannerURL, &w.AccentColor, &w.Year, &w.Season, &w.AirDate, &w.Weekday, &w.AirTime,
+		&w.CoverURL, &w.BannerURL, &w.CoverCustom, &w.BannerCustom, &w.AccentColor, &w.Year, &w.Season, &w.AirDate, &w.Weekday, &w.AirTime,
 		&w.EpisodesCount, &w.Summary, &tags, &w.Rating, &w.Popularity,
 		&w.Studio, &w.Format, &w.Status, &w.SubgroupPref,
 		&w.TitleOverride, &w.MikanID, &w.TmdbID, &w.MalID, &w.AirEnd, &auto, &excludes,
@@ -151,6 +151,16 @@ func (s *Store) GetWork(id int64) (*Work, error) {
 
 func (s *Store) WorkByBgm(bgmID int64) (*Work, error) {
 	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.bgm_subject_id = ?`, bgmID)
+	w, err := scanWork(row)
+	if err == sqlErrNoRows {
+		return nil, ErrNotFound
+	}
+	return w, err
+}
+
+// WorkByMikan 找已经对应到这个蜜柑番剧的作品。
+func (s *Store) WorkByMikan(mikanID int64) (*Work, error) {
+	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.mikan_id = ? ORDER BY w.id LIMIT 1`, mikanID)
 	w, err := scanWork(row)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
@@ -688,5 +698,42 @@ func (s *Store) LegacyWorkIDs() ([]int64, error) {
 // DeleteEmptySeries 清掉没有作品的系列。
 func (s *Store) DeleteEmptySeries() error {
 	_, err := s.db.Exec(`DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM works WHERE series_id IS NOT NULL)`)
+	return err
+}
+
+// SetWorkImageCustom 记下用户上传的海报（poster）/ 背景图（banner）版本号；0 表示清除。
+func (s *Store) SetWorkImageCustom(workID int64, kind string, version int64) error {
+	var col string
+	switch kind {
+	case "poster":
+		col = "cover_custom"
+	case "banner":
+		col = "banner_custom"
+	default:
+		return fmt.Errorf("未知的图片种类：%s", kind)
+	}
+	_, err := s.db.Exec(`UPDATE works SET `+col+` = ? WHERE id = ?`, version, workID)
+	return err
+}
+
+// FillWork 「补齐缺少的元数据」：只填 w 里已有值、而库里还是空的字段，已有内容一概不动。
+func (s *Store) FillWork(id int64, fresh *Work) error {
+	_, err := s.db.Exec(`UPDATE works SET
+		title_orig  = CASE WHEN title_orig  = '' THEN ? ELSE title_orig  END,
+		title_romaji= CASE WHEN title_romaji= '' THEN ? ELSE title_romaji END,
+		cover_url   = CASE WHEN cover_url   = '' THEN ? ELSE cover_url   END,
+		banner_url  = CASE WHEN banner_url  = '' THEN ? ELSE banner_url  END,
+		summary     = CASE WHEN summary     = '' THEN ? ELSE summary     END,
+		studio      = CASE WHEN studio      = '' THEN ? ELSE studio      END,
+		format      = CASE WHEN format      = '' THEN ? ELSE format      END,
+		air_date    = CASE WHEN air_date    = '' THEN ? ELSE air_date    END,
+		tmdb_id     = CASE WHEN tmdb_id     = '' THEN ? ELSE tmdb_id     END,
+		year        = CASE WHEN year        = 0  THEN ? ELSE year        END,
+		mal_id      = CASE WHEN mal_id      = 0  THEN ? ELSE mal_id      END,
+		episodes_count = CASE WHEN episodes_count = 0 THEN ? ELSE episodes_count END,
+		updated_at  = ?
+		WHERE id = ?`,
+		fresh.TitleOrig, fresh.TitleRomaji, fresh.CoverURL, fresh.BannerURL, fresh.Summary, fresh.Studio, fresh.Format,
+		fresh.AirDate, fresh.TmdbID, fresh.Year, fresh.MalID, fresh.EpisodesCount, now(), id)
 	return err
 }

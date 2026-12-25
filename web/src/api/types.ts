@@ -29,6 +29,9 @@ export type CollectionStatus = '' | 'wish' | 'doing' | 'collect' | 'on_hold' | '
 
 export type SourceCandidate = { mikanId: number; title: string }
 
+/** 蜜柑搜索结果：cover 是蜜柑海报，workId 非 0 表示已经在库里 */
+export type MikanHit = SourceCandidate & { cover: string; workId: number }
+
 export type Work = {
   id: number
   seriesId: number
@@ -41,6 +44,8 @@ export type Work = {
   titleRomaji: string
   coverUrl: string
   bannerUrl: string
+  coverCustom: number
+  bannerCustom: number
   accentColor: string
   year: number
   season: string
@@ -97,6 +102,10 @@ export type Release = {
   infohash: string
   origin: string
   firstSeenAt: string
+  /** 整季合集：挂在起始集上，集数范围见 epFrom / epTo（标题没写范围时为 0） */
+  pack: boolean
+  epFrom: number
+  epTo: number
   downloaded: boolean
   taskId: number
   taskStatus: string
@@ -142,6 +151,7 @@ export type Episode = {
   titleOrig: string
   airAt: string
   stillUrl: string
+  stillCustom: number
   releases: Release[]
   files: FileItem[]
   progress: Progress | null
@@ -257,6 +267,7 @@ export type WorkRSS = { id: number; workId: number; url: string; isBackup: boole
 export type WorkDetail = {
   work: Work
   episodes: Episode[]
+  packs: Release[]
   series: Series[]
   rss: WorkRSS[]
   refreshing: boolean
@@ -280,16 +291,6 @@ export type RefreshResult = {
   collections: number
   excluded: number
   errors: string[]
-}
-
-export type BgmHit = {
-  bgmId: number
-  title: string
-  orig: string
-  date: string
-  cover: string
-  workId: number
-  episodes: number
 }
 
 export type Task = {
@@ -360,7 +361,52 @@ export type Diagnostics = {
   viaProxy: boolean
 }
 
-export type Track = { index: number; codec: string; language: string; title: string; default: boolean }
+export type Track = {
+  index: number
+  codec: string
+  profile: string
+  language: string
+  title: string
+  default: boolean
+  channels: number
+  channelLayout: string
+  sampleRate: number
+  bitRate: number
+}
+
+export type VideoStream = {
+  codec: string
+  profile: string
+  level: string
+  pixFmt: string
+  bitDepth: number
+  width: number
+  height: number
+  fps: number
+  bitRate: number
+  bitRateGuessed: boolean
+  colorSpace: string
+  colorTransfer: string
+  colorPrimaries: string
+  hdr: string
+}
+
+export type TranscodePlan = {
+  segmentSec: number
+  video: {
+    /** copy = 只换封装，不重新编码 */
+    action: 'copy' | 'transcode'
+    encoder: string
+    preset: string
+    crf: number
+    pixFmt: string
+    /** 0 = 分辨率不变 */
+    height: number
+    maxKbps: number
+  }
+  audio: { codec: string; channels: number; bitRate: number; sourceTrack: number; sourceCodec: string }
+  command: string
+}
 
 export type MediaProbe = {
   container: string
@@ -371,6 +417,9 @@ export type MediaProbe = {
   height: number
   bitrateKbps: number
   duration: number
+  bitRate: number
+  sizeBytes: number
+  video: VideoStream | null
   audio: Track[]
   subtitles: Track[]
   directLikely: boolean
@@ -378,7 +427,8 @@ export type MediaProbe = {
     rule: ConvertRule
     target: TranscodeTarget
     defaultQuality: string
-    qualities: { id: string; height: number; videoKbps: number }[]
+    /** 每一档的意思是「不超过这个码率」；height 0 = 保持原分辨率 */
+    qualities: { id: string; height: number; videoKbps: number; sameAsOriginal: boolean }[]
     copyVideo: boolean
   }
 }
@@ -404,6 +454,32 @@ export type TranscodeInfo = {
   cache: { bytes: number; entries: number }
 }
 
+/** 正在播放的这一路转码：规格与进度。 */
+export type HLSState = {
+  plan: TranscodePlan
+  active: boolean
+  done: boolean
+  segments: number
+  transcodedSec: number
+}
+
+export type FileVersion = FileItem & {
+  release: Release | null
+  skips: SkipSegment[]
+}
+
+export type EpisodeRef = { id: number; type: EpisodeType; epNo: number; title: string }
+
+export type EpisodeDetail = {
+  episode: Episode
+  work: Work
+  files: FileVersion[]
+  subtitles: FileItem[]
+  tasks: Task[]
+  prev: EpisodeRef | null
+  next: EpisodeRef | null
+}
+
 export type SkipSegment = {
   fileId: number
   kind: 'op' | 'ed'
@@ -421,4 +497,23 @@ export type FileInfo = {
   next: { episodeId: number; fileId: number; label: string; title: string } | null
   subFiles: FileItem[]
   autoSkip: boolean
+}
+
+export type LogEntry = {
+  seq: number
+  time: string
+  level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'
+  mod: string
+  msg: string
+  attrs: { k: string; v: string }[]
+}
+
+export type MetadataMode = 'missing' | 'replace'
+
+export type MetadataResult = {
+  work: boolean
+  episodes: number
+  stills: number
+  banner: boolean
+  stillsError?: string
 }
