@@ -71,7 +71,6 @@ export function SettingsLayout() {
         void qc.invalidateQueries({ queryKey: ['diagnostics'] })
       }
     },
-    onSuccess: () => toast.push('设置已保存', 'success'),
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
   const canSave = dirty && !save.isPending

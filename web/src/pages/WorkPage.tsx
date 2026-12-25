@@ -20,6 +20,7 @@ import { PackList } from '../components/PackList'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
+import { Select } from '../components/Select'
 import { Sheet } from '../components/Sheet'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
@@ -766,19 +767,12 @@ export function WorkPage() {
               <label className="field__label" htmlFor="batch-subgroup">
                 字幕组
               </label>
-              <select
+              <Select
                 id="batch-subgroup"
-                className="select"
                 value={batchSubgroup}
-                onChange={(e) => setBatchSubgroup(e.target.value)}
-              >
-                {batchSubgroups.map((sg) => (
-                  <option key={sg} value={sg}>
-                    {sg}
-                    {sg === work.subgroupPref ? '（上次使用）' : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={setBatchSubgroup}
+                options={batchSubgroups.map((sg) => ({ value: sg, label: sg === work.subgroupPref ? `${sg}（上次使用）` : sg }))}
+              />
               <span className="field__hint">缺的集会改用其他字幕组</span>
             </div>
 

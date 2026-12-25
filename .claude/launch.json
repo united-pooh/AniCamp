@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "anicamp",
+      "runtimeExecutable": "zsh",
+      "runtimeArgs": [
+        "-lc",
+        "cd server && ANICAMP_DATA=../data ANICAMP_LISTEN=:8099 ANICAMP_WEB=../web/dist exec go run ./cmd/anicamp"
+      ],
+      "port": 8099
+    }
+  ]
+}

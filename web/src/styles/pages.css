@@ -899,6 +899,7 @@
 .player__field .select {
   height: 32px;
   min-width: 160px;
+  max-width: min(320px, 60vw);
 }
 
 .player__markrow {
@@ -1205,6 +1206,11 @@
   color: var(--text-dim);
 }
 
+/* 设置页的提示排在保存条上方，不盖住它 */
+body:has(.settings__save) .toasts {
+  bottom: 94px;
+}
+
 @media (max-width: 860px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
@@ -1227,6 +1233,10 @@
     left: var(--gutter);
     justify-content: space-between;
     bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.settings__save) .toasts {
+    bottom: calc(146px + env(safe-area-inset-bottom));
   }
 }
 
@@ -1561,6 +1571,17 @@
   height: 34px;
 }
 
+/* 手机上一行放不下，字幕组换到作品名下面 */
+@media (max-width: 767px) {
+  .batchrow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .batchrow .select {
+    grid-column: 2;
+  }
+}
+
 .range {
   display: flex;
   align-items: center;
@@ -1755,7 +1776,8 @@
   gap: var(--space-2);
 }
 
-.sources__form .input {
+.sources__form .input,
+.sources__form .select {
   flex: 1 1 240px;
 }
 
