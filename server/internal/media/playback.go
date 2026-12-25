@@ -47,16 +47,21 @@ type VideoStream struct {
 
 // ProbeInfo 是 ffprobe 的结果（E1 播放协商）。
 type ProbeInfo struct {
-	Container  string       `json:"container"`
-	VideoCodec string       `json:"videoCodec"`
-	Width      int          `json:"width"`
-	Height     int          `json:"height"`
-	Duration   float64      `json:"duration"`
-	BitRate    int64        `json:"bitRate"` // 整体码率 bps
-	SizeBytes  int64        `json:"sizeBytes"`
-	Video      *VideoStream `json:"video"`
-	Audio      []Track      `json:"audio"`
-	Subtitles  []Track      `json:"subtitles"`
+	Container     string       `json:"container"`
+	VideoCodec    string       `json:"videoCodec"`
+	CodecString   string       `json:"codecString"` // RFC 6381 描述，浏览器据此判断能不能解；认不出时为空
+	PixFmt        string       `json:"pixFmt"`
+	Width         int          `json:"width"`
+	Height        int          `json:"height"`
+	Duration      float64      `json:"duration"`
+	VideoDuration float64      `json:"-"` // 视频轨自己的时长；探测不到为 0
+	StartTime     float64      `json:"-"`
+	BitRate       int64        `json:"bitRate"`     // 整体码率 bps
+	BitrateKbps   int          `json:"bitrateKbps"` // 同上，按 kbps 给画质档位比较用
+	SizeBytes     int64        `json:"sizeBytes"`
+	Video         *VideoStream `json:"video"`
+	Audio         []Track      `json:"audio"`
+	Subtitles     []Track      `json:"subtitles"`
 	// DirectLikely 是服务端的粗判：容器与编码大概率能被浏览器直放。最终以浏览器 canPlayType / 实际播放为准。
 	DirectLikely bool `json:"directLikely"`
 }
@@ -79,21 +84,36 @@ func parseFrac(s string) float64 {
 	return num / den
 }
 
-// Probe 用 ffprobe 读文件信息；没改动过的文件（路径 + 大小 + 修改时间一样）直接走内存缓存。
+// Probe 探测一个文件；同一个文件（大小与修改时间没变）只跑一次 ffprobe。
 func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 	if m.ffprobe == "" {
 		return nil, ErrNoFFmpeg
 	}
-	var key string
-	if fi, err := os.Stat(path); err == nil {
-		key = fmt.Sprintf("%s|%d|%d", path, fi.Size(), fi.ModTime().UnixNano())
-		m.probeMu.Lock()
-		c, ok := m.probeCache[key]
-		m.probeMu.Unlock()
-		if ok {
-			return c, nil
-		}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
 	}
+	key := fmt.Sprintf("%s|%d|%d", path, st.Size(), st.ModTime().UnixNano())
+	m.mu.Lock()
+	cached := m.probes[key]
+	m.mu.Unlock()
+	if cached != nil {
+		return cached, nil
+	}
+	info, err := m.runProbe(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	if len(m.probes) > 500 {
+		clear(m.probes)
+	}
+	m.probes[key] = info
+	m.mu.Unlock()
+	return info, nil
+}
+
+func (m *Service) runProbe(ctx context.Context, path string) (*ProbeInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, m.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
@@ -107,6 +127,7 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 			Profile        string            `json:"profile"`
 			Level          int               `json:"level"`
 			PixFmt         string            `json:"pix_fmt"`
+			Duration       string            `json:"duration"`
 			Width          int               `json:"width"`
 			Height         int               `json:"height"`
 			RFrameRate     string            `json:"r_frame_rate"`
@@ -128,6 +149,7 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 		Format struct {
 			FormatName string `json:"format_name"`
 			Duration   string `json:"duration"`
+			StartTime  string `json:"start_time"`
 			BitRate    string `json:"bit_rate"`
 			Size       string `json:"size"`
 		} `json:"format"`
@@ -138,6 +160,8 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 	info := &ProbeInfo{Container: raw.Format.FormatName, Audio: []Track{}, Subtitles: []Track{},
 		BitRate: atoi64(raw.Format.BitRate), SizeBytes: atoi64(raw.Format.Size)}
 	info.Duration, _ = strconv.ParseFloat(raw.Format.Duration, 64)
+	info.StartTime, _ = strconv.ParseFloat(raw.Format.StartTime, 64)
+	info.BitrateKbps = int(info.BitRate / 1000)
 	// mkv 常把码率写在 BPS 标签里而不是流上
 	streamBitRate := func(bit string, tags map[string]string) int64 {
 		if n := atoi64(bit); n > 0 {
@@ -156,7 +180,9 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 		switch s.CodecType {
 		case "video":
 			if info.VideoCodec == "" && s.Disposition["attached_pic"] == 0 {
-				info.VideoCodec, info.Width, info.Height = s.CodecName, s.Width, s.Height
+				info.VideoCodec, info.Width, info.Height, info.PixFmt = s.CodecName, s.Width, s.Height, s.PixFmt
+				info.CodecString = codecString(s.CodecName, s.Profile, s.PixFmt, s.Level)
+				info.VideoDuration = streamDuration(s.Duration, s.Tags)
 				fps := parseFrac(s.AvgFrameRate)
 				if fps <= 0 {
 					fps = parseFrac(s.RFrameRate)
@@ -218,190 +244,34 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 	videoOK := map[string]bool{"h264": true, "vp8": true, "vp9": true, "av1": true, "hevc": true}[info.VideoCodec]
 	audioOK := len(info.Audio) == 0 || map[string]bool{"aac": true, "mp3": true, "opus": true, "vorbis": true, "flac": true}[info.Audio[0].Codec]
 	containerOK := strings.Contains(container, "mp4") || strings.Contains(container, "webm") || strings.Contains(container, "mov")
-	info.DirectLikely = videoOK && audioOK && containerOK
-	if key != "" {
-		m.probeMu.Lock()
-		if len(m.probeCache) > 500 {
-			m.probeCache = map[string]*ProbeInfo{}
-		}
-		m.probeCache[key] = info
-		m.probeMu.Unlock()
+	if info.VideoCodec == "h264" && !canCopyVideo(info, TargetH264) {
+		videoOK = false // Hi10P / 4:4:4 的 H.264 没有浏览器能放
 	}
+	info.DirectLikely = videoOK && audioOK && containerOK
 	return info, nil
 }
 
-// TranscodePlan 是 HLS 转码兜底的规格：展示给用户看的和真正启动 ffmpeg 的用同一份，不会各说各话。
-type TranscodePlan struct {
-	Container  string `json:"container"`
-	SegmentSec int    `json:"segmentSec"`
-	Video      struct {
-		Action  string `json:"action"` // copy = 只重新封装；transcode = 重新编码
-		Encoder string `json:"encoder"`
-		Preset  string `json:"preset"`
-		CRF     int    `json:"crf"`
-		PixFmt  string `json:"pixFmt"`
-	} `json:"video"`
-	Audio struct {
-		Codec       string `json:"codec"`
-		Channels    int    `json:"channels"`
-		BitRate     int    `json:"bitRate"` // bps
-		SourceTrack int    `json:"sourceTrack"`
-		SourceCodec string `json:"sourceCodec"`
-	} `json:"audio"`
-	Args []string `json:"args"` // 含 {src} / {out} 占位符
-}
-
-const (
-	planSrc = "{src}"
-	planOut = "{out}"
-)
-
-// BuildTranscodePlan：视频已是 H.264 时只重新封装（快）；否则转 H.264。音频统一转 AAC 双声道（浏览器兼容 + 能选音轨）。
-// info 为空（探测失败）按需要转码处理；audio 越界回到第 0 条音轨。
-func BuildTranscodePlan(info *ProbeInfo, audio int) TranscodePlan {
-	var p TranscodePlan
-	p.Container, p.SegmentSec = "HLS（MPEG-TS 分片）", 6
-	p.Video.Action, p.Video.Encoder, p.Video.Preset, p.Video.CRF, p.Video.PixFmt = "transcode", "libx264", "veryfast", 21, "yuv420p"
-	if info != nil {
-		if info.VideoCodec == "h264" {
-			p.Video.Action, p.Video.Encoder, p.Video.Preset, p.Video.CRF, p.Video.PixFmt = "copy", "", "", 0, ""
+// streamDuration 取轨道自己的时长：MP4 在 duration，MKV 在 DURATION 标签（00:23:40.002000000）。
+func streamDuration(duration string, tags map[string]string) float64 {
+	if d, err := strconv.ParseFloat(duration, 64); err == nil {
+		return d
+	}
+	for k, v := range tags {
+		if !strings.HasPrefix(strings.ToUpper(k), "DURATION") {
+			continue
 		}
-		if audio >= len(info.Audio) || audio < 0 {
-			audio = 0
+		parts := strings.Split(v, ":")
+		if len(parts) != 3 {
+			continue
 		}
-		if audio < len(info.Audio) {
-			p.Audio.SourceCodec = info.Audio[audio].Codec
+		h, err1 := strconv.ParseFloat(parts[0], 64)
+		m, err2 := strconv.ParseFloat(parts[1], 64)
+		s, err3 := strconv.ParseFloat(parts[2], 64)
+		if err1 == nil && err2 == nil && err3 == nil {
+			return h*3600 + m*60 + s
 		}
 	}
-	p.Audio.Codec, p.Audio.Channels, p.Audio.BitRate, p.Audio.SourceTrack = "aac", 2, 192000, audio
-	vcodec := []string{"-c:v", "copy"}
-	if p.Video.Action == "transcode" {
-		vcodec = []string{"-c:v", p.Video.Encoder, "-preset", p.Video.Preset, "-crf", strconv.Itoa(p.Video.CRF), "-pix_fmt", p.Video.PixFmt}
-	}
-	p.Args = []string{"-v", "error", "-i", planSrc, "-map", "0:v:0", "-map", fmt.Sprintf("0:a:%d?", audio)}
-	p.Args = append(p.Args, vcodec...)
-	p.Args = append(p.Args, "-c:a", p.Audio.Codec, "-ac", strconv.Itoa(p.Audio.Channels), "-b:a", strconv.Itoa(p.Audio.BitRate/1000)+"k", "-sn",
-		"-f", "hls", "-hls_time", strconv.Itoa(p.SegmentSec), "-hls_playlist_type", "event",
-		"-hls_segment_filename", planOut+"/seg%05d.ts", planOut+"/index.m3u8")
-	return p
-}
-
-func (p TranscodePlan) subst(src, out string) []string {
-	args := make([]string, len(p.Args))
-	for i, a := range p.Args {
-		a = strings.ReplaceAll(a, planSrc, src)
-		args[i] = strings.ReplaceAll(a, planOut, out)
-	}
-	return args
-}
-
-// ffmpegArgs 是真正启动 ffmpeg 用的参数。
-func (p TranscodePlan) ffmpegArgs(src, dir string) []string { return p.subst(src, dir) }
-
-// DisplayArgs 是给人看的参数：真实路径换成占位符，不把服务器目录结构露出去。
-func (p TranscodePlan) DisplayArgs() []string { return p.subst("<源文件>", "<输出目录>") }
-
-// ---- E1 转码兜底：HLS ----
-
-type hlsJob struct {
-	dir     string
-	cmd     *exec.Cmd
-	started time.Time
-	done    chan struct{}
-	err     error
-}
-
-// HLSPath 确保某个文件（某条音轨）的转码在跑，返回 HLS 目录。
-// 视频已是 H.264 时只重新封装（快）；音频统一转 AAC 双声道（浏览器兼容 + 能选音轨）。
-func (m *Service) HLSPath(ctx context.Context, fileID int64, src string, audio int) (string, error) {
-	if m.ffmpeg == "" {
-		return "", ErrNoFFmpeg
-	}
-	key := fmt.Sprintf("%d-a%d", fileID, audio)
-	dir := filepath.Join(m.cacheDir, "hls", key)
-
-	m.mu.Lock()
-	job, ok := m.hls[key]
-	if !ok {
-		// 单机自用：同时只转一个，切换文件 / 音轨时停掉其它任务。
-		for k, j := range m.hls {
-			select {
-			case <-j.done:
-			default:
-				if j.cmd != nil && j.cmd.Process != nil {
-					_ = j.cmd.Process.Kill()
-				}
-			}
-			if k != key {
-				delete(m.hls, k)
-			}
-		}
-		if fileExists(filepath.Join(dir, "done")) {
-			job = &hlsJob{dir: dir, done: make(chan struct{})}
-			close(job.done)
-		} else {
-			var err error
-			job, err = m.startHLS(ctx, dir, src, audio)
-			if err != nil {
-				m.mu.Unlock()
-				return "", err
-			}
-		}
-		m.hls[key] = job
-	}
-	m.mu.Unlock()
-
-	// 等首个分片出来
-	playlist := filepath.Join(dir, "index.m3u8")
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		if raw, err := os.ReadFile(playlist); err == nil && strings.Contains(string(raw), ".ts") {
-			return dir, nil
-		}
-		select {
-		case <-job.done:
-			if job.err != nil {
-				return "", job.err
-			}
-			if fileExists(playlist) {
-				return dir, nil
-			}
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(300 * time.Millisecond):
-		}
-	}
-	return "", errors.New("转码启动超时")
-}
-
-func (m *Service) startHLS(_ context.Context, dir, src string, audio int) (*hlsJob, error) {
-	_ = os.RemoveAll(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	info, _ := m.Probe(context.Background(), src) // 探测失败时 info 为空，规格按需要转码处理
-	args := BuildTranscodePlan(info, audio).ffmpegArgs(src, filepath.ToSlash(dir))
-	cmd := exec.Command(m.ffmpeg, args...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	job := &hlsJob{dir: dir, cmd: cmd, started: time.Now(), done: make(chan struct{})}
-	go func() {
-		err := cmd.Wait()
-		if err != nil {
-			msg := strings.TrimSpace(stderr.String())
-			if len(msg) > 300 {
-				msg = msg[len(msg)-300:]
-			}
-			job.err = fmt.Errorf("转码失败：%v %s", err, msg)
-		} else {
-			_ = os.WriteFile(filepath.Join(dir, "done"), []byte("ok"), 0o644)
-		}
-		close(job.done)
-	}()
-	return job, nil
+	return 0
 }
 
 // ---- E5 字幕：内封轨道 / 外挂文件 → WebVTT ----
@@ -432,43 +302,4 @@ func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int)
 		return "", fmt.Errorf("字幕转换失败（图形字幕无法转换）：%v %s", err, strings.TrimSpace(string(out)))
 	}
 	return dst, os.Rename(tmp, dst)
-}
-
-// HLSState 是某个文件某条音轨的转码进度（播放信息面板的「已转码到哪」）。
-type HLSState struct {
-	Active        bool    `json:"active"`        // ffmpeg 还在跑
-	Done          bool    `json:"done"`          // 整部已转完
-	Segments      int     `json:"segments"`      // 已出的分片数
-	TranscodedSec float64 `json:"transcodedSec"` // 已转码的时长
-	ElapsedSec    float64 `json:"elapsedSec"`    // 这次转码已跑了多久（只在跑的时候有）
-}
-
-func (m *Service) HLSStatus(fileID int64, audio int) HLSState {
-	key := fmt.Sprintf("%d-a%d", fileID, audio)
-	dir := filepath.Join(m.cacheDir, "hls", key)
-	var st HLSState
-	m.mu.Lock()
-	job := m.hls[key]
-	m.mu.Unlock()
-	if job != nil {
-		select {
-		case <-job.done:
-		default:
-			st.Active = true
-			st.ElapsedSec = time.Since(job.started).Seconds()
-		}
-	}
-	st.Done = fileExists(filepath.Join(dir, "done"))
-	if raw, err := os.ReadFile(filepath.Join(dir, "index.m3u8")); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
-			if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "#EXTINF:"); ok {
-				dur, _, _ := strings.Cut(rest, ",")
-				if f, err := strconv.ParseFloat(dur, 64); err == nil {
-					st.Segments++
-					st.TranscodedSec += f
-				}
-			}
-		}
-	}
-	return st
 }

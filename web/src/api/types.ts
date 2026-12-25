@@ -392,9 +392,18 @@ export type VideoStream = {
 }
 
 export type TranscodePlan = {
-  container: string
   segmentSec: number
-  video: { action: 'copy' | 'transcode'; encoder: string; preset: string; crf: number; pixFmt: string }
+  video: {
+    /** copy = 只换封装，不重新编码 */
+    action: 'copy' | 'transcode'
+    encoder: string
+    preset: string
+    crf: number
+    pixFmt: string
+    /** 0 = 分辨率不变 */
+    height: number
+    maxKbps: number
+  }
   audio: { codec: string; channels: number; bitRate: number; sourceTrack: number; sourceCodec: string }
   command: string
 }
@@ -402,8 +411,11 @@ export type TranscodePlan = {
 export type MediaProbe = {
   container: string
   videoCodec: string
+  codecString: string
+  pixFmt: string
   width: number
   height: number
+  bitrateKbps: number
   duration: number
   bitRate: number
   sizeBytes: number
@@ -411,15 +423,43 @@ export type MediaProbe = {
   audio: Track[]
   subtitles: Track[]
   directLikely: boolean
-  transcode: TranscodePlan
+  playback: {
+    rule: ConvertRule
+    target: TranscodeTarget
+    defaultQuality: string
+    qualities: { id: string; height: number; videoKbps: number }[]
+    copyVideo: boolean
+  }
 }
 
+export type TranscodeTarget = 'h264' | 'hevc'
+export type ConvertRule = 'auto' | 'always' | 'never'
+
+export type TranscodeConfig = {
+  target: TranscodeTarget
+  rules: Record<string, ConvertRule>
+  defaultQuality: string
+  qualities: { id: string; height: number; videoKbps: number; enabled: boolean }[]
+  preset: string
+  threads: number
+  audioKbps: number
+  cacheLimitGB: number
+}
+
+export type TranscodeInfo = {
+  config: TranscodeConfig
+  defaults: TranscodeConfig
+  ffmpeg: { path: string; probe: string; version: string; encoders: Record<TranscodeTarget, boolean> }
+  cache: { bytes: number; entries: number }
+}
+
+/** 正在播放的这一路转码：规格与进度。 */
 export type HLSState = {
+  plan: TranscodePlan
   active: boolean
   done: boolean
   segments: number
   transcodedSec: number
-  elapsedSec: number
 }
 
 export type FileVersion = FileItem & {

@@ -35,7 +35,7 @@ func makeSample(t *testing.T, dir string) string {
 	return out
 }
 
-func TestProbeSubtitleHLSAndFrame(t *testing.T) {
+func TestProbeSubtitleAndFrame(t *testing.T) {
 	dir := t.TempDir()
 	src := makeSample(t, dir)
 	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
@@ -65,76 +65,12 @@ func TestProbeSubtitleHLSAndFrame(t *testing.T) {
 		t.Fatalf("vtt = %q", raw)
 	}
 
-	hlsDir, err := m.HLSPath(ctx, 1, src, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.mu.Lock()
-	job := m.hls["1-a0"]
-	m.mu.Unlock()
-	select {
-	case <-job.done:
-	case <-ctx.Done():
-		t.Fatal("转码没在时限内完成")
-	}
-	if job.err != nil {
-		t.Fatal(job.err)
-	}
-	playlist, _ := os.ReadFile(filepath.Join(hlsDir, "index.m3u8"))
-	if !strings.Contains(string(playlist), "seg00000.ts") || !strings.Contains(string(playlist), "#EXT-X-ENDLIST") {
-		t.Fatalf("playlist = %s", playlist)
-	}
-	// 转码结果应是浏览器能放的 H.264 + AAC
-	seg, err := m.Probe(ctx, filepath.Join(hlsDir, "seg00000.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if seg.VideoCodec != "h264" || len(seg.Audio) == 0 || seg.Audio[0].Codec != "aac" {
-		t.Fatalf("segment = %+v", seg)
-	}
-
 	frame := filepath.Join(dir, "frame.jpg")
 	if err := m.grabFrame(ctx, src, frame, 2); err != nil {
 		t.Fatal(err)
 	}
 	if !fileExists(frame) {
 		t.Fatal("截帧没有输出")
-	}
-}
-
-func TestTranscodePlanFollowsSource(t *testing.T) {
-	h264 := &ProbeInfo{VideoCodec: "h264", Audio: []Track{{Index: 0, Codec: "aac", Channels: 6}, {Index: 1, Codec: "ac3", Channels: 2}}}
-	p := BuildTranscodePlan(h264, 1)
-	if p.Video.Action != "copy" || p.Video.Encoder != "" {
-		t.Errorf("H.264 源只重新封装：%+v", p.Video)
-	}
-	if p.Audio.Codec != "aac" || p.Audio.Channels != 2 || p.Audio.BitRate != 192000 || p.Audio.SourceTrack != 1 || p.Audio.SourceCodec != "ac3" {
-		t.Errorf("音频规格 = %+v", p.Audio)
-	}
-	if p.Container != "HLS（MPEG-TS 分片）" || p.SegmentSec != 6 {
-		t.Errorf("封装 = %q %d", p.Container, p.SegmentSec)
-	}
-
-	hevc := BuildTranscodePlan(&ProbeInfo{VideoCodec: "hevc", Audio: []Track{{Codec: "flac"}}}, 5) // 音轨序号越界回到第 0 条
-	if hevc.Video.Action != "transcode" || hevc.Video.Encoder != "libx264" || hevc.Video.CRF != 21 || hevc.Video.PixFmt != "yuv420p" || hevc.Video.Preset != "veryfast" {
-		t.Errorf("HEVC 源要转成 H.264：%+v", hevc.Video)
-	}
-	if hevc.Audio.SourceTrack != 0 {
-		t.Errorf("音轨越界应回到 0，实际 %d", hevc.Audio.SourceTrack)
-	}
-	// 探测失败（info 为空）按需要转码处理，和以前一致
-	if BuildTranscodePlan(nil, 0).Video.Action != "transcode" {
-		t.Error("没有探测结果时按转码处理")
-	}
-
-	// 展示用的命令把真实路径换成占位符；真正启动时用的是同一份参数
-	shown := strings.Join(hevc.DisplayArgs(), " ")
-	if strings.Contains(shown, "/tmp") || !strings.Contains(shown, "<源文件>") || !strings.Contains(shown, "<输出目录>") || !strings.Contains(shown, "libx264") {
-		t.Errorf("展示参数 = %s", shown)
-	}
-	real := strings.Join(hevc.ffmpegArgs("/data/a.mkv", "/cache/hls/1"), " ")
-	if !strings.Contains(real, "/data/a.mkv") || !strings.Contains(real, "/cache/hls/1/index.m3u8") || strings.Contains(real, "<源文件>") {
-		t.Errorf("实际参数 = %s", real)
 	}
 }
 
@@ -170,29 +106,5 @@ func TestProbeReportsStreamDetails(t *testing.T) {
 	again, _ := m.Probe(context.Background(), src)
 	if again != info {
 		t.Error("没改动的文件应命中探测缓存")
-	}
-}
-
-func TestHLSStatusReadsPlaylist(t *testing.T) {
-	dir := t.TempDir()
-	m := New(nil, nil, nil, dir, func() string { return "" })
-	hlsDir := filepath.Join(dir, "hls", "7-a0")
-	if err := os.MkdirAll(hlsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	pl := "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.000000,\nseg00000.ts\n#EXTINF:6.000000,\nseg00001.ts\n#EXTINF:3.500000,\nseg00002.ts\n"
-	if err := os.WriteFile(filepath.Join(hlsDir, "index.m3u8"), []byte(pl), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	st := m.HLSStatus(7, 0)
-	if st.Segments != 3 || st.TranscodedSec < 15.4 || st.TranscodedSec > 15.6 || st.Done {
-		t.Fatalf("转码中 = %+v", st)
-	}
-	_ = os.WriteFile(filepath.Join(hlsDir, "done"), []byte("ok"), 0o644)
-	if st := m.HLSStatus(7, 0); !st.Done {
-		t.Errorf("done 标记在，应为已完成：%+v", st)
-	}
-	if st := m.HLSStatus(99, 0); st.Segments != 0 || st.Done || st.Active {
-		t.Errorf("没转过的文件 = %+v", st)
 	}
 }

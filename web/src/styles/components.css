@@ -125,6 +125,58 @@
     transform var(--dur) var(--ease);
 }
 
+/* ---------- 悬浮说明：data-tip 写图标的含义（和 aria-label 一致） ---------- */
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--glass-strong);
+  color: var(--on-image);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+[data-tip-side='bottom']::after {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+}
+
+[data-tip-align='start']::after {
+  left: 0;
+  transform: none;
+}
+
+[data-tip-align='end']::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+[data-tip]:focus-visible::after {
+  opacity: 1;
+}
+
+/* 触屏没有悬浮，点一下不该粘住一个气泡 */
+@media (hover: hover) {
+  [data-tip]:hover::after {
+    opacity: 1;
+  }
+}
+
 /* ---------- 胶囊 / 分段 ---------- */
 .pills {
   display: flex;
@@ -141,6 +193,8 @@
 
 .pill {
   position: relative;
+  display: inline-flex;
+  align-items: center;
   height: 34px;
   padding: 0 16px;
   border-radius: var(--radius-pill);

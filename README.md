@@ -19,7 +19,7 @@ docker compose up -d --build
 # 打开 http://localhost:8080，首次设置时归档根填 /data/archive
 ```
 
-镜像自带 ffmpeg（转码 / 截帧 / 字幕）与 fpcalc（片头片尾指纹检测）。国内构建可把 `GOPROXY` 构建参数改成 `https://goproxy.cn,direct`，`NPM_REGISTRY` 填 `https://registry.npmmirror.com`。
+镜像自带编译好的 ffmpeg（转码 / 截帧 / 字幕）与 fpcalc（片头片尾指纹检测）。国内构建可把 `GOPROXY` 构建参数改成 `https://goproxy.cn,direct`，`NPM_REGISTRY` 填 `https://registry.npmmirror.com`。
 
 ### 本机开发
 
@@ -37,7 +37,11 @@ cd web && npm install && npm run build
 
 需要代理时在设置页「网络与代理」里填：所有数据源（蜜柑、RSS、bgm、TMDB、AniList、AniSkip、bangumi-data、图片）走代理，下载器永远直连。
 
-环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
+转码直接调用现成编译好的 `ffmpeg` / `ffprobe`（4.2 及以上，需带 libx264；目标格式选 HEVC 还需 libx265）。
+查找顺序：`ANICAMP_FFMPEG_DIR` 指定的目录 → AniCamp 程序所在目录 → 系统 PATH。
+画质档位、目标格式、各种来源格式的转换规则、编码速度、缓存上限都在「设置 → FFmpeg」里调。
+
+环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_FFMPEG_DIR`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
 
 日志：终端彩色输出；同时写进数据目录的 `logs/anicamp.log`（单个文件 10MB 滚动，保留 5 个、30 天）；设置页「运行日志」可实时查看并导出日志文件。写入前会去掉密码、token 和密钥。
 国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
