@@ -522,3 +522,65 @@ export type MetadataResult = {
   banner: boolean
   stillsError?: string
 }
+
+// ---- 人物 ----
+
+export type Credits = {
+  staff: { id: number; name: string; jobs: string[]; image: string; company: boolean }[]
+  cast: { id: number; name: string; role: string; image: string; voices: { id: number; name: string }[] }[]
+  /** 后台正在从 bgm 更新，过一会儿再取一次 */
+  refreshing: boolean
+}
+
+export type PersonRow = { id: number; name: string; nameOrig: string; company: boolean; tags: string[] }
+
+export type PersonWork = {
+  bgmId: number
+  /** 0 = 不在库里 */
+  workId: number
+  title: string
+  date: string
+  score: number
+  cover: string
+  role?: string
+  /** 译制配音的种类（中配 / 英配 …），原版没有 */
+  kind?: string
+  jobs?: string[]
+}
+
+export type Person = {
+  id: number
+  name: string
+  nameOrig: string
+  company: boolean
+  image: string
+  characters: { id: number; name: string; image: string; works: PersonWork[] }[]
+  works: PersonWork[]
+  refreshing: boolean
+}
+
+export type PeopleState = {
+  running: boolean
+  stage: string
+  /** 字节 */
+  done: number
+  total: number
+  error: string
+  importedAt: string
+  people: number
+  works: number
+}
+
+/** 库外作品的简介 */
+export type SubjectBrief = {
+  bgmId: number
+  workId: number
+  title: string
+  titleOrig: string
+  cover: string
+  date: string
+  score: number
+  format: string
+  episodes: number
+  summary: string
+}

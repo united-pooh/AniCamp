@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/meta/anilist"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
@@ -121,6 +123,11 @@ func main() {
 	mediaSvc := media.New(st, hub, status, cacheDir, setting("tmdbKey"))
 	mediaSvc.ExtraImage = sources.Mikan().OwnsImage
 	mediaSvc.CustomDir = filepath.Join(cfg.DataDir, "custom") // 用户自己上传的图，不放 cache（缓存可以清）
+	ppl, err := people.New(filepath.Join(cfg.DataDir, "people.db"), bgmClient, hub)
+	if err != nil {
+		fatal("打开人物数据库失败", err)
+	}
+	defer ppl.Close()
 	acct := account.New(st, bgmClient, syncer, setting("bgmToken"))
 
 	// v0.3：切片一的 AniList 英文演示数据清空重建。
@@ -132,6 +139,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	changed := make(chan struct{}, 1)
+	library := func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}
+	syncer.OnImport, ppl.OnImported = library, library
+	go keepLibraryFilled(ctx, changed, st, mediaSvc, ppl)
 	svc.Start(ctx)
 	syncer.Start(ctx)
 	trk.Start(ctx)
@@ -142,7 +158,7 @@ func main() {
 
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
-		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, Logs: logs,
+		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
 	})
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
@@ -161,6 +177,39 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+}
+
+// keepLibraryFilled 在后台补库里作品的海报小图和演职员：启动后一遍，有新番入库或导入完人物数据时一遍，平时每 6 小时一遍。
+func keepLibraryFilled(ctx context.Context, changed <-chan struct{}, st *store.Store, ms *media.Service, ppl *people.Service) {
+	next := time.NewTimer(30 * time.Second) // 让启动时的放送表同步先跑
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+		case <-changed:
+		}
+		works, err := st.ListWorks(store.WorkFilter{})
+		if err != nil {
+			logx.L("main").Warn("读取作品列表失败", "err", err)
+		}
+		covers := make([]string, 0, len(works))
+		credits := make([]people.LibraryWork, 0, len(works))
+		for _, w := range works {
+			covers = append(covers, w.CoverURL)
+			credits = append(credits, people.FromWork(w))
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if n := ms.PrefetchCards(ctx, covers); n > 0 {
+				logx.L("main").Info("已提前下载海报", "count", n)
+			}
+		})
+		wg.Go(func() { ppl.FillLibrary(ctx, credits) })
+		wg.Wait()
+		next.Reset(6 * time.Hour)
+	}
 }
 
 func logLevel(name string) slog.Level {

@@ -55,7 +55,10 @@ go run ./cmd/tracereport trace.jsonl                                # 按操作�
 go run ./cmd/tracereport -swimlane lanes.html -flow 首页 trace.jsonl  # 画成泳道图：哪些步骤可以同时跑
 ```
 
+人物数据：在首页搜索框可以搜番、系列、声优和制作人员。想查到库外的声优、导演、脚本，先到「设置 → 数据源 → 人物数据」点一次导入（从 bgm 官方数据包取约 400 MB，之后自动增量更新）。没导入时作品页照常显示制作人员与声优，只是每部番第一次打开要现查。
+
 备份：「设置 → 诊断与维护 → 备份数据库」，文件在数据目录的 `backups/`。恢复时停掉 AniCamp，用备份文件替换 `anicamp.db` 再启动。
+人物数据在 `people.db`，不进备份，丢了重新导入即可。
 国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
 
 ## 文档

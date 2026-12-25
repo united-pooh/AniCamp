@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { api } from '../api/client'
@@ -7,12 +7,12 @@ import { useAuth } from '../lib/auth'
 import { SPRING } from '../lib/motion'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
+import { PageBoundary } from './PageBoundary'
 import { useToast } from './Toast'
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: '首页', icon: 'home', end: true },
   { to: '/library', label: '媒体库', icon: 'library' },
-  { to: '/series', label: '系列', icon: 'series' },
   { to: '/tasks', label: '任务', icon: 'tasks' },
   { to: '/logs', label: '日志', icon: 'logs' },
   { to: '/settings', label: '设置', icon: 'settings' },
@@ -21,6 +21,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
 export function AppShell() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const toast = useToast()
   const { data: taskData } = useQuery({
     queryKey: ['tasks', 'active'],
@@ -100,7 +101,9 @@ export function AppShell() {
       </motion.aside>
 
       <main className="main">
-        <Outlet />
+        <PageBoundary resetKey={location.key}>
+          <Outlet />
+        </PageBoundary>
       </main>
 
       <motion.nav layoutScroll className="tabbar" aria-label="主导航（手机）">
