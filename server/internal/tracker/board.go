@@ -1,10 +1,12 @@
 package tracker
 
 import (
+	"context"
 	"sort"
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // 「我的追番」的四组（§8.3）。
@@ -37,6 +39,8 @@ type Board struct {
 	Ready    []Card `json:"ready"`
 	Updates  []Card `json:"updates"`
 	Waiting  []Card `json:"waiting"`
+	// Works 是上面出现过的作品，调用方不用再逐个去查
+	Works []store.Work `json:"-"`
 }
 
 // aired 判断一集是否已播出（D27）：有精确时刻按时刻；只有日期时按日本时间当天结束算；
@@ -66,6 +70,8 @@ func airTime(e store.Episode) time.Time {
 
 // Compute 算出某个用户的「我的追番」。seenAt 是该用户上次看过首页的时刻，用来判断「新」。
 func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, error) {
+	_, span := trace.Start(context.Background(), "算我的追番")
+	defer span.Finish()
 	cols, err := st.Collections(userID)
 	if err != nil {
 		return nil, err
@@ -74,17 +80,22 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 	if err != nil {
 		return nil, err
 	}
-	candidates := map[int64]bool{}
-	for id, c := range cols {
-		if c.Status == store.ColDoing {
-			candidates[id] = true
-		}
+	candidates, err := st.ListWorks(store.WorkFilter{UserID: userID, Collection: store.ColDoing})
+	if err != nil {
+		return nil, err
 	}
 	for _, w := range airing {
-		c := cols[w.ID]
-		if c.Status == "" || c.Status == store.ColWish {
-			candidates[w.ID] = true
+		if c := cols[w.ID]; c.Status == "" || c.Status == store.ColWish {
+			candidates = append(candidates, w)
 		}
+	}
+	ids := make([]int64, 0, len(candidates))
+	for _, w := range candidates {
+		ids = append(ids, w.ID)
+	}
+	data, err := st.BoardData(userID, ids)
+	if err != nil {
+		return nil, err
 	}
 
 	type pending struct {
@@ -93,33 +104,13 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		eps   []int64
 	}
 	var all []pending
+	var shown []store.Work
 	current := map[[2]any]bool{}
 
-	for workID := range candidates {
-		w, err := st.GetWork(workID)
-		if err != nil {
-			continue
-		}
+	for i := range candidates {
+		w := &candidates[i]
+		workID := w.ID
 		doing := cols[workID].Status == store.ColDoing
-		eps, err := st.ListEpisodes(workID)
-		if err != nil {
-			return nil, err
-		}
-		files, _ := st.ListFilesByWork(workID)
-		releases, _ := st.ListReleasesForWork(workID)
-		progress, _ := st.ProgressForWork(userID, workID)
-		active, _ := st.ActiveTasksByEpisode(workID)
-
-		mainFile := map[int64]int64{}
-		for _, f := range files {
-			if f.Role == store.RoleMain && mainFile[f.EpisodeID] == 0 {
-				mainFile[f.EpisodeID] = f.ID
-			}
-		}
-		prog := map[int64]store.Progress{}
-		for _, p := range progress {
-			prog[p.EpisodeID] = p
-		}
 
 		var cont, ready, updates, waiting Card
 		var contEps, readyEps, updEps, waitEps []int64
@@ -127,16 +118,13 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		var pctSum float64
 		otherGroups := map[string]bool{}
 
-		for _, e := range eps {
-			if e.Type != store.EpMain {
-				continue
-			}
-			p, hasProg := prog[e.ID]
+		for _, e := range data.Episodes[workID] {
+			p, hasProg := data.Progress[e.ID]
 			if hasProg && p.Finished {
 				continue
 			}
 			played := hasProg && p.PositionSec > 0
-			fileID := mainFile[e.ID]
+			fileID := data.MainFile[e.ID]
 			switch {
 			case doing && played && fileID > 0:
 				contEps = append(contEps, e.ID)
@@ -159,7 +147,7 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 					ready.SortKey = t
 				}
 			case fileID == 0 && doing && aired(e, w, now):
-				if t, ok := active[e.ID]; ok {
+				if t, ok := data.Active[e.ID]; ok {
 					updEps = append(updEps, e.ID)
 					updates.Downloading++
 					pctSum += t.Progress
@@ -168,16 +156,15 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 					}
 					continue
 				}
-				var pref, others int
-				for _, r := range releases[e.ID] {
-					if w.SubgroupPref == "" || r.Subgroup == w.SubgroupPref {
-						pref++
+				pref := false
+				for group := range data.Groups[e.ID] {
+					if w.SubgroupPref == "" || group == w.SubgroupPref {
+						pref = true
 					} else {
-						others++
-						otherGroups[r.Subgroup] = true
+						otherGroups[group] = true
 					}
 				}
-				if pref > 0 {
+				if pref {
 					updEps = append(updEps, e.ID)
 					if updates.FirstEpNo == 0 {
 						updates.FirstEpNo = e.EpNo
@@ -219,6 +206,9 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		add(GroupReady, ready, readyEps)
 		add(GroupUpdates, updates, updEps)
 		add(GroupWaiting, waiting, waitEps)
+		if n := len(all); n > 0 && all[n-1].card.WorkID == workID {
+			shown = append(shown, *w)
+		}
 	}
 
 	marks, err := st.SyncBoardMarks(userID, current, now)
@@ -226,7 +216,7 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		return nil, err
 	}
 
-	b := &Board{Continue: []Card{}, Ready: []Card{}, Updates: []Card{}, Waiting: []Card{}}
+	b := &Board{Continue: []Card{}, Ready: []Card{}, Updates: []Card{}, Waiting: []Card{}, Works: shown}
 	for _, p := range all {
 		for _, id := range p.eps {
 			if since, ok := marks[[2]any{id, p.group}]; ok && since.After(seenAt) {

@@ -55,7 +55,7 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 
 	ep.Summary = meta.PlainText(ep.Summary)
 	dto := episodeDTO{Episode: *ep, Releases: []store.Release{}, Files: []store.File{}, Aired: episodeAired(*ep, work, time.Now())}
-	if rels, err := s.st.ListReleasesForWork(work.ID); err == nil && rels[ep.ID] != nil {
+	if rels, _, err := s.st.ListReleasesForWork(work.ID); err == nil && rels[ep.ID] != nil {
 		dto.Releases = rels[ep.ID]
 	}
 	allFiles, _ := s.st.ListFilesByEpisode(ep.ID)

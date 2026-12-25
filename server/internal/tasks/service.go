@@ -21,6 +21,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 const hashSizeCap = 64 << 20
@@ -208,16 +209,58 @@ func (s *Service) SubmitPending(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, t := range list {
+	if len(list) == 0 {
+		return nil
+	}
+	ctx, span := trace.Start(ctx, "提交等待中的任务", "tasks", len(list))
+	defer span.Finish()
+	// 种子清单要去外网取，几个一起取；交给下载器仍按顺序，排队次序才和选的一样
+	parsed := make([]chan torrentInfo, len(list))
+	for i := range list {
+		parsed[i] = make(chan torrentInfo, 1)
+	}
+	go func() {
+		slots := make(chan struct{}, preparseParallel)
+		for i, t := range list {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots }()
+				parsed[i] <- s.preparse(ctx, &t)
+			}()
+		}
+	}()
+	for i, t := range list {
+		info := <-parsed[i]
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.submit(ctx, t.ID)
+		s.submit(ctx, t.ID, info)
 	}
 	return nil
 }
 
-func (s *Service) submit(ctx context.Context, id int64) {
+// 同时向发布站取几个种子
+const preparseParallel = 4
+
+type torrentInfo struct {
+	files []string
+	hash  string
+}
+
+// preparse 取种子里的文件清单和 infohash；取不到（或本来就不缺）时返回空的。
+func (s *Service) preparse(ctx context.Context, t *store.Task) torrentInfo {
+	rel, err := s.st.GetRelease(t.ReleaseID)
+	if err != nil || ctx.Err() != nil || rel.TorrentURL == "" || s.Preparse == nil || (len(t.Files) > 0 && rel.Infohash != "") {
+		return torrentInfo{}
+	}
+	files, hash, err := s.Preparse(ctx, rel.TorrentURL)
+	if err != nil {
+		return torrentInfo{}
+	}
+	return torrentInfo{files, hash}
+}
+
+func (s *Service) submit(ctx context.Context, id int64, info torrentInfo) {
 	t, unlock, err := s.lockTask(id)
 	if err != nil {
 		return // 排队时被删掉了
@@ -226,7 +269,9 @@ func (s *Service) submit(ctx context.Context, id int64) {
 	if t.Status != string(downloader.StatusWaiting) || t.ExternalID != "" {
 		return
 	}
-	if err = s.send(ctx, t); err == nil {
+	ctx, span := trace.Start(ctx, "交给下载器", "taskId", id)
+	defer span.Finish()
+	if err = s.send(ctx, t, info); err == nil {
 		err = s.st.MarkTaskSubmitted(t)
 	} else if ctx.Err() != nil {
 		return // 正在退出：留着，下次启动接着交
@@ -239,8 +284,8 @@ func (s *Service) submit(ctx context.Context, id int64) {
 	}
 }
 
-// send 取种子里的文件清单，再交给下载器，结果写回 t。
-func (s *Service) send(ctx context.Context, t *store.Task) error {
+// send 交给下载器，结果写回 t。
+func (s *Service) send(ctx context.Context, t *store.Task, info torrentInfo) error {
 	work, err := s.st.GetWork(t.WorkID)
 	if err != nil {
 		return err
@@ -258,16 +303,12 @@ func (s *Service) send(ctx context.Context, t *store.Task) error {
 		return err
 	}
 	infohash := rel.Infohash
-	if rel.TorrentURL != "" && s.Preparse != nil && (len(t.Files) == 0 || infohash == "") {
-		if list, hash, err := s.Preparse(ctx, rel.TorrentURL); err == nil {
-			if len(t.Files) == 0 && len(list) > 0 {
-				t.Files = list
-			}
-			if infohash == "" {
-				// 自定义 RSS 的种子链接常常不带 infohash；有了它下载器才能立刻定位任务
-				infohash = hash
-			}
-		}
+	if infohash == "" {
+		// 自定义 RSS 的种子链接常常不带 infohash；有了它下载器才能立刻定位任务
+		infohash = info.hash
+	}
+	if len(t.Files) == 0 {
+		t.Files = info.files
 	}
 	if len(t.Files) == 0 {
 		t.Files = []string{SynthFileName(work, ep, rel)}

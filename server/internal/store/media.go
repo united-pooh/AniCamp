@@ -195,25 +195,8 @@ func (s *Store) GetRelease(id int64) (*Release, error) {
 	return &r, nil
 }
 
-// ListReleasesForWork 一次取回作品下所有集的单集候选版本（不含合集），并附带下载/任务状态。
-func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
-	list, err := s.listWorkReleases(workID, false)
-	if err != nil {
-		return nil, err
-	}
-	out := map[int64][]Release{}
-	for _, r := range list {
-		out[r.EpisodeID] = append(out[r.EpisodeID], r)
-	}
-	return out, nil
-}
-
-// ListPacksForWork 取回作品的整季合集，附带下载/任务状态。
-func (s *Store) ListPacksForWork(workID int64) ([]Release, error) {
-	return s.listWorkReleases(workID, true)
-}
-
-func (s *Store) listWorkReleases(workID int64, packs bool) ([]Release, error) {
+// ListReleasesForWork 一次取回作品的所有候选版本，附带下载/任务状态：各集的单集版本，和整季合集。
+func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release, packs []Release, err error) {
 	rows, err := s.db.Query(
 		`SELECT `+releaseColumns+`,
 		        (SELECT COUNT(*) FROM files f WHERE f.release_id = r.id) AS downloaded,
@@ -221,23 +204,27 @@ func (s *Store) listWorkReleases(workID int64, packs bool) ([]Release, error) {
 		        COALESCE((SELECT t.status FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), ''),
 		        COALESCE((SELECT t.progress FROM tasks t WHERE t.release_id = r.id ORDER BY t.id DESC LIMIT 1), 0)
 		 FROM releases r JOIN episodes e ON e.id = r.episode_id
-		 WHERE e.work_id = ? AND r.pack = ?
-		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID, boolInt(packs))
+		 WHERE e.work_id = ?
+		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	out := []Release{}
+	byEpisode, packs = map[int64][]Release{}, []Release{}
 	for rows.Next() {
 		var r Release
 		var dl int
 		if err := scanRelease(rows, &r, &dl, &r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		r.Downloaded = dl > 0
-		out = append(out, r)
+		if r.Pack {
+			packs = append(packs, r)
+		} else {
+			byEpisode[r.EpisodeID] = append(byEpisode[r.EpisodeID], r)
+		}
 	}
-	return out, rows.Err()
+	return byEpisode, packs, rows.Err()
 }
 
 // ---- 文件 / 索引（C3）----

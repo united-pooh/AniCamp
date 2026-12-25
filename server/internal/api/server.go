@@ -21,6 +21,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
@@ -76,7 +77,7 @@ func New(d Deps) *Server {
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return compress(s.mux) }
 
 func (s *Server) routes() {
 	m := s.mux
@@ -210,6 +211,8 @@ func userFrom(ctx context.Context) *store.User {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	_, span := trace.Start(context.Background(), "编码并发送 JSON")
+	defer span.Finish()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
@@ -261,8 +264,19 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		clean = "index.html"
 	}
 	full := filepath.Join(s.cfg.WebDir, clean)
+	// assets 里的文件名带内容指纹，内容变了名字就变，可以一直缓存；网页本身每次都要问一下有没有更新。
+	hashed := strings.HasPrefix(filepath.ToSlash(clean), "assets/")
 	if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		if hashed {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		http.ServeFile(w, r, full)
+		return
+	}
+	if hashed {
+		http.NotFound(w, r)
 		return
 	}
 	index := filepath.Join(s.cfg.WebDir, "index.html")
@@ -271,5 +285,6 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "AniCamp 服务端已运行。前端尚未构建：在 web/ 下执行 npm run build。\n")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, index)
 }

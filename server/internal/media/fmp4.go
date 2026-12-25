@@ -17,6 +17,7 @@ const maxBoxSize = 1 << 30
 // fragment 是一个 moof+mdat：从视频关键帧开始的一小段。
 type fragment struct {
 	at   float64 // 第一帧视频的显示时刻（秒，含 tsBase）
+	dur  float64 // 视频总时长（秒）；片段里没写就是 0
 	data []byte
 }
 
@@ -42,11 +43,11 @@ func (f *fragmentReader) next() (*fragment, error) {
 		case "ftyp", "moov":
 			f.init = append(f.init, box...)
 		case "moof":
-			at, err := moofStart(box[8:])
+			at, dur, err := moofTime(box[8:])
 			if err != nil {
 				return nil, err
 			}
-			cur = &fragment{at: at, data: box}
+			cur = &fragment{at: at, dur: dur, data: box}
 		case "mdat":
 			if cur == nil {
 				return nil, errors.New("MP4 片段缺少 moof")
@@ -97,21 +98,23 @@ func children(data []byte, fn func(kind string, body []byte)) {
 	}
 }
 
-// moofStart 取视频轨（输出里固定是 1 号轨）第一帧的显示时刻。
-func moofStart(moof []byte) (float64, error) {
+// moofTime 取视频轨（输出里固定是 1 号轨）第一帧的显示时刻和总时长。
+func moofTime(moof []byte) (at, dur float64, err error) {
 	found := false
-	var ticks int64
+	var ticks, length int64
 	children(moof, func(kind string, traf []byte) {
 		if kind != "traf" || found {
 			return
 		}
 		var track uint32
-		var decode, offset int64
+		var decode, offset, sum int64
+		var each uint32 // 没有逐帧写时长时，每一帧都是这么长
 		children(traf, func(kind string, b []byte) {
 			switch kind {
 			case "tfhd":
 				if len(b) >= 8 {
 					track = binary.BigEndian.Uint32(b[4:8])
+					each = defaultDuration(b)
 				}
 			case "tfdt":
 				if len(b) >= 12 && b[0] == 1 {
@@ -120,17 +123,62 @@ func moofStart(moof []byte) (float64, error) {
 					decode = int64(binary.BigEndian.Uint32(b[4:8]))
 				}
 			case "trun":
-				offset = firstCompositionOffset(b)
+				if sum == 0 {
+					offset = firstCompositionOffset(b)
+				}
+				sum += samplesDuration(b, each)
 			}
 		})
 		if track == 1 {
-			ticks, found = decode+offset, true
+			ticks, length, found = decode+offset, sum, true
 		}
 	})
 	if !found {
-		return 0, errors.New("MP4 片段里没有视频")
+		return 0, 0, errors.New("MP4 片段里没有视频")
 	}
-	return float64(ticks) / videoTimescale, nil
+	return float64(ticks) / videoTimescale, float64(length) / videoTimescale, nil
+}
+
+func defaultDuration(tfhd []byte) uint32 {
+	flags := binary.BigEndian.Uint32(tfhd[:4]) & 0xffffff
+	pos := 8
+	if flags&0x1 != 0 {
+		pos += 8
+	}
+	if flags&0x2 != 0 {
+		pos += 4
+	}
+	if flags&0x8 == 0 || len(tfhd) < pos+4 {
+		return 0
+	}
+	return binary.BigEndian.Uint32(tfhd[pos : pos+4])
+}
+
+func samplesDuration(trun []byte, each uint32) (sum int64) {
+	if len(trun) < 8 {
+		return 0
+	}
+	flags := binary.BigEndian.Uint32(trun[:4]) & 0xffffff
+	count := int64(binary.BigEndian.Uint32(trun[4:8]))
+	if flags&0x100 == 0 {
+		return count * int64(each)
+	}
+	pos, size := 8, 0
+	for _, f := range []uint32{0x1, 0x4} {
+		if flags&f != 0 {
+			pos += 4
+		}
+	}
+	for _, f := range []uint32{0x100, 0x200, 0x400, 0x800} {
+		if flags&f != 0 {
+			size += 4
+		}
+	}
+	for ; count > 0 && len(trun) >= pos+4; count-- {
+		sum += int64(binary.BigEndian.Uint32(trun[pos : pos+4]))
+		pos += size
+	}
+	return sum
 }
 
 func firstCompositionOffset(b []byte) int64 {

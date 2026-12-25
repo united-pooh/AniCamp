@@ -12,6 +12,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Service 负责「作品 → 下载源」的对应（D25）和拉取发布写进库。
@@ -56,6 +57,8 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 	if w.MikanID > 0 {
 		return s.st.SetWorkSource(w.ID, w.MikanID, "ok", nil, "")
 	}
+	ctx, span := trace.Start(ctx, "对应蜜柑番剧")
+	defer span.Finish()
 	var cands []Candidate
 	var lastErr error
 	for _, kw := range uniqueNonEmpty(w.TitleAuto, w.TitleCN, w.TitleOrig) {
@@ -174,6 +177,8 @@ func (s *Service) Refresh(ctx context.Context, workID int64) (*RefreshResult, er
 }
 
 func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, error) {
+	ctx, span := trace.Start(ctx, "拉取一部番的发布", "workId", workID)
+	defer span.Finish()
 
 	w, err := s.st.GetWork(workID)
 	if err != nil {
@@ -194,25 +199,32 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		Item
 		origin string
 	}
-	var all []sourced
-	if w.SourceState == "ok" && w.MikanID > 0 {
-		items, err := s.mikan.Bangumi(ctx, w.MikanID)
-		if err != nil {
-			res.Errors = append(res.Errors, "蜜柑："+err.Error())
-		}
-		for _, it := range items {
-			all = append(all, sourced{it, "mikan"})
-		}
+	type feed struct {
+		origin, name string
+		fetch        func() ([]Item, error)
+		items        []Item
+		err          error
 	}
-	feeds, _ := s.st.ListWorkRSS(workID)
+	var feeds []*feed
+	if w.SourceState == "ok" && w.MikanID > 0 {
+		feeds = append(feeds, &feed{origin: "mikan", name: "蜜柑", fetch: func() ([]Item, error) { return s.mikan.Bangumi(ctx, w.MikanID) }})
+	}
+	custom, _ := s.st.ListWorkRSS(workID)
+	for _, f := range custom {
+		feeds = append(feeds, &feed{origin: fmt.Sprintf("rss:%d", f.ID), name: RSSSourceName(f.URL), fetch: func() ([]Item, error) { return s.rss.Fetch(ctx, f.URL) }})
+	}
+	var wg sync.WaitGroup
 	for _, f := range feeds {
-		items, err := s.rss.Fetch(ctx, f.URL)
-		if err != nil {
-			res.Errors = append(res.Errors, RSSSourceName(f.URL)+"："+err.Error())
-			continue
+		wg.Go(func() { f.items, f.err = f.fetch() })
+	}
+	wg.Wait()
+	var all []sourced // 按下载源的顺序合：同一个种子以排在前面的为准
+	for _, f := range feeds {
+		if f.err != nil {
+			res.Errors = append(res.Errors, f.name+"："+f.err.Error())
 		}
-		for _, it := range items {
-			all = append(all, sourced{it, fmt.Sprintf("rss:%d", f.ID)})
+		for _, it := range f.items {
+			all = append(all, sourced{it, f.origin})
 		}
 	}
 	res.Items = len(all)
@@ -223,6 +235,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		return nil, err
 	}
 	seen := map[string]bool{}
+	var found []store.Release
 	for _, it := range all {
 		key := it.Infohash
 		if key == "" {
@@ -271,20 +284,29 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		if !it.PublishedAt.IsZero() {
 			rel.PublishedAt = it.PublishedAt.UTC().Format(time.RFC3339)
 		}
-		id, isNew, err := s.st.UpsertRelease(&rel)
-		if err != nil {
-			return nil, err
+		found = append(found, rel)
+	}
+	err = s.st.Batch(func(st *store.Store) error {
+		for _, rel := range found {
+			id, isNew, err := st.UpsertRelease(&rel)
+			if err != nil {
+				return err
+			}
+			if rel.Pack {
+				// 合集不算「新发布」：不触发自动下载，也不给首页打「新」
+				res.Collections++
+				continue
+			}
+			res.Matched++
+			if isNew {
+				rel.ID = id
+				res.New = append(res.New, rel)
+			}
 		}
-		if rel.Pack {
-			// 合集不算「新发布」：不触发自动下载，也不给首页打「新」
-			res.Collections++
-			continue
-		}
-		res.Matched++
-		if isNew {
-			rel.ID = id
-			res.New = append(res.New, rel)
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	errMsg := ""
 	if len(res.Errors) > 0 {

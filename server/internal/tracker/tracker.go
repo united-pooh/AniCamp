@@ -14,6 +14,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 type Tracker struct {
@@ -93,6 +94,9 @@ func (t *Tracker) Refresh() bool {
 	}
 }
 
+// 同时查几部番。大头是等蜜柑返回页面，几部一起等；再多会给对方站点添负担。
+const mikanParallel = 4
+
 // RunOnce 检测一轮：放送中的在看番每轮都查；已完结的在看番一天查一次。
 func (t *Tracker) RunOnce(ctx context.Context) {
 	t.mu.Lock()
@@ -115,13 +119,15 @@ func (t *Tracker) RunOnce(ctx context.Context) {
 		t.mu.Unlock()
 	}()
 
+	ctx, span := trace.Start(ctx, "更新检测")
+	defer span.Finish()
 	ids, err := t.st.DoingWorkIDs()
 	if err != nil {
 		errs = append(errs, err.Error())
 		return
 	}
 	var mu sync.Mutex
-	sem := make(chan struct{}, 2)
+	sem := make(chan struct{}, mikanParallel)
 	var wg sync.WaitGroup
 	for _, id := range ids {
 		w, err := t.st.GetWork(id)
@@ -274,7 +280,7 @@ func (t *Tracker) DownloadMissing(ctx context.Context, userID, workID int64, sub
 		}
 	}
 	active, _ := t.st.ActiveTasksByEpisode(workID)
-	releases, _ := t.st.ListReleasesForWork(workID)
+	releases, _, _ := t.st.ListReleasesForWork(workID)
 	now := time.Now()
 	res := &MissingResult{}
 	for _, e := range eps {

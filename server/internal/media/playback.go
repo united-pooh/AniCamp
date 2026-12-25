@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Track 是一条音轨或字幕轨。
@@ -116,6 +118,8 @@ func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
 func (m *Service) runProbe(ctx context.Context, path string) (*ProbeInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	ctx, span := trace.Start(ctx, "ffprobe 探测")
+	defer span.Finish()
 	out, err := exec.CommandContext(ctx, m.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe 失败：%w", err)
@@ -291,6 +295,8 @@ func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	ctx, span := trace.Start(ctx, "ffmpeg 转字幕")
+	defer span.Finish()
 	args := []string{"-v", "error", "-i", src}
 	if index >= 0 {
 		args = append(args, "-map", fmt.Sprintf("0:s:%d", index))

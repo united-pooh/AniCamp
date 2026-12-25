@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Item 是下载源里的一条发布（一个种子）。
@@ -149,6 +150,8 @@ func (m *Mikan) Bangumi(ctx context.Context, mikanID int64) ([]Item, error) {
 }
 
 func parseMikanPage(page, base string) []Item {
+	_, span := trace.Start(context.Background(), "解析蜜柑番剧页", "bytes", len(page))
+	defer span.Finish()
 	blocks := reMikanGroupBlock.FindAllStringSubmatchIndex(page, -1)
 	var out []Item
 	for i, b := range blocks {
