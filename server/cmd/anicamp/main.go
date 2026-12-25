@@ -26,6 +26,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
@@ -45,6 +46,14 @@ func main() {
 	slog.SetDefault(slog.New(logs.Handler())) // 标准库 log 的输出也会并进来
 	lg := logx.L("main")
 	cacheDir := filepath.Join(cfg.DataDir, "cache")
+
+	if path := os.Getenv("ANICAMP_TRACE"); path != "" {
+		stopTrace, err := trace.Open(path)
+		if err != nil {
+			fatal("开启 trace 失败", err)
+		}
+		defer stopTrace()
+	}
 
 	st, err := store.Open(cfg.DBPath())
 	if err != nil {
@@ -137,7 +146,7 @@ func main() {
 	})
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           srv.Handler(),
+		Handler:           trace.Handler(srv.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -48,6 +48,13 @@ cd web && npm install && npm run build
 日志：终端彩色输出；同时写进数据目录的 `logs/anicamp.log`（单个文件 10MB 滚动，保留 5 个、30 天）；「日志」页可实时查看并导出日志文件。写入前会去掉密码、token 和密钥。
 在页面上做的每个改动（收藏状态、下载、设置、播放……）都会记一条 `mod=action`，成功失败都记；日志页点「只看操作」筛出来。
 
+查慢在哪里：启动时设 `ANICAMP_TRACE=<文件>`，每个请求、查询、外网访问、ffmpeg 步骤的起止时间会写进这个文件（只记路由，不记查询参数和密钥；平时不要开）。然后在 `server/` 下：
+
+```bash
+go run ./cmd/tracereport trace.jsonl                                # 按操作汇总关键路径：时间花在哪几步
+go run ./cmd/tracereport -swimlane lanes.html -flow 首页 trace.jsonl  # 画成泳道图：哪些步骤可以同时跑
+```
+
 备份：「设置 → 诊断与维护 → 备份数据库」，文件在数据目录的 `backups/`。恢复时停掉 AniCamp，用备份文件替换 `anicamp.db` 再启动。
 国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
 
