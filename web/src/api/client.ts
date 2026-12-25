@@ -4,6 +4,7 @@ import type {
   LogEntry,
   CollectionStatus,
   ContinueItem,
+  Credits,
   Diagnostics,
   FileInfo,
   HomePayload,
@@ -11,12 +12,16 @@ import type {
   MetadataMode,
   MetadataResult,
   MikanHit,
+  PeopleState,
+  Person,
+  PersonRow,
   ProbeResult,
   Proxy,
   RefreshResult,
   Series,
   Settings,
   SkipSegment,
+  SubjectBrief,
   BulkOp,
   BulkResult,
   Task,
@@ -126,11 +131,7 @@ export const api = {
     },
   ) => put<Work>(`/works/${id}/prefs`, b),
   workSources: (id: number) => req<WorkSources>(`/works/${id}/sources`),
-  credits: (id: number) =>
-    req<{
-      staff: { name: string; relation: string }[]
-      cast: { character: string; relation: string; actors: string[]; image: string }[]
-    }>(`/works/${id}/credits`),
+  credits: (id: number) => req<Credits>(`/works/${id}/credits`),
   setMikan: (id: number, mikanId: number) => put<WorkSources>(`/works/${id}/sources/mikan`, { mikanId }),
   addRSS: (id: number, url: string, isBackup: boolean) =>
     post<WorkSources>(`/works/${id}/sources/rss`, { url, isBackup }),
@@ -149,6 +150,16 @@ export const api = {
   deleteWork: (id: number) => del<{ ok: boolean }>(`/works/${id}`),
   mikanSearch: (q: string) => req<{ candidates: MikanHit[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
   mikanImport: (mikanId: number) => post<{ workId: number }>('/mikan/import', { mikanId }),
+
+  searchPeople: (q: string) =>
+    req<{ people: PersonRow[]; imported: boolean; importing: boolean }>(`/people?${new URLSearchParams({ q })}`),
+  person: (id: number) => req<Person>(`/people/${id}`),
+  peopleState: () => req<PeopleState>('/people/import'),
+  importPeople: () => post<PeopleState>('/people/import'),
+  cancelImportPeople: () => del<{ ok: boolean }>('/people/import'),
+  subject: (bgmId: number) => req<SubjectBrief>(`/subjects/${bgmId}`),
+  importSubject: (bgmId: number) => post<{ workId: number }>(`/subjects/${bgmId}/import`),
+
   series: () => req<{ series: Series[] }>('/series'),
   seriesDetail: (id: number) => req<Series>(`/series/${id}`),
   editSeries: (id: number, b: { name?: string; workIds?: number[] }) => put<Series>(`/series/${id}`, b),
@@ -204,6 +215,8 @@ export const api = {
   resetLibrary: () => post<{ removedTasks: number }>('/library/reset', { confirm: true }),
 }
 
+/** 头像地址要去 bgm 查，由服务端代劳；没有头像时 404 */
+export const personImageUrl = (id: number) => `/api/v1/people/${id}/image`
 export const streamUrl = (fileId: number) => `/api/v1/files/${fileId}/stream`
 /** at 是起播秒数：服务端从那附近开始转，不白转片头。 */
 export const hlsUrl = (fileId: number, o: { audio: number; quality: string; target: string; at: number }) =>

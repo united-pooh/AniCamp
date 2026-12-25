@@ -12,7 +12,6 @@ import { useToast } from './Toast'
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: '首页', icon: 'home', end: true },
   { to: '/library', label: '媒体库', icon: 'library' },
-  { to: '/series', label: '系列', icon: 'series' },
   { to: '/tasks', label: '任务', icon: 'tasks' },
   { to: '/logs', label: '日志', icon: 'logs' },
   { to: '/settings', label: '设置', icon: 'settings' },

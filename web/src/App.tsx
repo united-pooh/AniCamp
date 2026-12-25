@@ -10,8 +10,8 @@ import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
 import { PendingPage } from './pages/PendingPage'
+import { PersonPage } from './pages/PersonPage'
 import { play } from './pages/play'
-import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
 import { AccountsPage } from './pages/settings/AccountsPage'
 import { EpisodePage } from './pages/EpisodePage'
@@ -97,9 +97,9 @@ export default function App() {
                 />
                 <Route element={<RequireAuth />}>
                   <Route element={<AppShell />}>
-                    <Route index element={<HomePage />} />
+                    <Route index element={<HomePage key={location.key} />} />
                     <Route path="/library" element={<LibraryPage />} />
-                    <Route path="/series" element={<SeriesListPage />} />
+                    <Route path="/people/:id" element={<PersonPage key={location.key} />} />
                     <Route path="/series/:id" element={<SeriesPage key={location.key} />} />
                     <Route path="/works/:id" element={<WorkPage key={location.key} />} />
                     <Route path="/episodes/:id" element={<EpisodePage key={location.key} />} />

@@ -15,6 +15,12 @@ export const episodeQuery = (id: number) =>
 export const seriesListQuery = () => queryOptions({ queryKey: ['series'], queryFn: api.series, staleTime })
 export const seriesQuery = (id: number) =>
   queryOptions({ queryKey: ['series', id], queryFn: () => api.seriesDetail(id), staleTime })
+// 本地先给旧的、后台在更新时，过一会儿再取一次
+const untilFresh = (q: { state: { data?: { refreshing: boolean } } }) => (q.state.data?.refreshing ? 1500 : false)
+export const creditsQuery = (workId: number) =>
+  queryOptions({ queryKey: ['credits', workId], queryFn: () => api.credits(workId), staleTime, refetchInterval: untilFresh })
+export const personQuery = (id: number) =>
+  queryOptions({ queryKey: ['person', id], queryFn: () => api.person(id), staleTime, refetchInterval: untilFresh })
 export const fileQuery = (id: number) =>
   queryOptions({ queryKey: ['file', id], queryFn: () => api.fileInfo(id), staleTime })
 
@@ -27,11 +33,11 @@ export async function preloadPage(qc: QueryClient, pathname: string): Promise<vo
   const id = Number(rawId)
   try {
     if (page === '') await qc.ensureQueryData(homeQuery())
-    else if (page === 'series' && !rawId) await qc.ensureQueryData(seriesListQuery())
     else if (!(id > 0)) return
     else if (page === 'works') await qc.ensureQueryData(workQuery(id))
     else if (page === 'episodes') await qc.ensureQueryData(episodeQuery(id))
     else if (page === 'series') await qc.ensureQueryData(seriesQuery(id))
+    else if (page === 'people') await qc.ensureQueryData(personQuery(id))
     else if (page === 'play') {
       void qc.prefetchQuery(probeQuery(id)) // 大文件在慢盘上要探一会儿，不等它
       await Promise.all([play.preload(), qc.ensureQueryData(fileQuery(id))])
