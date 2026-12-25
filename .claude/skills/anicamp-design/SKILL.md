@@ -18,7 +18,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
 3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
 4. **动效走 token**：CSS 位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`，按下 `--scale-press`；弹簧等 JS 参数只来自 `web/src/lib/motion.ts`。换页动画由 `<PageStage>` 统一管，**页面里不要再写入场动画**（配对与还原的写法见 `docs/design-system.md` §4）。`prefers-reduced-motion` 下位移降为瞬时。
-5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player）；0–3 留给组件内部叠放。
+5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
 
 ## 常用取值
 
@@ -36,8 +36,9 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
 - 一排互斥选项 → `<Pills>`；展开收起 → `<Collapse>`
 - 图标 → `<Icon>`，不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
+- 从一列里选一个 → `<Select>`（不用原生 `<select>`；播放器里传 `container={playerRef}`）
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
-- 一次性反馈 → `useToast().push(msg, kind)`
+- 一次性反馈 → `useToast().push(msg, kind)`；页面上已经显示的结果（设置页保存条的「所有改动已保存」）不再弹一遍
 
 ## 文案
 
