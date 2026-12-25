@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Episode } from '../api/types'
 import { epLabel, episodeTitle, formatBytes } from '../lib/format'
+import { Select } from './Select'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
@@ -57,21 +58,15 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
               <div className="version__path mono">{f.relPath}</div>
               <div className="version__meta dim">{formatBytes(f.sizeBytes)}</div>
               <div className="version__actions">
-                <select
-                  className="select"
+                <Select
                   aria-label="改绑到"
-                  value={target[f.id] ?? ''}
-                  onChange={(e) => setTarget((t) => ({ ...t, [f.id]: Number(e.target.value) }))}
-                >
-                  <option value="">改绑到…</option>
-                  {episodes
+                  value={target[f.id] ?? 0}
+                  onChange={(id) => setTarget((t) => ({ ...t, [f.id]: id }))}
+                  options={episodes
                     .filter((e) => e.id !== f.episodeId)
-                    .map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {epLabel(e.type, e.epNo)} · {episodeTitle(e)}
-                      </option>
-                    ))}
-                </select>
+                    .map((e) => ({ value: e.id, label: `${epLabel(e.type, e.epNo)} · ${episodeTitle(e)}` }))}
+                  placeholder="改绑到…"
+                />
                 <button
                   type="button"
                   className="btn btn--subtle btn--sm"
