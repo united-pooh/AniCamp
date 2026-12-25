@@ -233,3 +233,6 @@ type Progress struct {
 	Finished    bool      `json:"finished"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
+
+// Partway 是看到一半：下次会从这里接着放（播放页从 1 秒以后才续播）。
+func (p *Progress) Partway() bool { return p != nil && !p.Finished && p.PositionSec > 1 }

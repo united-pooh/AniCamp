@@ -206,7 +206,13 @@ export const api = {
     positionSec: number
     durationSec: number
     finished: boolean
-  }) => post<{ ok: boolean; autoCollection: CollectionStatus }>('/progress', b),
+  }) =>
+    // keepalive：关掉标签页时发出的这一次也能送到
+    req<{ ok: boolean; autoCollection: CollectionStatus; coverUrl: string }>('/progress', {
+      method: 'POST',
+      body: JSON.stringify(b),
+      keepalive: true,
+    }),
   markProgress: (b: { workId: number; episodeId: number; finished: boolean }) =>
     post<{ ok: boolean; autoCollection: CollectionStatus }>('/progress/mark', b),
   resetProgress: (b: { workId: number; episodeId: number }) => post<{ ok: boolean }>('/progress/reset', b),
