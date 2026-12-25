@@ -38,6 +38,7 @@ type Entry struct {
 
 type Query struct {
 	MinLevel slog.Level
+	Mod      string // 只要这个模块的；空 = 全部
 	Text     string // 在模块、消息和字段里找（不区分大小写）
 	Since    int64  // 只要 Seq 大于它的
 	Limit    int    // 只留最新的这么多条；0 不限
@@ -261,7 +262,7 @@ func (s *Store) push(e Entry) {
 }
 
 func (e Entry) matches(q Query) bool {
-	if levelOf(e.Level) < q.MinLevel || e.Seq <= q.Since {
+	if levelOf(e.Level) < q.MinLevel || e.Seq <= q.Since || q.Mod != "" && e.Mod != q.Mod {
 		return false
 	}
 	if q.Text == "" {

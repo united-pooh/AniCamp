@@ -162,6 +162,9 @@ func (s *Service) Refresh(ctx context.Context, workID int64) (*RefreshResult, er
 	s.inflight[workID] = run
 	s.mu.Unlock()
 	res, err := s.refresh(ctx, workID)
+	if err != nil && res == nil {
+		logx.L("source").Warn("拉取发布失败", "workId", workID, "err", err)
+	}
 	s.mu.Lock()
 	run.res, run.err = res, err
 	delete(s.inflight, workID)

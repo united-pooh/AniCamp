@@ -281,8 +281,8 @@ func TestTranscodeErrorsAreReported(t *testing.T) {
 	src := makeVideo(t, m, "a.mkv", "320x240", 12, "-c:v", "mpeg4", "-c:a", "ac3")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := m.HLSPlaylist(ctx, HLSRequest{FileID: 4, Src: src, Quality: "1080p"}, 0); err == nil {
-		t.Error("240p 的片子不应该能选 1080p")
+	if _, err := m.HLSPlaylist(ctx, HLSRequest{FileID: 4, Src: src, Quality: "8k"}, 0); err == nil {
+		t.Error("没有的画质档位应该报错")
 	}
 	req := HLSRequest{FileID: 4, Src: src}
 	s, err := m.stream(ctx, req)

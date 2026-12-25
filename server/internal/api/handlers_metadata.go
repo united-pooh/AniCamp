@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -118,16 +117,15 @@ func (s *Server) metadataHandler(episodeScope bool) http.HandlerFunc {
 			writeErr(w, http.StatusNotFound, "作品不存在")
 			return
 		}
+		note(r, "replace", replace)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		res, err := s.refreshMetadata(ctx, work, replace, episodeID)
 		if err != nil {
-			logx.L("metadata").Warn("获取元数据失败", "work", work.TitleCN, "episode", episodeID, "replace", replace, "err", err)
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		logx.L("metadata").Info("获取元数据", "work", work.TitleCN, "episode", episodeID, "replace", replace,
-			"episodes", res.Episodes, "stills", res.Stills, "banner", res.Banner, "stillsError", res.StillsError)
+		note(r, "episodes", res.Episodes, "stills", res.Stills, "banner", res.Banner, "stillsError", res.StillsError)
 		writeJSON(w, http.StatusOK, res)
 	}
 }
@@ -177,7 +175,6 @@ func (s *Server) handlePutEpisodeImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ep, _ := s.st.GetEpisode(id)
-	logx.L("metadata").Info("自定义剧集剧照", "episode", id)
 	writeJSON(w, http.StatusOK, map[string]any{"coverUrl": episodeCoverURL(*ep)})
 }
 
@@ -195,7 +192,6 @@ func (s *Server) handleDeleteEpisodeImage(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	logx.L("metadata").Info("恢复剧集剧照为自动获取", "episode", id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -223,7 +219,7 @@ func (s *Server) handlePutWorkImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	logx.L("metadata").Info("自定义作品图片", "work", id, "kind", kind)
+	note(r, "kind", kind)
 	writeJSON(w, http.StatusOK, map[string]any{"version": v})
 }
 
@@ -242,7 +238,7 @@ func (s *Server) handleDeleteWorkImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	logx.L("metadata").Info("恢复作品图片为自动获取", "work", id, "kind", kind)
+	note(r, "kind", kind)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
