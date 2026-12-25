@@ -1,14 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api/client'
 import type { User } from '../api/types'
+import { meQuery } from './pageQueries'
 
 export function useAuth() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({
-    queryKey: ['me'],
-    queryFn: api.me,
-    staleTime: 30_000,
-  })
+  const { data, isLoading } = useQuery(meQuery())
 
   const setUser = (user: User | null) => {
     qc.setQueryData(['me'], { setupRequired: false, user })

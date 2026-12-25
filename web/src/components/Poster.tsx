@@ -42,7 +42,7 @@ export function Poster({
   useEffect(() => setFailures(0), [src])
   const color = accentOf(title, accent)
   const useFallback = failures === 1 || (!src && failures === 0)
-  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined)
+  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined, 'card')
   const showImage = Boolean(current)
   const isPrimary = failures === 0 && Boolean(src)
   const isBackdrop = isPrimary ? backdrop : fallbackBackdrop

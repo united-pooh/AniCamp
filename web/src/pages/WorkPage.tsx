@@ -268,7 +268,7 @@ export function WorkPage() {
           style={{ opacity: bgOpacity, y: bgY }}
         >
           {bg ? (
-            <img src={img(bg)} alt="" />
+            <img src={img(bg, hasBanner ? undefined : 'card')} alt="" />
           ) : (
             <div
               style={{

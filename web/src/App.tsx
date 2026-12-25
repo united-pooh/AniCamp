@@ -1,14 +1,16 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ApiError } from './api/client'
 import { AppShell } from './components/AppShell'
 import { PageStage } from './components/PageStage'
 import { ToastProvider } from './components/Toast'
 import { useAuth } from './lib/auth'
+import { meQuery, preloadPage } from './lib/pageQueries'
 import { HomePage } from './pages/HomePage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
 import { PendingPage } from './pages/PendingPage'
-import { PlayPage } from './pages/PlayPage'
+import { play } from './pages/play'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
 import { AccountsPage } from './pages/settings/AccountsPage'
@@ -27,9 +29,17 @@ import { WorkPage } from './pages/WorkPage'
 
 const qc = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      // 连不上才再试一次；没登录、不存在这类明确的拒绝，再试也一样，还会让刚登录的首页白等
+      retry: (failures, err) => failures < 1 && !(err instanceof ApiError && err.status < 500),
+      refetchOnWindowFocus: false,
+    },
   },
 })
+
+// 登录状态和这一页的数据一起要，不等前一个回来再发下一个；没登录时后者被拒，不影响跳去登录页
+void qc.prefetchQuery(meQuery())
+void preloadPage(qc, window.location.pathname)
 
 function RequireAuth() {
   const { isLoading, setupRequired, user } = useAuth()
@@ -109,7 +119,7 @@ export default function App() {
                     </Route>
                   </Route>
                   {/* 播放页全屏，不套侧栏 */}
-                  <Route path="/play/:fileId" element={<PlayPage />} />
+                  <Route path="/play/:fileId" element={<play.Page />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
