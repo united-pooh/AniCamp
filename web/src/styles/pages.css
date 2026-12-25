@@ -899,6 +899,7 @@
 .player__field .select {
   height: 32px;
   min-width: 160px;
+  max-width: min(320px, 60vw);
 }
 
 .player__markrow {
@@ -1755,7 +1756,8 @@
   gap: var(--space-2);
 }
 
-.sources__form .input {
+.sources__form .input,
+.sources__form .select {
   flex: 1 1 240px;
 }
 

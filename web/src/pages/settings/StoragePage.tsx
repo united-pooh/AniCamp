@@ -1,4 +1,5 @@
 import { api } from '../../api/client'
+import { Select } from '../../components/Select'
 import { useToast } from '../../components/Toast'
 import { relativeTime } from '../../lib/format'
 import { useStickyMutation } from '../../lib/stickyMutation'
@@ -64,18 +65,12 @@ export function StoragePage() {
           <label className="field__label" htmlFor="dl-active">
             下发到
           </label>
-          <select
+          <Select
             id="dl-active"
-            className="select"
             value={form.downloaders.active}
-            onChange={(e) => setDl({ active: e.target.value })}
-          >
-            {form.available.map((n) => (
-              <option key={n} value={n}>
-                {n === 'fake' ? '演示（不会真的下载）' : n}
-              </option>
-            ))}
-          </select>
+            onChange={(active) => setDl({ active })}
+            options={form.available.map((n) => ({ value: n, label: n === 'fake' ? '演示（不会真的下载）' : n }))}
+          />
         </div>
 
         <div className="formgrid">

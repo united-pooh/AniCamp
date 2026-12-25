@@ -8,6 +8,7 @@ import { api, hlsUrl, streamUrl, subtitleUrl } from '../api/client'
 import type { SkipSegment } from '../api/types'
 import { MediaSpec, codecName } from '../components/MediaSpec'
 import { PlayerButton } from '../components/PlayerButton'
+import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
@@ -442,7 +443,7 @@ export function PlayPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (e.target instanceof Element && e.target.closest('input, .select, .select__layer')) return
       switch (e.key) {
         case ' ':
         case 'k':
@@ -790,29 +791,25 @@ export function PlayPage() {
             <div className="player__panel">
               <label className="player__field">
                 <span>字幕</span>
-                <select className="select" value={activeSub} onChange={(e) => setSub(e.target.value)}>
-                  <option value="">关闭</option>
-                  {subs.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  value={activeSub}
+                  onChange={setSub}
+                  options={[{ value: '', label: '关闭' }, ...subs.map((s) => ({ value: s.key, label: s.label }))]}
+                  container={playerRef}
+                />
               </label>
               {audioTracks.length > 1 && (
                 <label className="player__field">
                   <span>音轨</span>
-                  <select
-                    className="select"
+                  <Select
                     value={audio}
-                    onChange={(e) => switchSource({ audio: Number(e.target.value) })}
-                  >
-                    {audioTracks.map((t) => (
-                      <option key={t.index} value={t.index}>
-                        {t.title || t.language || `音轨 ${t.index + 1}`} · {t.codec}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(index) => switchSource({ audio: index })}
+                    options={audioTracks.map((t) => ({
+                      value: t.index,
+                      label: `${t.title || t.language || `音轨 ${t.index + 1}`} · ${t.codec}`,
+                    }))}
+                    container={playerRef}
+                  />
                 </label>
               )}
               {subs.length === 0 && <span className="player__hint">没有可用的字幕</span>}

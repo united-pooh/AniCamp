@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Series } from '../api/types'
+import { Select } from './Select'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
@@ -106,20 +107,18 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
                   {d?.refreshing ? ' · 正在从蜜柑拉取字幕组…' : ''}
                 </span>
               </div>
-              <select
-                className="select"
+              <Select
                 value={groups[w.id] ?? ''}
-                onChange={(e) => setGroups((g) => ({ ...g, [w.id]: e.target.value }))}
+                onChange={(sg) => setGroups((g) => ({ ...g, [w.id]: sg }))}
+                options={[
+                  { value: '', label: '每集挑最合适的版本' },
+                  ...[...new Set([w.subgroupPref, ...subgroups].filter(Boolean))].map((sg) => ({
+                    value: sg,
+                    label: sg === w.subgroupPref ? `${sg}（偏好）` : sg,
+                  })),
+                ]}
                 aria-label={`${w.titleCn} 的字幕组`}
-              >
-                <option value="">每集挑最合适的版本</option>
-                {[...new Set([w.subgroupPref, ...subgroups].filter(Boolean))].map((sg) => (
-                  <option key={sg} value={sg}>
-                    {sg}
-                    {sg === w.subgroupPref ? '（偏好）' : ''}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           )
         })}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import type { ConvertRule, TranscodeTarget } from '../../api/types'
+import { Select } from '../../components/Select'
 import { useToast } from '../../components/Toast'
 import { formatBytes } from '../../lib/format'
 import { tierLabel } from '../../lib/playback'
@@ -14,19 +15,24 @@ const SOURCES: { id: string; label: string }[] = [
   { id: 'other', label: '其它' },
 ]
 
-const RULES: { id: ConvertRule; label: string }[] = [
-  { id: 'auto', label: '放不了才转' },
-  { id: 'always', label: '总是转' },
-  { id: 'never', label: '从不转' },
+const TARGETS: { value: TranscodeTarget; label: string }[] = [
+  { value: 'h264', label: 'H.264（兼容性最好）' },
+  { value: 'hevc', label: 'HEVC（更省流量，转得慢）' },
 ]
 
-const PRESETS: { id: string; label: string }[] = [
-  { id: 'ultrafast', label: '极快（画面最差）' },
-  { id: 'superfast', label: '很快' },
-  { id: 'veryfast', label: '较快（推荐）' },
-  { id: 'faster', label: '均衡' },
-  { id: 'fast', label: '偏画质' },
-  { id: 'medium', label: '画质优先（最慢）' },
+const RULES: { value: ConvertRule; label: string }[] = [
+  { value: 'auto', label: '放不了才转' },
+  { value: 'always', label: '总是转' },
+  { value: 'never', label: '从不转' },
+]
+
+const PRESETS: { value: string; label: string }[] = [
+  { value: 'ultrafast', label: '极快（画面最差）' },
+  { value: 'superfast', label: '很快' },
+  { value: 'veryfast', label: '较快（推荐）' },
+  { value: 'faster', label: '均衡' },
+  { value: 'fast', label: '偏画质' },
+  { value: 'medium', label: '画质优先（最慢）' },
 ]
 
 /** 一集按 24 分钟算，最多多大。 */
@@ -91,15 +97,7 @@ export function FFmpegPage() {
           <label className="field__label" htmlFor="tc-target">
             转换成
           </label>
-          <select
-            id="tc-target"
-            className="select"
-            value={form.target}
-            onChange={(e) => set({ target: e.target.value as TranscodeTarget })}
-          >
-            <option value="h264">H.264（兼容性最好）</option>
-            <option value="hevc">HEVC（更省流量，转得慢）</option>
-          </select>
+          <Select id="tc-target" value={form.target} onChange={(target) => set({ target })} options={TARGETS} />
         </div>
         <table className="probe tcrules" aria-label="各种来源格式的转换规则">
           <tbody>
@@ -109,18 +107,12 @@ export function FFmpegPage() {
                   <label htmlFor={`tc-rule-${s.id}`}>{s.label}</label>
                 </td>
                 <td>
-                  <select
+                  <Select
                     id={`tc-rule-${s.id}`}
-                    className="select"
                     value={form.rules[s.id]}
-                    onChange={(e) => set({ rules: { ...form.rules, [s.id]: e.target.value as ConvertRule } })}
-                  >
-                    {RULES.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(rule) => set({ rules: { ...form.rules, [s.id]: rule } })}
+                    options={RULES}
+                  />
                 </td>
               </tr>
             ))}
@@ -134,22 +126,16 @@ export function FFmpegPage() {
           <label className="field__label" htmlFor="tc-default">
             默认画质
           </label>
-          <select
+          <Select
             id="tc-default"
-            className="select"
             value={form.defaultQuality}
-            onChange={(e) => set({ defaultQuality: e.target.value })}
-          >
-            <option value="auto">自动</option>
-            <option value="original">原画</option>
-            {form.qualities
-              .filter((q) => q.enabled)
-              .map((q) => (
-                <option key={q.id} value={q.id}>
-                  {tierLabel(q)}
-                </option>
-              ))}
-          </select>
+            onChange={(defaultQuality) => set({ defaultQuality })}
+            options={[
+              { value: 'auto', label: '自动' },
+              { value: 'original', label: '原画' },
+              ...form.qualities.filter((q) => q.enabled).map((q) => ({ value: q.id, label: tierLabel(q) })),
+            ]}
+          />
         </div>
         <table className="probe tcrules" aria-label="画质档位">
           <tbody>
@@ -195,13 +181,7 @@ export function FFmpegPage() {
             <label className="field__label" htmlFor="tc-preset">
               编码速度
             </label>
-            <select id="tc-preset" className="select" value={form.preset} onChange={(e) => set({ preset: e.target.value })}>
-              {PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <Select id="tc-preset" value={form.preset} onChange={(preset) => set({ preset })} options={PRESETS} />
           </div>
           <div className="field">
             <label className="field__label" htmlFor="tc-threads">
