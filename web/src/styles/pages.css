@@ -1571,6 +1571,17 @@ body:has(.settings__save) .toasts {
   height: 34px;
 }
 
+/* 手机上一行放不下，字幕组换到作品名下面 */
+@media (max-width: 767px) {
+  .batchrow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .batchrow .select {
+    grid-column: 2;
+  }
+}
+
 .range {
   display: flex;
   align-items: center;
