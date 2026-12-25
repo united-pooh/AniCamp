@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -80,17 +81,6 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 
 // ---- E1 探测 / 转码 ----
 
-// probeDTO 是探测结果加上「如果转码，会怎么转」。transcode 总会带上，前端按当前播放方式决定显不显示。
-type probeDTO struct {
-	*media.ProbeInfo
-	Transcode transcodeDTO `json:"transcode"`
-}
-
-type transcodeDTO struct {
-	media.TranscodePlan
-	Command string `json:"command"` // 给人看的 ffmpeg 命令，路径已换成占位符
-}
-
 func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -107,33 +97,48 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
-	plan := media.BuildTranscodePlan(info, audio)
-	writeJSON(w, http.StatusOK, probeDTO{
-		ProbeInfo: info,
-		Transcode: transcodeDTO{TranscodePlan: plan, Command: "ffmpeg " + strings.Join(plan.DisplayArgs(), " ")},
-	})
+	writeJSON(w, http.StatusOK, struct {
+		*media.ProbeInfo
+		Playback media.PlaybackOptions `json:"playback"`
+	}{info, s.media.PlaybackOptions(info)})
 }
 
-// handleHLSStatus 报告转码进度（播放信息面板的「已转码到哪」）。只读，不会触发转码。
+func hlsRequest(r *http.Request, id int64, full string) media.HLSRequest {
+	q := r.URL.Query()
+	audio, _ := strconv.Atoi(q.Get("audio"))
+	return media.HLSRequest{FileID: id, Src: full, Audio: audio, Quality: q.Get("q"), Target: q.Get("target"), Key: q.Get("k")}
+}
+
+// handleHLSStatus 报告这一路转码的规格与进度（播放信息面板用），参数和 handleHLS 一样。只读，不会触发转码。
 func (s *Server) handleHLSStatus(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
-	writeJSON(w, http.StatusOK, s.media.HLSStatus(id, audio))
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	st, err := s.media.HLSStatus(r.Context(), hlsRequest(r, id, full))
+	if err != nil {
+		writeErr(w, hlsStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
+// handleHLS 按需转码：index.m3u8 播放列表、init.mp4 初始化段、segNNNNN.m4s 分片。
+// 查询参数：audio 音轨、q 画质、target 目标编码、t 起播秒数（只用于播放列表）、k 缓存键。
 func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	name := r.PathValue("name")
-	if name != "index.m3u8" && !(strings.HasPrefix(name, "seg") && strings.HasSuffix(name, ".ts") && !strings.ContainsAny(name, "/\\")) {
+	name, seg := r.PathValue("name"), media.ParseSegName(r.PathValue("name"))
+	if name != "index.m3u8" && name != "init.mp4" && seg < 0 {
 		writeErr(w, http.StatusBadRequest, "分片名无效")
 		return
 	}
@@ -142,29 +147,82 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	audio, _ := strconv.Atoi(r.URL.Query().Get("audio"))
-	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-	defer cancel()
-	dir, err := s.media.HLSPath(ctx, id, full, audio)
+	q, req := r.URL.Query(), hlsRequest(r, id, full)
+
+	w.Header().Set("Cache-Control", "no-cache")
+	var target string
+	switch {
+	case name == "index.m3u8":
+		at, _ := strconv.ParseFloat(q.Get("t"), 64)
+		list, err := s.media.HLSPlaylist(r.Context(), req, at)
+		if err != nil {
+			writeErr(w, hlsStatus(err), err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+		_, _ = io.WriteString(w, list)
+		return
+	case name == "init.mp4":
+		at, _ := strconv.Atoi(q.Get("at"))
+		target, err = s.media.HLSInit(r.Context(), req, at)
+	default:
+		target, err = s.media.HLSSegment(r.Context(), req, seg)
+	}
 	if err != nil {
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		writeErr(w, hlsStatus(err), err.Error())
 		return
 	}
-	target := filepath.Join(dir, name)
-	if name != "index.m3u8" {
-		// 分片可能还在生成：稍等一下
-		for i := 0; i < 60; i++ {
-			if info, err := os.Stat(target); err == nil && info.Size() > 0 {
-				break
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-		w.Header().Set("Content-Type", "video/mp2t")
-	} else {
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		w.Header().Set("Cache-Control", "no-cache")
-	}
+	w.Header().Set("Content-Type", "video/mp4")
 	http.ServeFile(w, r, target)
+}
+
+// hlsStatus：只有「再等等可能就好」的情况给 5xx，播放器会重试；其余给 4xx，直接报错。
+func hlsStatus(err error) int {
+	switch {
+	case errors.Is(err, media.ErrNoSegment):
+		return http.StatusNotFound
+	case errors.Is(err, media.ErrStaleStream):
+		return http.StatusGone
+	case errors.Is(err, media.ErrTranscodeSlow), errors.Is(err, context.Canceled):
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusUnprocessableEntity
+}
+
+// ---- A4 转码设置（设置 → FFmpeg）----
+
+func (s *Server) handleGetTranscode(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":   s.media.TranscodeConfig(),
+		"defaults": media.DefaultTranscodeConfig(),
+		"ffmpeg":   s.media.FFmpegStatus(r.Context()),
+		"cache":    s.media.HLSCacheUsage(),
+	})
+}
+
+func (s *Server) handlePutTranscode(w http.ResponseWriter, r *http.Request) {
+	var c media.TranscodeConfig
+	if err := readJSON(r, &c); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	c = c.WithDefaults()
+	if err := c.Validate(); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.st.SetJSON(media.TranscodeSettingKey, c); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	go s.media.PruneHLS() // 上限可能调小了
+	s.handleGetTranscode(w, r)
+}
+
+func (s *Server) handleClearTranscodeCache(w http.ResponseWriter, r *http.Request) {
+	before := s.media.HLSCacheUsage()
+	after := s.media.ClearHLS()
+	writeJSON(w, http.StatusOK, map[string]any{"cache": after, "freed": before.Bytes - after.Bytes})
 }
 
 // ---- E5 字幕 ----

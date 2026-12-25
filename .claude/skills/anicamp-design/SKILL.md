@@ -35,6 +35,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
 - 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
 - 一排互斥选项 → `<Pills>`；展开收起 → `<Collapse>`
+- 图标 → `<Icon>`，不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
 - 一次性反馈 → `useToast().push(msg, kind)`
 

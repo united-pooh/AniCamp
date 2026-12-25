@@ -18,6 +18,8 @@ import type {
   Settings,
   SkipSegment,
   Task,
+  TranscodeConfig,
+  TranscodeInfo,
   User,
   Work,
   WorkDetail,
@@ -78,6 +80,9 @@ export const api = {
   testDownloader: (name: string) => post<{ ok: boolean; error?: string }>('/downloaders/test', { name }),
   testProxy: (proxy?: Proxy) => post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy }),
   diagnostics: () => req<Diagnostics>('/diagnostics'),
+  transcode: () => req<TranscodeInfo>('/transcode'),
+  putTranscode: (b: TranscodeConfig) => put<TranscodeInfo>('/transcode', b),
+  clearTranscodeCache: () => del<{ cache: TranscodeInfo['cache']; freed: number }>('/transcode/cache'),
   syncCatalog: () => post<{ started: boolean }>('/catalog/sync'),
   verifyLibrary: () =>
     post<{
@@ -164,8 +169,11 @@ export const api = {
     req<{ ok: boolean }>(`/tasks/${id}?deleteFiles=${deleteFiles}`, { method: 'DELETE' }),
 
   fileInfo: (id: number) => req<FileInfo>(`/files/${id}`),
-  probe: (id: number, audio = 0) => req<MediaProbe>(`/files/${id}/probe?audio=${audio}`),
-  hlsStatus: (id: number, audio = 0) => req<HLSState>(`/files/${id}/hls-status?audio=${audio}`),
+  probe: (id: number) => req<MediaProbe>(`/files/${id}/probe`),
+  hlsStatus: (id: number, o: { audio: number; quality: string; target: string; key: string }) =>
+    req<HLSState>(
+      `/files/${id}/hls-status?${new URLSearchParams({ audio: String(o.audio), q: o.quality, target: o.target, k: o.key })}`,
+    ),
   episode: (id: number) => req<EpisodeDetail>(`/episodes/${id}`),
   skips: (id: number, duration: number) =>
     req<{ segments: SkipSegment[]; autoSkip: boolean }>(`/files/${id}/skips?duration=${Math.round(duration)}`),
@@ -192,6 +200,13 @@ export const api = {
 }
 
 export const streamUrl = (fileId: number) => `/api/v1/files/${fileId}/stream`
-export const hlsUrl = (fileId: number, audio = 0) => `/api/v1/files/${fileId}/hls/index.m3u8?audio=${audio}`
+/** at 是起播秒数：服务端从那附近开始转，不白转片头。 */
+export const hlsUrl = (fileId: number, o: { audio: number; quality: string; target: string; at: number }) =>
+  `/api/v1/files/${fileId}/hls/index.m3u8?${new URLSearchParams({
+    audio: String(o.audio),
+    q: o.quality,
+    target: o.target,
+    t: o.at.toFixed(1),
+  })}`
 export const subtitleUrl = (fileId: number, track: string) => `/api/v1/files/${fileId}/subtitles/${track}`
 export const backupUrl = (name: string) => `/api/v1/backups/${encodeURIComponent(name)}`

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useOutletContext } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { Settings } from '../../api/types'
+import type { Settings, TranscodeConfig } from '../../api/types'
 
 export type SettingsCtx = {
   form: Settings
@@ -9,6 +9,9 @@ export type SettingsCtx = {
   saved: Settings
   set: (patch: Partial<Settings>) => void
   setDl: (patch: Partial<Settings['downloaders']>) => void
+  /** 「FFmpeg」页的表单；没打开过那一页时是 null */
+  transcode: TranscodeConfig | null
+  setTranscode: (patch: Partial<TranscodeConfig>) => void
 }
 
 export const useSettingsForm = () => useOutletContext<SettingsCtx>()

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { EXIT, SPRING } from '../lib/motion'
 import { pressPoint } from '../lib/pressPoint'
+import { Icon } from './Icon'
 
 type SheetProps = {
   open: boolean
@@ -81,7 +82,7 @@ export function Sheet({ open, onClose, title, subtitle, children, footer, center
                 {subtitle && <p className="sheet__subtitle">{subtitle}</p>}
               </div>
               <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
-                ✕
+                <Icon name="close" />
               </button>
             </header>
             <div className="sheet__body">{children}</div>
