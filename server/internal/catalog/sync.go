@@ -28,6 +28,7 @@ type Syncer struct {
 
 	mu      sync.Mutex
 	running bool
+	again   bool // 这一轮结束后马上再跑一轮
 	state   SyncState
 
 	slots chan struct{} // 导入条目时同时在途的 bgm 请求
@@ -67,11 +68,12 @@ func (s *Syncer) setProgress(p string) {
 }
 
 // Start 后台定时同步：启动时若从未同步或已过 12 小时就跑一次，之后每 12 小时一次。
+// 还没有用户时不跑：这时代理还没填，由首次设置来触发。
 func (s *Syncer) Start(ctx context.Context) {
 	go func() {
 		last, _ := s.st.GetSetting("catalogSyncedAt")
 		t, _ := time.Parse(time.RFC3339, last)
-		if t.IsZero() || time.Since(t) > 12*time.Hour {
+		if (t.IsZero() || time.Since(t) > 12*time.Hour) && s.hasUsers() {
 			s.runLogged(ctx)
 		}
 		ticker := time.NewTicker(12 * time.Hour)
@@ -81,10 +83,17 @@ func (s *Syncer) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.runLogged(ctx)
+				if s.hasUsers() {
+					s.runLogged(ctx)
+				}
 			}
 		}
 	}()
+}
+
+func (s *Syncer) hasUsers() bool {
+	n, err := s.st.CountUsers()
+	return err == nil && n > 0
 }
 
 // Trigger 手动触发一次同步（设置页「立即同步」）。已在跑时直接返回。
@@ -99,21 +108,51 @@ func (s *Syncer) Trigger(ctx context.Context) bool {
 	return true
 }
 
-func (s *Syncer) runLogged(ctx context.Context) {
-	n, err := s.SyncSeason(ctx)
-	if err != nil {
-		logx.L("catalog").Warn("元数据同步失败", "err", err)
-	} else {
-		logx.L("catalog").Info("元数据同步完成", "works", n)
+// ProxyChanged 换了代理后调用：放送表已经同步好的不用再来一遍，否则用新代理重新同步。
+// 正在跑的那一轮用的是旧代理，等它结束马上再跑一轮。
+func (s *Syncer) ProxyChanged(ctx context.Context) {
+	synced, _ := s.st.GetSetting("catalogSyncedAt")
+	s.mu.Lock()
+	running := s.running
+	if running {
+		s.again = true
+	}
+	needed := synced == "" || s.state.LastErr != ""
+	s.mu.Unlock()
+	if !running && needed {
+		go s.runLogged(ctx)
 	}
 }
+
+func (s *Syncer) runLogged(ctx context.Context) {
+	for {
+		n, err := s.SyncSeason(ctx)
+		if errors.Is(err, errSyncing) {
+			return
+		}
+		if err != nil {
+			logx.L("catalog").Warn("元数据同步失败", "err", err)
+		} else {
+			logx.L("catalog").Info("元数据同步完成", "works", n)
+		}
+		s.mu.Lock()
+		again := s.again
+		s.again = false
+		s.mu.Unlock()
+		if !again || ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+var errSyncing = errors.New("同步已在进行")
 
 // SyncSeason 同步当季放送表里的全部作品。返回放送中作品数。
 func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
-		return 0, errors.New("同步已在进行")
+		return 0, errSyncing
 	}
 	s.running = true
 	s.state.Progress = "读取 bangumi-data"
@@ -191,10 +230,10 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	wg.Wait()
 	count = len(airing)
 
-	// 不在放送表里的「放送中」作品：完结了。
+	// 不在放送表里的「放送中」作品：完结了。还在表里、只是这次没取到的不算。
 	prev, _ := s.st.ListWorks(store.WorkFilter{Airing: true})
 	for _, w := range prev {
-		if !airing[w.ID] && w.BgmSubjectID > 0 {
+		if w.BgmSubjectID > 0 && !seen[w.BgmSubjectID] {
 			_ = s.st.SetWorkStatus(w.ID, "FINISHED")
 		}
 	}

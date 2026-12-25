@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -29,7 +31,70 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"setupRequired": false, "user": nil})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"setupRequired": false, "user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"setupRequired": false, "user": u, "setupStep": s.setupStep(u)})
+}
+
+// 首次设置走到哪一步，存在设置表里；空 = 已经做完（升级上来的旧数据没有这一项）。
+const (
+	setupStepKey    = "setupStep"
+	setupProxy      = "proxy"
+	setupDownloader = "downloader"
+)
+
+func (s *Server) setupStep(u *store.User) string {
+	if !u.IsAdmin {
+		return ""
+	}
+	step, _ := s.st.GetSetting(setupStepKey)
+	return step
+}
+
+// handleSetupNext 做完或跳过当前这一步。报上来的步骤和当前进度对不上时不推进，连点或开两个页面都不会跳步。
+func (s *Server) handleSetupNext(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Step    string `json:"step"`
+		Skipped bool   `json:"skipped"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	cur := s.setupStep(userFrom(r.Context()))
+	if cur == "" || req.Step != cur {
+		note(r, "step", req.Step, "result", "进度没变")
+		writeJSON(w, http.StatusOK, map[string]any{"setupStep": cur})
+		return
+	}
+	name, next := "网络代理", setupDownloader
+	if cur == setupDownloader {
+		name, next = "下载器", ""
+	}
+	result := "已保存"
+	if req.Skipped {
+		result = "跳过"
+	}
+	note(r, "step", name, "result", result)
+	if err := s.st.SetSetting(setupStepKey, next); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if cur == setupProxy {
+		s.syncer.Trigger(context.Background())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"setupStep": next})
+}
+
+// ensureWritable 建好目录并试写一个文件：目录存在但没有写入权限时，等到入库才失败就晚了。
+func ensureWritable(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".anicamp-*")
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }
 
 type setupReq struct {
@@ -64,28 +129,28 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请填写归档根目录")
 		return
 	}
-	if err := os.MkdirAll(req.ArchiveRoot, 0o755); err != nil {
+	if err := ensureWritable(req.ArchiveRoot); err != nil {
 		writeErr(w, http.StatusBadRequest, "归档根目录不可用："+err.Error())
 		return
 	}
 
-	u, err := s.st.CreateUser(req.Username, req.Password, true)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "创建管理员失败："+err.Error())
+	u, err := s.st.CreateFirstAdmin(req.Username, req.Password, map[string]string{
+		"archiveRoot": req.ArchiveRoot,
+		setupStepKey:  setupProxy,
+	})
+	if errors.Is(err, store.ErrHasUsers) {
+		writeErr(w, http.StatusConflict, "已完成首次设置")
 		return
 	}
-	if err := s.st.SetSetting("archiveRoot", req.ArchiveRoot); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "创建管理员失败："+err.Error())
 		return
 	}
 	if err := s.setSession(w, u.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-
-	// 首次设置后立刻同步一次当季放送表（之前可能因为还没用户而跳过）。
-	s.syncer.Trigger(context.Background())
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "setupStep": setupProxy})
 }
 
 type loginReq struct {
@@ -109,7 +174,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "setupStep": s.setupStep(u)})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -277,20 +342,48 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ReloadDownloaders()
 	s.ReloadProxy()
-	note(r, "changed", settingsChanges(before, s.loadSettings()))
+	after := s.loadSettings()
+	if before.Proxy != after.Proxy {
+		s.syncer.ProxyChanged(context.Background())
+	}
+	note(r, "changed", settingsChanges(before, after))
 	s.handleGetSettings(w, r)
 }
 
+func checkDownloaderURL(raw string) error {
+	if u, err := url.Parse(raw); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("地址要带协议，例如 http://127.0.0.1:8080")
+	}
+	return nil
+}
+
+// handleTestDownloader 试连下载器。
 func (s *Server) handleTestDownloader(w http.ResponseWriter, r *http.Request) {
+	// 带上连接信息就测这一份（可能还没保存），不带就测已经保存的
 	var req struct {
-		Name string `json:"name"`
+		Name  string         `json:"name"`
+		QBit  *qbitSettings  `json:"qbittorrent"`
+		Aria2 *aria2Settings `json:"aria2"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
 	note(r, "downloader", req.Name)
-	adapter, err := s.reg.Get(req.Name)
+	var adapter downloader.Adapter
+	var err error
+	switch {
+	case req.Name == "qbittorrent" && req.QBit != nil:
+		if err = checkDownloaderURL(req.QBit.URL); err == nil {
+			adapter = downloader.NewQBit(req.QBit.URL, req.QBit.Username, req.QBit.Password)
+		}
+	case req.Name == "aria2" && req.Aria2 != nil:
+		if err = checkDownloaderURL(req.Aria2.URL); err == nil {
+			adapter = downloader.NewAria2(req.Aria2.URL, req.Aria2.Secret)
+		}
+	default:
+		adapter, err = s.reg.Get(req.Name)
+	}
 	if err != nil {
 		note(r, "result", err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})

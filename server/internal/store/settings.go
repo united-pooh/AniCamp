@@ -38,12 +38,11 @@ func (s *Store) GetSetting(key string) (string, error) {
 	return v, err
 }
 
+const upsertSetting = `INSERT INTO settings (key, value) VALUES (?,?)
+	ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+
 func (s *Store) SetSetting(key, value string) error {
-	_, err := s.db.Exec(
-		`INSERT INTO settings (key, value) VALUES (?,?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		key, value,
-	)
+	_, err := s.db.Exec(upsertSetting, key, value)
 	return err
 }
 

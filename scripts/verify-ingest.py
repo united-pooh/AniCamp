@@ -65,6 +65,8 @@ def wait(what, fn, timeout):
 
 
 api("POST", "/auth/setup", {"username": "ingest", "password": "ingest123", "archiveRoot": "/data/archive"})
+for step in ("proxy", "downloader"):  # 代理这一步做完才开始同步放送表
+    api("POST", "/setup/next", {"step": step, "skipped": True})
 ok("首次设置完成")
 
 # 等 bgm 同步，挑一部至少有两集正片的真实作品
