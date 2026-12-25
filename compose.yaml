@@ -18,6 +18,8 @@ services:
       - "8080:8080"
     environment:
       TZ: Asia/Shanghai
+      # 镜像自带 ffmpeg；想换成自己编译好的，把所在目录挂进来再指过去
+      # ANICAMP_FFMPEG_DIR: /opt/ffmpeg
     volumes:
       - ./deploy/config:/config # 数据库、缓存（封面 / 转码 / 字幕）、备份
       - /path/to/anime:/data/archive # 归档根：改成宿主机上的番剧目录

@@ -365,12 +365,43 @@ export type Track = { index: number; codec: string; language: string; title: str
 export type MediaProbe = {
   container: string
   videoCodec: string
+  codecString: string
+  pixFmt: string
   width: number
   height: number
+  bitrateKbps: number
   duration: number
   audio: Track[]
   subtitles: Track[]
   directLikely: boolean
+  playback: {
+    rule: ConvertRule
+    target: TranscodeTarget
+    defaultQuality: string
+    qualities: { id: string; height: number; videoKbps: number }[]
+    copyVideo: boolean
+  }
+}
+
+export type TranscodeTarget = 'h264' | 'hevc'
+export type ConvertRule = 'auto' | 'always' | 'never'
+
+export type TranscodeConfig = {
+  target: TranscodeTarget
+  rules: Record<string, ConvertRule>
+  defaultQuality: string
+  qualities: { id: string; height: number; videoKbps: number; enabled: boolean }[]
+  preset: string
+  threads: number
+  audioKbps: number
+  cacheLimitGB: number
+}
+
+export type TranscodeInfo = {
+  config: TranscodeConfig
+  defaults: TranscodeConfig
+  ffmpeg: { path: string; probe: string; version: string; encoders: Record<TranscodeTarget, boolean> }
+  cache: { bytes: number; entries: number }
 }
 
 export type SkipSegment = {

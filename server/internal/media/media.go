@@ -44,21 +44,49 @@ type Service struct {
 	stillsAt   map[int64]time.Time
 	aniskipAt  map[int64]time.Time
 	fpRunning  map[int64]bool
-	hls        map[string]*hlsJob
+	probes     map[string]*ProbeInfo
+	hls        map[string]*hlsStream
 	coverLocks map[int64]*sync.Mutex
+
+	runMu   sync.Mutex // 启动 / 停掉 ffmpeg 时持有
+	pruneMu sync.Mutex
+
+	keyMu    sync.Mutex
+	keyCache map[string][]float64
 }
 
 func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir string, tmdbKey func() string) *Service {
 	m := &Service{
 		st: st, hub: hub, status: status, cacheDir: cacheDir, tmdbKey: tmdbKey,
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
-		hls: map[string]*hlsJob{}, coverLocks: map[int64]*sync.Mutex{},
-		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p",
+		probes: map[string]*ProbeInfo{}, hls: map[string]*hlsStream{}, coverLocks: map[int64]*sync.Mutex{},
+		keyCache: map[string][]float64{},
+		tmdbAPI:  "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p",
 	}
-	m.ffmpeg, _ = exec.LookPath("ffmpeg")
-	m.ffprobe, _ = exec.LookPath("ffprobe")
-	m.fpcalc, _ = exec.LookPath("fpcalc")
+	m.ffmpeg, m.ffprobe, m.fpcalc = findTool("ffmpeg"), findTool("ffprobe"), findTool("fpcalc")
 	return m
+}
+
+// findTool 找现成编译好的外部程序：ANICAMP_FFMPEG_DIR 指定的目录 → AniCamp 程序所在目录 → 系统 PATH。
+// 路径只能由部署的人决定，不放进网页设置：能改路径就等于能在服务器上执行任意程序。
+func findTool(name string) string {
+	dirs := []string{os.Getenv("ANICAMP_FFMPEG_DIR")}
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Dir(exe))
+	}
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		if dir, err := filepath.Abs(dir); err == nil {
+			// 带路径分隔符时 LookPath 只看这个文件（Windows 会自动补 .exe）
+			if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+				return p
+			}
+		}
+	}
+	p, _ := exec.LookPath(name)
+	return p
 }
 
 // Tools 汇报本机工具是否可用（G4 诊断）。
@@ -268,6 +296,11 @@ func (m *Service) grabFrame(ctx context.Context, src, dst string, at float64) er
 		return fmt.Errorf("截帧失败：%v %s", err, strings.TrimSpace(string(out)))
 	}
 	return os.Rename(tmp, dst)
+}
+
+func shortHash(s string) string {
+	sum := sha1.Sum([]byte(s))
+	return hex.EncodeToString(sum[:8])
 }
 
 func fileExists(p string) bool {

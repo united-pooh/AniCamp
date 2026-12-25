@@ -14,6 +14,12 @@ export type IconName =
   | 'fullscreen'
   | 'fullscreen-exit'
   | 'chevron-down'
+  | 'chevron-left'
+  | 'chevron-right'
+  | 'close'
+  | 'pause'
+  | 'back-10'
+  | 'forward-10'
 
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5',
@@ -23,12 +29,21 @@ const PATHS: Record<IconName, string> = {
   settings:
     'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5a8 8 0 0 1-.1 1l2 1.6-2 3.4-2.3-.9a8 8 0 0 1-1.7 1l-.4 2.4h-4l-.4-2.4a8 8 0 0 1-1.7-1l-2.3.9-2-3.4 2-1.6a8 8 0 0 1 0-2l-2-1.6 2-3.4 2.3.9a8 8 0 0 1 1.7-1L10.6 1h4l.4 2.4a8 8 0 0 1 1.7 1l2.3-.9 2 3.4-2 1.6c.1.3.1.7.1 1Z',
   play: 'M7 4.5v15l12-7.5-12-7.5Z',
-  volume: 'M4 9v6h4l5 4V5L8 9H4Zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4Zm-2.5-8.5v2a7 7 0 0 1 0 13v2a9 9 0 0 0 0-17Z',
+  volume: 'M4 9v6h4l5 4V5L8 9H4ZM16.2 9.2a4 4 0 0 1 0 5.6M18.8 6.6a7.6 7.6 0 0 1 0 10.8',
   mute: 'M4 9v6h4l5 4V5L8 9H4Zm16 0-5 6m0-6 5 6',
   fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   'fullscreen-exit': 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   plus: 'M12 5v14M5 12h14',
   'chevron-down': 'M6.5 9.5 12 15l5.5-5.5',
+  'chevron-left': 'M14.5 6 8.5 12l6 6',
+  'chevron-right': 'M9.5 6l6 6-6 6',
+  close: 'M6 6l12 12M18 6 6 18',
+  pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
+  // 带「10」的环形箭头：后退 / 前进 10 秒
+  'back-10':
+    'M4 5v4.5h4.5M4.4 9.3A8.5 8.5 0 1 1 3.5 13M8.7 11.4l1.6-1v5.4M14.1 10.4a1.5 1.5 0 0 1 1.5 1.5v2.4a1.5 1.5 0 0 1-3 0v-2.4a1.5 1.5 0 0 1 1.5-1.5Z',
+  'forward-10':
+    'M20 5v4.5h-4.5M19.6 9.3A8.5 8.5 0 1 0 20.5 13M8.7 11.4l1.6-1v5.4M14.1 10.4a1.5 1.5 0 0 1 1.5 1.5v2.4a1.5 1.5 0 0 1-3 0v-2.4a1.5 1.5 0 0 1 1.5-1.5Z',
   check: 'M4.5 12.5 10 18 19.5 6.5',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.5-4.5',
   logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3',

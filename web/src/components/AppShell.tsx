@@ -61,6 +61,8 @@ export function AppShell() {
             type="button"
             className="icon-btn"
             aria-label="退出登录"
+            data-tip="退出登录"
+            data-tip-align="end"
             onClick={async () => {
               await api.logout()
               navigate('/login')

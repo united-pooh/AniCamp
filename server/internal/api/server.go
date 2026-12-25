@@ -91,6 +91,9 @@ func (s *Server) routes() {
 	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
 	m.Handle("PUT /api/v1/settings", s.auth(http.HandlerFunc(s.handlePutSettings)))
+	m.Handle("GET /api/v1/transcode", s.auth(http.HandlerFunc(s.handleGetTranscode)))
+	m.Handle("PUT /api/v1/transcode", s.auth(http.HandlerFunc(s.handlePutTranscode)))
+	m.Handle("DELETE /api/v1/transcode/cache", s.auth(http.HandlerFunc(s.handleClearTranscodeCache)))
 	m.Handle("POST /api/v1/downloaders/test", s.auth(http.HandlerFunc(s.handleTestDownloader)))
 	m.Handle("POST /api/v1/proxy/test", s.auth(http.HandlerFunc(s.handleTestProxy)))
 	m.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))

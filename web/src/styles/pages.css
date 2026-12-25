@@ -693,11 +693,13 @@
 }
 
 .player__time {
+  white-space: nowrap;
   font-size: 13px;
   color: var(--on-image-dim);
 }
 
 .player__btn {
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -720,6 +722,19 @@
 .player__btn--play:hover {
   background: var(--tint-strong);
   transform: scale(1.05);
+}
+
+.player__loading {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--on-image);
+  font-size: var(--text-sm);
+  text-shadow: var(--shadow-text);
+  pointer-events: none;
 }
 
 .player__versions {
@@ -818,9 +833,14 @@
   font-size: var(--text-xs);
 }
 
+.player__hint--row {
+  flex-basis: 100%;
+}
+
 .player__version {
   height: 30px;
   padding: 0 12px;
+  white-space: nowrap;
   border-radius: var(--radius-pill);
   background: var(--tint-active);
   color: var(--on-image);
@@ -972,6 +992,53 @@
   font-size: 12.5px;
   color: var(--text-faint);
   line-height: 1.6;
+}
+
+.settings__tabs {
+  margin-bottom: var(--space-4);
+}
+
+.settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.settings__gap {
+  margin-top: var(--space-3);
+}
+
+/* 设置 → FFmpeg：左边是格式 / 画质，右边是它的规则 / 码率 */
+.tcrules td:last-child {
+  width: 260px;
+  padding-right: 0;
+}
+
+.tcrules .check input {
+  margin-left: 0;
+}
+
+.tcrules .select {
+  width: 100%;
+}
+
+.tcrules__hint {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.tcrules__kbps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+}
+
+.tcrules__kbps .input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ---------- 登录 / 首次设置 ---------- */
@@ -1685,5 +1752,19 @@
 @media (max-width: 767px) {
   .player__volrange {
     display: none;
+  }
+
+  /* 第一行播放控制，第二行菜单按钮，不互相挤 */
+  .player__row {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .player__spacer {
+    flex-basis: 100%;
+  }
+
+  .tcrules td:last-child {
+    width: 168px;
   }
 }

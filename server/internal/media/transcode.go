@@ -1,0 +1,486 @@
+package media
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// TranscodeSettingKey 是 FFmpeg 配置在 settings 表里的键。
+const TranscodeSettingKey = "transcode"
+
+// QualityOriginal 表示不降分辨率：能直放就直放，不能直放才换成目标格式。
+const QualityOriginal = "original"
+
+const (
+	TargetH264 = "h264" // MP4 · H.264 + AAC：所有浏览器都能放
+	TargetHEVC = "hevc" // MP4 · HEVC + AAC：更省流量，要浏览器支持
+
+	RuleAuto   = "auto"   // 浏览器能放就直放，不能放才转
+	RuleAlways = "always" // 总是转成目标格式
+	RuleNever  = "never"  // 不自动转，只直放
+)
+
+// SourceFormats 是可以单独定转换规则的来源编码。
+var SourceFormats = []string{"av1", "vp9", "hevc", "h264", "other"}
+
+var presets = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
+
+// Quality 是一档画质。码率是上限：画面简单时实际会更低。
+type Quality struct {
+	ID        string `json:"id"`
+	Height    int    `json:"height"`
+	VideoKbps int    `json:"videoKbps"`
+	Enabled   bool   `json:"enabled"`
+}
+
+// TranscodeConfig 是设置页「FFmpeg」里的全部参数。
+type TranscodeConfig struct {
+	Target         string            `json:"target"`
+	Rules          map[string]string `json:"rules"`
+	DefaultQuality string            `json:"defaultQuality"`
+	Qualities      []Quality         `json:"qualities"`
+	Preset         string            `json:"preset"`
+	Threads        int               `json:"threads"` // 0 = 由 ffmpeg 决定
+	AudioKbps      int               `json:"audioKbps"`
+	CacheLimitGB   int               `json:"cacheLimitGB"`
+}
+
+func DefaultTranscodeConfig() TranscodeConfig {
+	rules := map[string]string{}
+	for _, f := range SourceFormats {
+		rules[f] = RuleAuto
+	}
+	return TranscodeConfig{
+		Target: TargetH264, Rules: rules, DefaultQuality: QualityOriginal,
+		Qualities: []Quality{
+			{ID: "1080p", Height: 1080, VideoKbps: 5000, Enabled: true},
+			{ID: "720p", Height: 720, VideoKbps: 2500, Enabled: true},
+			{ID: "480p", Height: 480, VideoKbps: 1200, Enabled: true},
+			{ID: "360p", Height: 360, VideoKbps: 600, Enabled: true},
+		},
+		Preset: "veryfast", AudioKbps: 192, CacheLimitGB: 20,
+	}
+}
+
+// WithDefaults 补全缺的字段：老数据库里没有这项设置，或以后加了新的画质档 / 来源编码时用默认值。
+func (c TranscodeConfig) WithDefaults() TranscodeConfig {
+	d := DefaultTranscodeConfig()
+	if c.Target == "" {
+		c.Target = d.Target
+	}
+	if c.DefaultQuality == "" {
+		c.DefaultQuality = d.DefaultQuality
+	}
+	if c.Preset == "" {
+		c.Preset = d.Preset
+	}
+	if c.AudioKbps == 0 {
+		c.AudioKbps = d.AudioKbps
+	}
+	if c.CacheLimitGB == 0 {
+		c.CacheLimitGB = d.CacheLimitGB
+	}
+	for f, r := range c.Rules {
+		if _, known := d.Rules[f]; known && r != "" {
+			d.Rules[f] = r
+		}
+	}
+	c.Rules = d.Rules
+	for i, q := range d.Qualities {
+		for _, have := range c.Qualities {
+			if have.ID == q.ID {
+				d.Qualities[i].VideoKbps, d.Qualities[i].Enabled = have.VideoKbps, have.Enabled
+			}
+		}
+	}
+	c.Qualities = d.Qualities
+	return c
+}
+
+// Validate 校验设置页提交的值；报错信息直接给用户看。
+func (c TranscodeConfig) Validate() error {
+	if c.Target != TargetH264 && c.Target != TargetHEVC {
+		return errors.New("目标格式只支持 MP4（H.264）和 MP4（HEVC）")
+	}
+	for f, r := range c.Rules {
+		if r != RuleAuto && r != RuleAlways && r != RuleNever {
+			return fmt.Errorf("%s 的转换规则无效", f)
+		}
+	}
+	okDefault := c.DefaultQuality == QualityOriginal
+	for _, q := range c.Qualities {
+		if q.VideoKbps < 100 || q.VideoKbps > 50000 {
+			return fmt.Errorf("%s 的码率上限要在 100–50000 kbps 之间", q.ID)
+		}
+		if q.ID == c.DefaultQuality {
+			if !q.Enabled {
+				return fmt.Errorf("默认画质 %s 没有启用", q.ID)
+			}
+			okDefault = true
+		}
+	}
+	if !okDefault {
+		return errors.New("默认画质无效")
+	}
+	okPreset := false
+	for _, p := range presets {
+		okPreset = okPreset || p == c.Preset
+	}
+	if !okPreset {
+		return errors.New("编码速度无效")
+	}
+	if c.Threads < 0 || c.Threads > 128 {
+		return errors.New("CPU 线程数要在 0–128 之间")
+	}
+	if c.AudioKbps < 48 || c.AudioKbps > 512 {
+		return errors.New("音频码率要在 48–512 kbps 之间")
+	}
+	if c.CacheLimitGB < 1 || c.CacheLimitGB > 10000 {
+		return errors.New("转码缓存上限要在 1–10000 GB 之间")
+	}
+	return nil
+}
+
+// TranscodeConfig 读当前设置。
+func (m *Service) TranscodeConfig() TranscodeConfig {
+	var c TranscodeConfig
+	if m.st != nil {
+		_ = m.st.GetJSON(TranscodeSettingKey, &c)
+	}
+	return c.WithDefaults()
+}
+
+// SourceFormat 把 ffprobe 的编码名归到规则里的来源编码。
+func SourceFormat(codec string) string {
+	switch codec {
+	case "av1", "hevc", "h264":
+		return codec
+	case "vp9", "vp8":
+		return "vp9"
+	}
+	return "other"
+}
+
+// ---- 某个文件能选的画质 ----
+
+// QualityOption 是播放器画质菜单里的一项。
+type QualityOption struct {
+	ID        string `json:"id"`
+	Height    int    `json:"height"`
+	VideoKbps int    `json:"videoKbps"`
+}
+
+// PlaybackOptions 随探测结果一起给播放器：规则、目标格式、可选画质。
+type PlaybackOptions struct {
+	Rule           string          `json:"rule"`
+	Target         string          `json:"target"`
+	DefaultQuality string          `json:"defaultQuality"`
+	Qualities      []QualityOption `json:"qualities"`
+	// CopyVideo：转成目标格式时视频不用重新编码，只换封装（快、无损）
+	CopyVideo bool `json:"copyVideo"`
+}
+
+func (m *Service) PlaybackOptions(info *ProbeInfo) PlaybackOptions {
+	c := m.TranscodeConfig()
+	return PlaybackOptions{
+		Rule: c.Rules[SourceFormat(info.VideoCodec)], Target: c.Target, DefaultQuality: c.DefaultQuality,
+		Qualities: c.optionsFor(info), CopyVideo: canCopyVideo(info, c.Target),
+	}
+}
+
+// optionsFor 只给「真的比原画省流量」的档位：不放大分辨率，码率低于原文件。
+// 原文件码率本来就低（AV1 / HEVC）时，各档按比例往下压，保证越低的档越省。
+func (c TranscodeConfig) optionsFor(info *ProbeInfo) []QualityOption {
+	out := []QualityOption{}
+	limit := math.MaxInt
+	if info.BitrateKbps > 0 {
+		limit = max(info.BitrateKbps*8/10, 100)
+	}
+	for _, q := range c.Qualities {
+		if !q.Enabled {
+			continue
+		}
+		boxW := boxWidth(q.Height)
+		smaller := info.Height > q.Height || info.Width > boxW
+		same := !smaller && (info.Height == q.Height || info.Width == boxW)
+		if !smaller && !same || same && q.VideoKbps > limit {
+			continue
+		}
+		kbps := min(q.VideoKbps, limit)
+		if kbps < q.VideoKbps {
+			limit = max(kbps*7/10, 100)
+		}
+		out = append(out, QualityOption{ID: q.ID, Height: q.Height, VideoKbps: kbps})
+	}
+	return out
+}
+
+// boxWidth 是某一档 16:9 画框的宽（1920x800 这种宽幅片按画框缩，不按高度缩）。
+func boxWidth(height int) int { return (height*16/9 + 1) / 2 * 2 }
+
+// canCopyVideo：视频已经是目标编码且浏览器能解（H.264 必须是 8bit 4:2:0，Hi10P 浏览器放不了）。
+func canCopyVideo(info *ProbeInfo, target string) bool {
+	switch target {
+	case TargetH264:
+		return info.VideoCodec == "h264" && (info.PixFmt == "yuv420p" || info.PixFmt == "yuvj420p")
+	case TargetHEVC:
+		return info.VideoCodec == "hevc" && (info.PixFmt == "yuv420p" || info.PixFmt == "yuv420p10le")
+	}
+	return false
+}
+
+// ---- ffmpeg 参数 ----
+
+// segmentSeconds 是分片的目标时长；重新编码时强制在整数倍处放关键帧。
+const segmentSeconds = 6.0
+
+// tsBase 给所有输出时间戳加一个固定偏移，让带 B 帧的开头也不会出现负的解码时间。
+// 播放器以第一个分片为准换算时间，这个偏移不会反映到进度上。
+const tsBase = 10.0
+
+type encodeSpec struct {
+	copyVideo bool
+	target    string
+	height    int // 0 = 不缩放
+	videoKbps int // 0 = 不设上限
+	audioKbps int
+	audio     int
+	preset    string
+	threads   int
+}
+
+// spec 由画质和配置得出编码参数；画质不在这个文件的可选档位里时报错。
+func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int) (encodeSpec, error) {
+	if target != TargetH264 && target != TargetHEVC {
+		target = c.Target
+	}
+	if audio < 0 || audio >= len(info.Audio) {
+		audio = 0
+	}
+	s := encodeSpec{target: target, audioKbps: c.AudioKbps, audio: audio, preset: c.Preset, threads: c.Threads}
+	if quality == "" || quality == QualityOriginal {
+		s.copyVideo = canCopyVideo(info, target)
+		return s, nil
+	}
+	for _, q := range c.optionsFor(info) {
+		if q.ID != quality {
+			continue
+		}
+		s.height, s.videoKbps = q.Height, q.VideoKbps
+		// 低画质是给差网络用的，音频也跟着收
+		if q.Height <= 480 {
+			s.audioKbps = min(s.audioKbps, 96)
+		} else if q.Height <= 720 {
+			s.audioKbps = min(s.audioKbps, 128)
+		}
+		return s, nil
+	}
+	return s, fmt.Errorf("这个文件没有 %s 这一档画质", quality)
+}
+
+// args 生成从 start 秒开始、把 fragmented MP4 写到标准输出的 ffmpeg 参数。
+func (s encodeSpec) args(src string, start float64) []string {
+	sec := func(v float64) string { return strconv.FormatFloat(v, 'f', 3, 64) }
+	args := []string{"-v", "error", "-nostdin"}
+	seek := start
+	if start > 0 {
+		if s.copyVideo {
+			// 复制视频只能从关键帧开始。ffmpeg 会把定位点往前提约 0.13 秒，这里补回来，
+			// 保证落在 start 这个关键帧上而不是上一个。
+			seek = start + 0.15
+			args = append(args, "-noaccurate_seek")
+		}
+		args = append(args, "-ss", sec(seek))
+	}
+	args = append(args, "-i", src, "-map", "0:v:0", "-map", fmt.Sprintf("0:a:%d?", s.audio), "-sn", "-dn",
+		"-map_metadata", "-1", "-map_chapters", "-1")
+	if s.copyVideo {
+		args = append(args, "-c:v", "copy")
+	} else {
+		args = append(args, "-vf", s.filter(), "-preset", s.preset, "-pix_fmt", "yuv420p",
+			"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", segmentSeconds), "-forced-idr", "1")
+		crf := 21
+		if s.videoKbps > 0 {
+			crf = 23
+		}
+		if s.target == TargetHEVC {
+			crf += 4
+			x265 := "log-level=error:open-gop=0"
+			if s.threads > 0 {
+				x265 += fmt.Sprintf(":pools=%d", s.threads)
+			}
+			args = append(args, "-c:v", "libx265", "-x265-params", x265)
+		} else {
+			args = append(args, "-c:v", "libx264", "-profile:v", "high")
+		}
+		args = append(args, "-crf", strconv.Itoa(crf))
+		if s.videoKbps > 0 {
+			args = append(args, "-maxrate", fmt.Sprintf("%dk", s.videoKbps), "-bufsize", fmt.Sprintf("%dk", s.videoKbps*2))
+		}
+		if s.threads > 0 {
+			args = append(args, "-threads", strconv.Itoa(s.threads))
+		}
+	}
+	if s.target == TargetHEVC {
+		args = append(args, "-tag:v", "hvc1") // Safari 只认 hvc1
+	}
+	return append(args,
+		"-c:a", "aac", "-ac", "2", "-b:a", fmt.Sprintf("%dk", s.audioKbps),
+		"-max_muxing_queue_size", "2048", "-flush_packets", "1", // 转好一段就立刻交出来
+		"-output_ts_offset", sec(seek+tsBase), "-avoid_negative_ts", "disabled",
+		"-video_track_timescale", strconv.Itoa(videoTimescale),
+		"-movflags", "+frag_keyframe+empty_moov+default_base_moof+frag_discont", "-use_editlist", "0",
+		"-f", "mp4", "pipe:1")
+}
+
+// filter 把画面等比缩进画框里，宽高取偶数（H.264 要求）；只用老版本 ffmpeg 也认的写法。
+func (s encodeSpec) filter() string {
+	if s.height == 0 {
+		return "scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2"
+	}
+	ratio := fmt.Sprintf("min(1,min(%d/iw,%d/ih))", boxWidth(s.height), s.height)
+	return fmt.Sprintf("scale=w='round(iw*%s/2)*2':h='round(ih*%s/2)*2'", ratio, ratio)
+}
+
+// signature 进缓存目录名：参数变了就用新目录，不会放出旧参数的分片。
+func (s encodeSpec) signature() string {
+	if s.copyVideo {
+		return fmt.Sprintf("copy-%s-a%d-%d", s.target, s.audio, s.audioKbps)
+	}
+	return fmt.Sprintf("%s-h%d-v%d-a%d-%d-%s", s.target, s.height, s.videoKbps, s.audio, s.audioKbps, s.preset)
+}
+
+// ---- 编码描述串（浏览器 canPlayType / isTypeSupported 用）----
+
+// codecString 按 RFC 6381 描述视频编码；认不出的返回空串，由播放器直接试播。
+func codecString(codec, profile, pixFmt string, level int) string {
+	depth := 8
+	if strings.Contains(pixFmt, "10") {
+		depth = 10
+	} else if strings.Contains(pixFmt, "12") {
+		depth = 12
+	}
+	switch codec {
+	case "h264":
+		p := "6400"
+		switch {
+		case strings.Contains(profile, "Baseline"):
+			p = "42E0"
+		case profile == "Main":
+			p = "4D40"
+		case strings.Contains(profile, "4:2:2"):
+			p = "7A00"
+		case strings.Contains(profile, "4:4:4"):
+			p = "F400"
+		case strings.Contains(profile, "10"):
+			p = "6E00"
+		}
+		if level <= 0 {
+			level = 40
+		}
+		return fmt.Sprintf("avc1.%s%02X", p, level)
+	case "hevc":
+		if level <= 0 {
+			level = 120
+		}
+		if depth > 8 {
+			return fmt.Sprintf("hvc1.2.4.L%d.B0", level)
+		}
+		return fmt.Sprintf("hvc1.1.6.L%d.B0", level)
+	case "av1":
+		p := 0
+		switch profile {
+		case "High":
+			p = 1
+		case "Professional":
+			p = 2
+		}
+		if level < 0 {
+			level = 8
+		}
+		return fmt.Sprintf("av01.%d.%02dM.%02d", p, level, depth)
+	case "vp9":
+		p := 0
+		if n, err := strconv.Atoi(strings.TrimPrefix(profile, "Profile ")); err == nil {
+			p = n
+		}
+		if level <= 0 {
+			level = 40
+		}
+		return fmt.Sprintf("vp09.%02d.%02d.%02d", p, level, depth)
+	case "vp8":
+		return "vp8"
+	}
+	return ""
+}
+
+// ---- 诊断：设置页「FFmpeg」用 ----
+
+type FFmpegStatus struct {
+	Path     string          `json:"path"`
+	Probe    string          `json:"probe"`
+	Version  string          `json:"version"`
+	Encoders map[string]bool `json:"encoders"`
+}
+
+// FFmpegStatus 报告 ffmpeg 版本和两种目标格式需要的编码器在不在。
+func (m *Service) FFmpegStatus(ctx context.Context) FFmpegStatus {
+	st := FFmpegStatus{Path: m.ffmpeg, Probe: m.ffprobe, Encoders: map[string]bool{TargetH264: false, TargetHEVC: false}}
+	if m.ffmpeg == "" {
+		return st
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, m.ffmpeg, "-hide_banner", "-version").Output(); err == nil {
+		first := strings.SplitN(string(out), "\n", 2)[0]
+		if f := strings.Fields(first); len(f) >= 3 && f[1] == "version" {
+			st.Version = f[2]
+		}
+	}
+	if out, err := exec.CommandContext(ctx, m.ffmpeg, "-hide_banner", "-encoders").Output(); err == nil {
+		st.Encoders[TargetH264] = strings.Contains(string(out), " libx264 ")
+		st.Encoders[TargetHEVC] = strings.Contains(string(out), " libx265 ")
+	}
+	return st
+}
+
+// ---- 分片边界 ----
+
+// evenBounds：重新编码时按固定时长切。结尾不足半秒的并进上一片，免得播放列表里多出一个没有画面的分片。
+func evenBounds(duration float64) []float64 {
+	n := max(int(math.Ceil((duration-0.5)/segmentSeconds)), 1)
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = float64(i) * segmentSeconds
+	}
+	return out
+}
+
+// keyframeBounds：复制视频时只能在关键帧处切。关键帧太稀或开头没有关键帧时返回 nil，改为重新编码。
+func keyframeBounds(keys []float64, duration float64) []float64 {
+	if len(keys) == 0 || keys[0] > 1 {
+		return nil
+	}
+	out := []float64{0}
+	for _, k := range keys {
+		if k-out[len(out)-1] >= segmentSeconds && k < duration-0.5 {
+			out = append(out, k)
+		}
+	}
+	for i := range out {
+		end := duration
+		if i+1 < len(out) {
+			end = out[i+1]
+		}
+		if end-out[i] > 30 {
+			return nil
+		}
+	}
+	return out
+}
