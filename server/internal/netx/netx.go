@@ -13,12 +13,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/logx"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Proxy 是设置页「网络与代理」里配置的全局代理。
@@ -122,6 +124,42 @@ func (h *Hub) Proxy() Proxy {
 
 // Do 发请求；配置了代理时把错误标成「经代理」，方便用户判断是代理还是源站的问题。
 func (h *Hub) Do(req *http.Request) (*http.Response, error) {
+	_, span := trace.Start(req.Context(), "外部 "+req.URL.Host+traceRoute(req.URL.Path))
+	resp, err := h.do(req)
+	if err != nil {
+		span.Set("err", err.Error())
+		span.Finish()
+		return nil, err
+	}
+	if span != nil {
+		span.Set("headerAt", time.Now().UnixMicro())
+		resp.Body = &tracedBody{resp.Body, span}
+	}
+	return resp, nil
+}
+
+// tracedBody 读完响应体才算这次请求结束。
+type tracedBody struct {
+	io.ReadCloser
+	span *trace.Span
+}
+
+func (b *tracedBody) Close() error {
+	defer b.span.Finish()
+	return b.ReadCloser.Close()
+}
+
+var reTraceID = regexp.MustCompile(`/([0-9a-f]{8,}[^/]*|\d+)`)
+
+// traceRoute 去掉路径里的编号，同一种请求才能聚合到一起。
+func traceRoute(path string) string {
+	if !trace.Enabled() {
+		return ""
+	}
+	return reTraceID.ReplaceAllString(path, "/:id")
+}
+
+func (h *Hub) do(req *http.Request) (*http.Response, error) {
 	var resp *http.Response
 	var err error
 	for attempt := 0; ; attempt++ {

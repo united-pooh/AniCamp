@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 type Store struct{ db *sql.DB }
@@ -20,7 +22,14 @@ func Open(path string) (*Store, error) {
 		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
 		path,
 	)
-	db, err := sql.Open("sqlite", dsn)
+	driver := "sqlite"
+	if trace.Enabled() {
+		var err error
+		if driver, err = trace.SQLDriver(driver); err != nil {
+			return nil, err
+		}
+	}
+	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, err
 	}
