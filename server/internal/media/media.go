@@ -545,6 +545,27 @@ func (m *Service) CardImage(ctx context.Context, raw string) (string, error) {
 	return m.Image(ctx, raw)
 }
 
+// PrefetchCards 提前下好海报小图，翻媒体库时不用等。图床连不上就停，下次再补。
+func (m *Service) PrefetchCards(ctx context.Context, urls []string) (fetched int) {
+	for _, raw := range urls {
+		if ctx.Err() != nil {
+			return fetched
+		}
+		if !m.AllowsImage(raw) || fileExists(m.imageCachePath(m.cardImage(raw))) || fileExists(m.imageCachePath(raw)) {
+			continue
+		}
+		_, err := m.CardImage(ctx, raw)
+		var bad imageStatusError
+		switch {
+		case err == nil:
+			fetched++
+		case !errors.As(err, &bad): // 图床说没有这张图时跳过，继续下一张
+			return fetched
+		}
+	}
+	return fetched
+}
+
 // Image 返回图片的本地缓存路径；没有就经数据源客户端下载。
 func (m *Service) Image(ctx context.Context, raw string) (string, error) {
 	if !m.AllowsImage(raw) {

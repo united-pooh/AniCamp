@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
+import { SearchResults } from '../components/SearchResults'
 import { useToast } from '../components/Toast'
 import { formatDuration, relativeTime, WEEKDAYS } from '../lib/format'
 import { usePageState } from '../lib/pageMemory'
@@ -150,17 +151,15 @@ function Notices({ data }: { data: HomePayload }) {
 
 function HomeSkeleton() {
   return (
-    <div className="page">
+    <>
       <div className="skeleton" style={{ height: 32, width: 180, marginBottom: 20 }} />
       <div className="skeleton" style={{ height: 260 }} />
-    </div>
+    </>
   )
 }
 
 export function HomePage() {
-  const qc = useQueryClient()
-  const toast = useToast()
-  const { data, isLoading } = useQuery({
+  const { data } = useQuery({
     ...homeQuery(),
     refetchInterval: (q) => {
       const d = q.state.data
@@ -192,6 +191,39 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
+  const [q, setQ] = usePageState('q', '')
+  const [keyword, setKeyword] = useState(q.trim())
+  const [composing, setComposing] = useState(false)
+  useEffect(() => {
+    if (composing) return // 拼音还没选字
+    const next = q.trim()
+    const t = window.setTimeout(() => setKeyword(next), next ? 250 : 0)
+    return () => window.clearTimeout(t)
+  }, [q, composing])
+
+  return (
+    <div className="page home">
+      <div className="library__search home__search">
+        <Icon name="search" size={16} />
+        <input
+          className="input"
+          type="search"
+          placeholder="番名、系列、声优、制作人员"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          aria-label="搜索番、系列和人物"
+        />
+      </div>
+      {keyword ? <SearchResults keyword={keyword} /> : data ? <Board data={data} newKeys={newKeys} /> : <HomeSkeleton />}
+    </div>
+  )
+}
+
+function Board({ data, newKeys }: { data: HomePayload; newKeys: Set<string> }) {
+  const qc = useQueryClient()
+  const toast = useToast()
   const refresh = useMutation({
     mutationFn: api.refreshTracker,
     onSuccess: (r) => {
@@ -203,15 +235,13 @@ export function HomePage() {
 
   const [weekday, setWeekday] = usePageState<number | null>('weekday', null)
 
-  if (isLoading || !data) return <HomeSkeleton />
-
   const day = weekday ?? data.todayWeekday
   const dayWorks = data.week.find((d) => d.weekday === day)?.works ?? []
   const total = GROUPS.reduce((n, g) => n + data.board[g.key].length, 0)
   const tracker = data.tracker
 
   return (
-    <div className="page home">
+    <>
       <header className="page__head">
         <div>
           <h1 className="page__title">我的追番</h1>
@@ -291,6 +321,6 @@ export function HomePage() {
           </div>
         )}
       </section>
-    </div>
+    </>
   )
 }

@@ -3,6 +3,7 @@ import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { relativeTime } from '../../lib/format'
 import { useDiagnostics, useSettingsForm } from './context'
+import { PeopleCard } from './PeopleCard'
 
 export function SourcesPage() {
   const toast = useToast()
@@ -77,6 +78,7 @@ export function SourcesPage() {
           </span>
         </div>
       </section>
+      <PeopleCard />
     </>
   )
 }
