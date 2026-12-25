@@ -1,11 +1,13 @@
 package catalog
 
 import (
+	"context"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 var seasonSuffixes = []*regexp.Regexp{
@@ -38,6 +40,8 @@ func SeriesName(title string) string {
 // ClusterSeries 按关联条目（续集 + 前传）自动聚类成系列，并按首播时间排序（D13）。
 // 已经手动编辑过的系列（B3）不会被重新聚类覆盖。
 func ClusterSeries(st *store.Store) error {
+	_, span := trace.Start(context.Background(), "整理系列")
+	defer span.Finish()
 	rels, err := st.ListRelations()
 	if err != nil {
 		return err
@@ -88,41 +92,42 @@ func ClusterSeries(st *store.Store) error {
 		clusters[root] = append(clusters[root], w)
 	}
 
-	for _, ws := range clusters {
-		if len(ws) < 2 {
-			continue
-		}
-		sort.Slice(ws, func(i, j int) bool {
-			if ws[i].AirDate != ws[j].AirDate {
-				if ws[i].AirDate == "" {
-					return false
+	return st.Batch(func(st *store.Store) error {
+		for _, ws := range clusters {
+			if len(ws) < 2 {
+				continue
+			}
+			sort.Slice(ws, func(i, j int) bool {
+				if ws[i].AirDate != ws[j].AirDate {
+					if ws[i].AirDate == "" {
+						return false
+					}
+					if ws[j].AirDate == "" {
+						return true
+					}
+					return ws[i].AirDate < ws[j].AirDate
 				}
-				if ws[j].AirDate == "" {
-					return true
+				return ws[i].ID < ws[j].ID
+			})
+			// 已有系列的沿用（目录名不变，D7：归档路径创建时定死）。
+			var sid int64
+			for _, w := range ws {
+				if w.SeriesID > 0 {
+					sid = w.SeriesID
+					break
 				}
-				return ws[i].AirDate < ws[j].AirDate
 			}
-			return ws[i].ID < ws[j].ID
-		})
-		// 已有系列的沿用（目录名不变，D7：归档路径创建时定死）。
-		var sid int64
-		for _, w := range ws {
-			if w.SeriesID > 0 {
-				sid = w.SeriesID
-				break
+			if sid == 0 {
+				if sid, err = st.UpsertSeries(SeriesName(ws[0].TitleAuto)); err != nil {
+					return err
+				}
 			}
-		}
-		if sid == 0 {
-			sid, err = st.UpsertSeries(SeriesName(ws[0].TitleAuto))
-			if err != nil {
-				return err
+			for i, w := range ws {
+				if err := st.AssignSeries(w.ID, sid, i+1); err != nil {
+					return err
+				}
 			}
 		}
-		for i, w := range ws {
-			if err := st.AssignSeries(w.ID, sid, i+1); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+		return nil
+	})
 }

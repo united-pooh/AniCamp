@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // 按需转码（E1）：播放列表一开始就覆盖整片，播放器要哪个分片就从哪里开始转。
@@ -24,8 +26,8 @@ import (
 const (
 	hlsInitName   = "init.mp4"
 	maxHLSRuns    = 2               // 同时最多几个 ffmpeg；超出时停掉最久没人看的
-	hlsLookahead  = 2               // 请求的分片离正在转的位置多近就原地等，不重新起 ffmpeg
-	hlsAheadLimit = 20              // 比播放位置多转这么多分片（约 2 分钟）就先停一停
+	hlsLookahead  = 4               // 请求的分片离正在转的位置多近就原地等，不重新起 ffmpeg
+	hlsAheadLimit = 40              // 比播放位置多转这么多分片（约 2 分钟）就先停一停
 	hlsIdle       = 2 * time.Minute // 这么久没人要分片就停掉 ffmpeg
 	hlsWait       = 60 * time.Second
 )
@@ -56,6 +58,7 @@ type hlsStream struct {
 	src, dir string
 	spec     encodeSpec
 	bounds   []float64
+	keys     []float64 // 源文件的关键帧（只换封装时才有）
 	duration float64
 
 	mu      sync.Mutex
@@ -69,8 +72,9 @@ type hlsRun struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 
-	mu   sync.Mutex
-	next int // 正在产出的分片
+	mu    sync.Mutex
+	next  int           // 正在产出的分片
+	moved chan struct{} // 每有新文件落盘就关掉换一个新的，叫醒等着的请求
 
 	// 下面两项在 done 关闭之后才能读
 	stopped bool // 被主动停掉的（切画质、拖动、别处要用）
@@ -81,6 +85,21 @@ func (r *hlsRun) position() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.next
+}
+
+// progress 返回的通道在下一次有文件落盘时关闭。
+func (r *hlsRun) progress() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.moved
+}
+
+func (r *hlsRun) advance(next int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.next = next
+	close(r.moved)
+	r.moved = make(chan struct{})
 }
 
 func (r *hlsRun) active() bool {
@@ -150,9 +169,9 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 		duration = info.VideoDuration
 	}
 
-	var bounds []float64
+	var bounds, keys []float64
 	if spec.copyVideo {
-		keys, err := m.keyframes(ctx, req.Src, info)
+		keys, err = m.keyframes(ctx, req.Src, info)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -179,7 +198,7 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 	if s, ok := m.hls[key]; ok {
 		return s, nil
 	}
-	s := &hlsStream{key: key, fileID: req.FileID, src: req.Src, dir: filepath.Join(m.hlsRoot(), key), spec: spec, bounds: bounds, duration: duration}
+	s := &hlsStream{key: key, fileID: req.FileID, src: req.Src, dir: filepath.Join(m.hlsRoot(), key), spec: spec, bounds: bounds, keys: keys, duration: duration}
 	m.hls[key] = s
 	return s, nil
 }
@@ -247,14 +266,18 @@ func (m *Service) HLSSegment(ctx context.Context, req HLSRequest, n int) (string
 func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, hlsWait)
 	defer cancel()
+	ctx, span := trace.Start(ctx, "等 ffmpeg 转出分片", "segment", n)
+	defer span.Finish()
 	s.mu.Lock()
 	s.lastReq, s.lastSeg = time.Now(), n
 	s.mu.Unlock()
 
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
 	var mine *hlsRun // 负责转 n 的那次 ffmpeg
 	for {
+		var moved <-chan struct{}
+		if mine != nil {
+			moved = mine.progress() // 先拿通道再看文件，两步之间落盘的也不会错过
+		}
 		if fileExists(target) {
 			now := time.Now()
 			_ = os.Chtimes(s.dir, now, now) // 缓存按最近使用时间清理
@@ -275,7 +298,10 @@ func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target strin
 		if err != nil {
 			return "", err
 		}
-		mine = run
+		if run != mine {
+			mine = run
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -283,7 +309,7 @@ func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target strin
 			}
 			return "", ctx.Err()
 		case <-run.done:
-		case <-tick.C:
+		case <-moved:
 		}
 	}
 }
@@ -364,7 +390,7 @@ func (m *Service) startRun(s *hlsStream, start, stop int) (*hlsRun, error) {
 		cancel()
 		return nil, fmt.Errorf("启动 ffmpeg 失败：%w", err)
 	}
-	r := &hlsRun{start: start, stop: stop, next: start, cancel: cancel, done: make(chan struct{})}
+	r := &hlsRun{start: start, stop: stop, next: start, cancel: cancel, done: make(chan struct{}), moved: make(chan struct{})}
 	go func() {
 		defer close(r.done)
 		defer cancel()
@@ -391,6 +417,7 @@ func (m *Service) startRun(s *hlsStream, start, stop int) (*hlsRun, error) {
 func (s *hlsStream) collect(ctx context.Context, r *hlsRun, out io.Reader) (eof bool, err error) {
 	fr := newFragmentReader(out)
 	cur, buf := -1, []byte(nil)
+	early := -1 // 没等下一片开始就先交出去的分片
 	flush := func() error {
 		if cur < 0 {
 			return nil
@@ -398,9 +425,7 @@ func (s *hlsStream) collect(ctx context.Context, r *hlsRun, out io.Reader) (eof 
 		if err := writeAtomic(filepath.Join(s.dir, segName(cur)), buf); err != nil {
 			return err
 		}
-		r.mu.Lock()
-		r.next = cur + 1
-		r.mu.Unlock()
+		r.advance(cur + 1)
 		cur, buf = -1, nil
 		return nil
 	}
@@ -419,10 +444,22 @@ func (s *hlsStream) collect(ctx context.Context, r *hlsRun, out io.Reader) (eof 
 			if err := writeAtomic(init, fr.init); err != nil {
 				return false, err
 			}
+			r.advance(r.position())
 		}
 		idx := s.indexAt(frag.at - tsBase + 0.02)
 		if idx < r.start {
 			continue // 定位点之前的画面
+		}
+		if idx == early { // 时长估早了，还有一小段属于已经交出去的那片：补在后面，不能盖掉
+			name := filepath.Join(s.dir, segName(idx))
+			done, err := os.ReadFile(name)
+			if err == nil {
+				err = writeAtomic(name, append(done, frag.data...))
+			}
+			if err != nil {
+				return false, err
+			}
+			continue
 		}
 		if idx != cur {
 			if err := flush(); err != nil {
@@ -437,7 +474,28 @@ func (s *hlsStream) collect(ctx context.Context, r *hlsRun, out io.Reader) (eof 
 			cur = idx
 		}
 		buf = append(buf, frag.data...)
+		if s.fills(idx, frag) { // 转满了马上交出去，不等下一片的画面出来才知道它结束了
+			if err := flush(); err != nil {
+				return false, err
+			}
+			early = idx
+		}
 	}
+}
+
+// fills 判断 frag 是不是第 idx 片的最后一段。
+func (s *hlsStream) fills(idx int, frag *fragment) bool {
+	if frag.dur <= 0 || idx+1 >= len(s.bounds) {
+		return false
+	}
+	start, bound := frag.at-tsBase, s.bounds[idx+1]
+	if !s.spec.copyVideo {
+		return start+frag.dur >= bound-0.002
+	}
+	// 只换封装时每段从一个关键帧开始，已知边界前的最后一个关键帧是哪个；
+	// 时长是按解码顺序算的，和显示时刻可能差几帧，只用来防关键帧索引不全。
+	last := s.keys[sort.SearchFloat64s(s.keys, bound-0.001)-1]
+	return start >= last-0.02 && start+frag.dur >= bound-0.25
 }
 
 // throttle 转得比播放快太多时先不读 ffmpeg 的输出，管道满了它自己会停下来，不占 CPU 也不多占缓存。

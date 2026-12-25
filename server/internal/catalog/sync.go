@@ -8,11 +8,14 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/meta/anilist"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Syncer 把 bgm 放送表、条目、章节、关联条目同步进库，并用 bangumi-data 补中文名与外部 ID、
@@ -26,7 +29,12 @@ type Syncer struct {
 	mu      sync.Mutex
 	running bool
 	state   SyncState
+
+	slots chan struct{} // 导入条目时同时在途的 bgm 请求
 }
+
+// 导入时同时向 bgm 发几个请求。再多就不礼貌了，也容易被限流。
+const bgmParallel = 6
 
 type SyncState struct {
 	Running  bool      `json:"running"`
@@ -37,7 +45,7 @@ type SyncState struct {
 }
 
 func NewSyncer(st *store.Store, b *bgm.Client, bd *BangumiData, al *anilist.Client) *Syncer {
-	return &Syncer{st: st, bgm: b, bd: bd, al: al}
+	return &Syncer{st: st, bgm: b, bd: bd, al: al, slots: make(chan struct{}, bgmParallel)}
 }
 
 func (s *Syncer) BangumiData() *BangumiData { return s.bd }
@@ -125,6 +133,8 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 		s.mu.Unlock()
 	}()
 
+	ctx, span := trace.Start(ctx, "同步放送表")
+	defer span.Finish()
 	var warnings []string
 	if err := s.bd.Ensure(ctx); err != nil {
 		warnings = append(warnings, err.Error())
@@ -155,7 +165,7 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	airing := map[int64]bool{}
 	var mu sync.Mutex
 	var failed []string
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, bgmParallel)
 	var wg sync.WaitGroup
 	done := 0
 	for _, it := range items {
@@ -230,8 +240,22 @@ func (s *Syncer) ImportSubject(ctx context.Context, bgmID int64) (int64, error) 
 }
 
 func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (int64, error) {
-	sub, err := s.bgm.Subject(ctx, bgmID)
-	if err != nil {
+	ctx, span := trace.Start(ctx, "导入条目", "bgmId", bgmID)
+	defer span.Finish()
+	// 三份数据互不依赖，一起取；写库仍按 作品 → 章节 → 关联 的顺序
+	var sub *meta.Subject
+	var eps []meta.Episode
+	var rels []meta.Relation
+	var epsErr error
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(s.slot(gctx, func() (err error) { sub, err = s.bgm.Subject(gctx, bgmID); return }))
+	if o.episodes {
+		g.Go(s.slot(gctx, func() error { eps, epsErr = s.bgm.Episodes(gctx, bgmID); return nil }))
+	}
+	if o.relations > 0 {
+		g.Go(s.slot(gctx, func() error { rels, _ = s.bgm.Relations(gctx, bgmID); return nil }))
+	}
+	if err := g.Wait(); err != nil {
 		return 0, err
 	}
 	w := s.workFromSubject(sub, o)
@@ -240,14 +264,28 @@ func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (
 		return 0, err
 	}
 	if o.episodes {
-		if err := s.syncEpisodes(ctx, workID, bgmID); err != nil {
+		if epsErr != nil {
+			return workID, epsErr
+		}
+		if _, err := s.saveEpisodes(workID, eps, false, 0); err != nil {
 			return workID, err
 		}
 	}
-	if o.relations > 0 {
-		s.syncRelations(ctx, workID, bgmID, o.relations)
-	}
+	s.saveRelations(ctx, workID, rels, o.relations)
 	return workID, nil
+}
+
+// slot 让 fn 排到空位再跑，所有导入合起来同时在途的请求不超过 bgmParallel。
+func (s *Syncer) slot(ctx context.Context, fn func() error) func() error {
+	return func() error {
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+			return fn()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (s *Syncer) workFromSubject(sub *meta.Subject, o importOpts) *store.Work {
@@ -348,17 +386,19 @@ func firstNonEmpty(vals ...string) string {
 
 // syncEpisodes 用 bgm 章节表覆盖本地章节（D21）。
 func (s *Syncer) syncEpisodes(ctx context.Context, workID, bgmID int64) error {
-	_, err := s.syncEpisodesMode(ctx, workID, bgmID, false, 0)
+	ctx, span := trace.Start(ctx, "同步章节表")
+	defer span.Finish()
+	eps, err := s.bgm.Episodes(ctx, bgmID)
+	if err != nil {
+		return err
+	}
+	_, err = s.saveEpisodes(workID, eps, false, 0)
 	return err
 }
 
-// syncEpisodesMode 拉 bgm 章节表写进库。fill = 只补空字段（已有内容不动）；onlyBgmEp > 0 时只处理那一集。返回处理的集数。
-func (s *Syncer) syncEpisodesMode(ctx context.Context, workID, bgmID int64, fill bool, onlyBgmEp int64) (int, error) {
-	eps, err := s.bgm.Episodes(ctx, bgmID)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
+// saveEpisodes 把 bgm 章节表写进库。fill = 只补空字段（已有内容不动）；onlyBgmEp > 0 时只处理那一集。返回处理的集数。
+func (s *Syncer) saveEpisodes(workID int64, eps []meta.Episode, fill bool, onlyBgmEp int64) (int, error) {
+	var list []*store.Episode
 	for _, e := range eps {
 		if onlyBgmEp > 0 && e.ID != onlyBgmEp {
 			continue
@@ -371,27 +411,31 @@ func (s *Syncer) syncEpisodesMode(ctx context.Context, workID, bgmID int64, fill
 		if typ != store.EpMain || epNo <= 0 {
 			epNo = e.Sort
 		}
-		ep := &store.Episode{
+		list = append(list, &store.Episode{
 			WorkID: workID, BgmEpID: e.ID, Type: typ, Sort: e.Sort, EpNo: epNo,
 			Title: strings.TrimSpace(e.NameCN), TitleOrig: strings.TrimSpace(e.Name),
 			Summary: meta.PlainText(e.Desc), DurationSec: e.DurationSeconds, AirDate: e.Airdate,
-		}
+		})
+	}
+	err := s.st.Batch(func(st *store.Store) error {
+		save := st.UpsertEpisode
 		if fill {
-			_, err = s.st.FillEpisode(ep)
-		} else {
-			_, err = s.st.UpsertEpisode(ep)
+			save = st.FillEpisode
 		}
-		if err != nil {
-			return n, err
+		for _, ep := range list {
+			if _, err := save(ep); err != nil {
+				return err
+			}
 		}
-		n++
+		if onlyBgmEp == 0 {
+			return st.TouchEpisodes(workID)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
-	if onlyBgmEp == 0 {
-		if err := s.st.TouchEpisodes(workID); err != nil {
-			return n, err
-		}
-	}
-	return n, nil
+	return len(list), nil
 }
 
 // MetadataResult 是一次「获取元数据」的结果。
@@ -421,11 +465,19 @@ func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace boo
 			return res, errors.New("这一集没有 bgm 章节编号，没法单独获取")
 		}
 		onlyBgmEp = ep.BgmEpID
-	} else {
-		sub, err := s.bgm.Subject(ctx, w.BgmSubjectID)
-		if err != nil {
-			return res, err
-		}
+	}
+	var sub *meta.Subject
+	var eps []meta.Episode
+	var epsErr error
+	g, gctx := errgroup.WithContext(ctx)
+	if onlyEpisode == 0 {
+		g.Go(func() (err error) { sub, err = s.bgm.Subject(gctx, w.BgmSubjectID); return })
+	}
+	g.Go(func() error { eps, epsErr = s.bgm.Episodes(gctx, w.BgmSubjectID); return nil })
+	if err := g.Wait(); err != nil {
+		return res, err
+	}
+	if sub != nil {
 		fresh := s.workFromSubject(sub, importOpts{airing: w.Status == "RELEASING", weekday: w.Weekday})
 		if replace {
 			if _, err := s.st.UpsertWork(fresh); err != nil {
@@ -436,8 +488,11 @@ func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace boo
 		}
 		res.Work = true
 	}
-	n, err := s.syncEpisodesMode(ctx, w.ID, w.BgmSubjectID, !replace, onlyBgmEp)
-	res.Episodes = n
+	if epsErr != nil {
+		return res, epsErr
+	}
+	var err error
+	res.Episodes, err = s.saveEpisodes(w.ID, eps, !replace, onlyBgmEp)
 	return res, err
 }
 
@@ -454,27 +509,28 @@ func (s *Syncer) EnsureEpisodes(ctx context.Context, w *store.Work) error {
 	return s.syncEpisodes(ctx, w.ID, w.BgmSubjectID)
 }
 
-// syncRelations 沿前传 / 续集补关联作品，供系列聚类（D13）。
-func (s *Syncer) syncRelations(ctx context.Context, workID, bgmID int64, depth int) {
-	rels, err := s.bgm.Relations(ctx, bgmID)
-	if err != nil {
-		return
-	}
-	for _, r := range rels {
-		kind := meta.NormalizeRelation(r.Relation)
-		if kind == "other" || r.Subject.Type != 2 {
+// saveRelations 沿前传 / 续集补关联作品，供系列聚类（D13）。
+func (s *Syncer) saveRelations(ctx context.Context, workID int64, rels []meta.Relation, depth int) {
+	ids := make([]int64, len(rels))
+	var g errgroup.Group
+	for i, r := range rels {
+		if meta.NormalizeRelation(r.Relation) == "other" || r.Subject.Type != 2 {
 			continue
 		}
-		relID := int64(0)
 		if existing, err := s.st.WorkByBgm(r.Subject.ID); err == nil {
-			relID = existing.ID
-		} else {
-			id, err := s.importSubject(ctx, r.Subject.ID, importOpts{relations: depth - 1})
-			if err != nil {
-				continue
-			}
-			relID = id
+			ids[i] = existing.ID
+			continue
 		}
+		g.Go(func() error { // 导入不成的跳过，不影响别的
+			if id, err := s.importSubject(ctx, r.Subject.ID, importOpts{relations: depth - 1}); err == nil {
+				ids[i] = id
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	for i, r := range rels {
+		kind, relID := meta.NormalizeRelation(r.Relation), ids[i]
 		if relID == 0 || relID == workID {
 			continue
 		}
@@ -491,6 +547,8 @@ func (s *Syncer) syncRelations(ctx context.Context, workID, bgmID int64, depth i
 
 // RefreshAiringTimes 用 AniList 放送时间表给放送中作品的每一集补精确时刻（D27）。
 func (s *Syncer) RefreshAiringTimes(ctx context.Context) error {
+	ctx, span := trace.Start(ctx, "补精确放送时刻")
+	defer span.Finish()
 	works, err := s.st.ListWorks(store.WorkFilter{Airing: true})
 	if err != nil {
 		return err
@@ -511,34 +569,36 @@ func (s *Syncer) RefreshAiringTimes(ctx context.Context) error {
 		return err
 	}
 	jst := JST()
-	for alID, nodes := range sched {
-		w := byAnilist[alID]
-		eps, err := s.st.ListEpisodes(w.ID)
-		if err != nil {
-			continue
-		}
-		var mains []store.Episode
-		for _, e := range eps {
-			if e.Type == store.EpMain {
-				mains = append(mains, e)
+	return s.st.Batch(func(st *store.Store) error {
+		for alID, nodes := range sched {
+			w := byAnilist[alID]
+			eps, err := st.ListEpisodes(w.ID)
+			if err != nil {
+				continue
 			}
-		}
-		var latest time.Time
-		for _, n := range nodes {
-			for _, e := range mains {
-				if int(e.EpNo) == n.Episode {
-					_ = s.st.SetEpisodeAirAt(e.ID, n.AiringAt.Format(time.RFC3339))
+			var mains []store.Episode
+			for _, e := range eps {
+				if e.Type == store.EpMain {
+					mains = append(mains, e)
 				}
 			}
-			if latest.IsZero() || absDur(n.AiringAt.Sub(time.Now())) < absDur(latest.Sub(time.Now())) {
-				latest = n.AiringAt
+			var latest time.Time
+			for _, n := range nodes {
+				for _, e := range mains {
+					if int(e.EpNo) == n.Episode {
+						_ = st.SetEpisodeAirAt(e.ID, n.AiringAt.Format(time.RFC3339))
+					}
+				}
+				if latest.IsZero() || absDur(n.AiringAt.Sub(time.Now())) < absDur(latest.Sub(time.Now())) {
+					latest = n.AiringAt
+				}
+			}
+			if !latest.IsZero() {
+				_ = st.SetAirTime(w.ID, latest.In(jst).Format("15:04"))
 			}
 		}
-		if !latest.IsZero() {
-			_ = s.st.SetAirTime(w.ID, latest.In(jst).Format("15:04"))
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func absDur(d time.Duration) time.Duration {

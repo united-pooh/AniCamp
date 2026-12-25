@@ -149,7 +149,7 @@ func TestCodecString(t *testing.T) {
 }
 
 func TestKeyframeBounds(t *testing.T) {
-	if got := keyframeBounds([]float64{0, 2, 6.5, 9, 12, 13, 19.5, 20}, 20.2); !reflect.DeepEqual(got, []float64{0, 6.5, 13, 19.5}) {
+	if got := keyframeBounds([]float64{0, 2, 6.5, 9, 12, 13, 19.5, 20}, 20.2); !reflect.DeepEqual(got, []float64{0, 6.5, 12, 19.5}) {
 		t.Errorf("bounds = %v", got)
 	}
 	if keyframeBounds([]float64{0, 40}, 60) != nil {

@@ -230,7 +230,8 @@ func canCopyVideo(info *ProbeInfo, target string) bool {
 // ---- ffmpeg 参数 ----
 
 // segmentSeconds 是分片的目标时长；重新编码时强制在整数倍处放关键帧。
-const segmentSeconds = 6.0
+// 一个分片要整段转完、传完才有画面，太长会拖慢开播和拖动。
+const segmentSeconds = 3.0
 
 // tsBase 给所有输出时间戳加一个固定偏移，让带 B 帧的开头也不会出现负的解码时间。
 // 播放器以第一个分片为准换算时间，这个偏移不会反映到进度上。
@@ -366,9 +367,9 @@ func (s encodeSpec) filter() string {
 // signature 进缓存目录名：参数或分片长度变了就用新目录，不会放出旧参数的分片。
 func (s encodeSpec) signature() string {
 	if s.copyVideo {
-		return fmt.Sprintf("copy-%s-a%d-%d", s.target, s.audio, s.audioKbps)
+		return fmt.Sprintf("copy-%s-a%d-%d-s%g", s.target, s.audio, s.audioKbps, segmentSeconds)
 	}
-	return fmt.Sprintf("%s-h%d-v%d-a%d-%d-%s", s.target, s.height, s.videoKbps, s.audio, s.audioKbps, s.preset)
+	return fmt.Sprintf("%s-h%d-v%d-a%d-%d-%s-s%g", s.target, s.height, s.videoKbps, s.audio, s.audioKbps, s.preset, segmentSeconds)
 }
 
 // TranscodePlan 是播放信息面板里展示的转码规格，和真正启动 ffmpeg 用的是同一份 encodeSpec。

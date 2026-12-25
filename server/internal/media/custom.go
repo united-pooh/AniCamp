@@ -109,4 +109,5 @@ func (m *Service) PurgeImage(raw string) {
 		return
 	}
 	_ = os.Remove(m.imageCachePath(raw))
+	_ = os.Remove(m.imageCachePath(m.cardImage(raw)))
 }

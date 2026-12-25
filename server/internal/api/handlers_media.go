@@ -71,7 +71,11 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	p, err := s.media.Image(ctx, raw)
+	load := s.media.Image
+	if r.URL.Query().Get("size") == "card" {
+		load = s.media.CardImage
+	}
+	p, err := load(ctx, raw)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

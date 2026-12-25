@@ -14,6 +14,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
@@ -61,6 +62,8 @@ func todayWeekday() int {
 func todayDate() string { return time.Now().In(catalog.JST()).Format("2006-01-02") }
 
 func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
+	_, span := trace.Start(context.Background(), "补统计与收藏状态", "works", len(works))
+	defer span.Finish()
 	ids := make([]int64, 0, len(works))
 	for _, w := range works {
 		ids = append(ids, w.ID)
@@ -137,26 +140,24 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 一次装饰所有出现过的作品
-	ids := map[int64]bool{}
-	for _, list := range [][]tracker.Card{board.Continue, board.Ready, board.Updates, board.Waiting} {
-		for _, c := range list {
-			ids[c.WorkID] = true
-		}
-	}
 	airing, err := s.st.ListWorks(store.WorkFilter{Airing: true, OrderBy: "air"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 放送表和追番卡片大多是同一批作品，合起来只补一次
+	seen := map[int64]bool{}
 	var works []store.Work
-	for id := range ids {
-		if wk, err := s.st.GetWork(id); err == nil {
-			works = append(works, *wk)
+	for _, wk := range append(airing[:len(airing):len(airing)], board.Works...) {
+		if !seen[wk.ID] {
+			seen[wk.ID] = true
+			works = append(works, wk)
 		}
 	}
+	decorated := s.decorate(u.ID, works)
+	calendar := decorated[:len(airing)]
 	byID := map[int64]workDTO{}
-	for _, d := range s.decorate(u.ID, works) {
+	for _, d := range decorated {
 		byID[d.ID] = d
 	}
 	wrap := func(cards []tracker.Card) []boardCardDTO {
@@ -170,7 +171,6 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 放送日历：在看的排前面（§8.4）
-	calendar := s.decorate(u.ID, airing)
 	week := make([]map[string]any, 0, 7)
 	for d := 1; d <= 7; d++ {
 		day := []workDTO{}
@@ -301,12 +301,14 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 没有章节表时当场补（一次 bgm 请求）；放送中的过期章节表在后台补。
-	if eps, _ := s.st.ListEpisodes(id); len(eps) == 0 {
+	episodes, _ := s.st.ListEpisodes(id)
+	if len(episodes) == 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		if err := s.syncer.EnsureEpisodes(ctx, work); err != nil {
 			logx.L("api").Warn("补章节表失败", "work", work.TitleCN, "err", err)
 		}
 		cancel()
+		episodes, _ = s.st.ListEpisodes(id)
 	} else {
 		go func(wk store.Work) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -320,8 +322,11 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	decorated := s.decorate(u.ID, []store.Work{*work})
 	d := decorated[0]
 
-	episodes, _ := s.st.ListEpisodes(id)
-	releases, _ := s.st.ListReleasesForWork(id)
+	releases, packs, err := s.st.ListReleasesForWork(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	files, _ := s.st.ListFilesByWork(id)
 	progress, _ := s.st.ProgressForWork(u.ID, id)
 
@@ -374,11 +379,6 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 		series = []seriesDTO{}
 	}
 	rss, _ := s.st.ListWorkRSS(id)
-	packs, err := s.st.ListPacksForWork(id)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"work":       d,

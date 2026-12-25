@@ -33,7 +33,7 @@ func (s *Store) MergeWorks(from, into int64) error {
 		return 0
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.pool.Begin()
 	if err != nil {
 		return err
 	}

@@ -62,6 +62,16 @@ func parseMode(r *http.Request) (replace bool, err error) {
 func (s *Server) refreshMetadata(ctx context.Context, w *store.Work, replace bool, episodeID int64) (metadataResp, error) {
 	var out metadataResp
 	_ = s.syncer.BangumiData().Ensure(ctx) // 取 TMDB / 蜜柑等外部 ID；失败不拦，用缓存的
+	mode := media.StillsMissing
+	if replace {
+		mode = media.StillsReplace
+	}
+	early := *w
+	if bd, ok := s.syncer.BangumiData().Get(w.BgmSubjectID); ok && early.TmdbID == "" {
+		early.TmdbID = bd.TmdbID
+	}
+	applyStills := s.media.PrepareStills(ctx, &early, mode, episodeID) // 和下面的 bgm 请求同时取
+
 	oldCover, oldBanner := w.CoverURL, w.BannerURL
 	mr, err := s.syncer.RefreshMetadata(ctx, w, replace, episodeID)
 	out.Work, out.Episodes = mr.Work, mr.Episodes
@@ -79,11 +89,7 @@ func (s *Server) refreshMetadata(ctx context.Context, w *store.Work, replace boo
 		s.media.PurgeImage(fresh.CoverURL)
 		s.media.PurgeImage(oldBanner)
 	}
-	mode := media.StillsMissing
-	if replace {
-		mode = media.StillsReplace
-	}
-	sr, err := s.media.RefreshStills(ctx, fresh, mode, episodeID)
+	sr, err := applyStills(fresh)
 	out.Stills, out.Banner = sr.Stills, sr.Banner
 	if err != nil {
 		out.StillsError = err.Error()

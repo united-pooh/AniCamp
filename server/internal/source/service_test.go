@@ -91,11 +91,10 @@ func TestRefreshKeepsSeasonPacksApart(t *testing.T) {
 	if res.Collections != 2 || res.Matched != 1 || res.Unmatched != 1 || len(res.New) != 1 {
 		t.Fatalf("结果 = %+v，应是 1 条单集（算新发布）+ 2 个合集（不算）+ 1 个对不上的合集", res)
 	}
-	byEp, _ := st.ListReleasesForWork(workID)
+	byEp, packs, err := st.ListReleasesForWork(workID)
 	if n := len(byEp[ep1]); n != 1 {
 		t.Fatalf("第 1 集的字幕组列表有 %d 条，合集不该混进来", n)
 	}
-	packs, err := st.ListPacksForWork(workID)
 	if err != nil || len(packs) != 2 {
 		t.Fatalf("合集 = %+v %v", packs, err)
 	}

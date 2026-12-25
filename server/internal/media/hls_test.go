@@ -1,13 +1,17 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,34 +119,34 @@ func TestTranscodeOnDemandFromMiddle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Count(list, "#EXTINF") != 5 || !strings.Contains(list, "#EXT-X-ENDLIST") || !strings.Contains(list, "at=3") {
+			if strings.Count(list, "#EXTINF") != 10 || !strings.Contains(list, "#EXT-X-ENDLIST") || !strings.Contains(list, "at=6") {
 				t.Fatalf("播放列表应一开始就覆盖整片：\n%s", list)
 			}
-			if !strings.Contains(list, "seg00003.m4s?audio=0&k=1-") || !strings.Contains(list, "&q=360p") {
+			if !strings.Contains(list, "seg00006.m4s?audio=0&k=1-") || !strings.Contains(list, "&q=360p") {
 				t.Fatalf("分片地址要带上音轨与画质：\n%s", list)
 			}
 			// 先从 18 秒处要（续播），再回到开头
-			init, err := m.HLSInit(ctx, req, 3)
+			init, err := m.HLSInit(ctx, req, 6)
 			if err != nil {
 				t.Fatal(err)
 			}
 			initFromMiddle, _ := os.ReadFile(init)
-			seg3, err := m.HLSSegment(ctx, req, 3)
+			middle, err := m.HLSSegment(ctx, req, 6)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fileExists(filepath.Join(filepath.Dir(seg3), segName(0))) {
+			if fileExists(filepath.Join(filepath.Dir(middle), segName(0))) {
 				t.Error("从中间开始要，不应该去转片头")
 			}
 			var all []string
-			for i := 0; i < 5; i++ {
+			for i := 0; i < 10; i++ {
 				p, err := m.HLSSegment(ctx, req, i)
 				if err != nil {
 					t.Fatalf("分片 %d：%v", i, err)
 				}
 				lo, hi := span(packets(t, m, "v:0", init, p))
-				if want := float64(i) * 6; !near(lo, want, 0.05) || !near(hi, want+6, 0.1) {
-					t.Errorf("分片 %d 的画面是 %.3f–%.3f，应为 %.0f–%.0f", i, lo, hi, want, want+6)
+				if want := float64(i) * 3; !near(lo, want, 0.05) || !near(hi, want+3, 0.1) {
+					t.Errorf("分片 %d 的画面是 %.3f–%.3f，应为 %.0f–%.0f", i, lo, hi, want, want+3)
 				}
 				all = append(all, p)
 			}
@@ -267,7 +271,7 @@ func TestHevcTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lo, _ := span(packets(t, m, "v:0", init, seg)); !near(lo, 6, 0.05) {
+	if lo, _ := span(packets(t, m, "v:0", init, seg)); !near(lo, segmentSeconds, 0.05) {
 		t.Errorf("分片 1 从 %.3f 开始", lo)
 	}
 	if raw, _ := os.ReadFile(init); !strings.Contains(string(raw), "hvc1") {
@@ -348,7 +352,7 @@ func TestTranscodeWaitsForPlayback(t *testing.T) {
 		t.Errorf("应停在第 %d 片等着，现在在 %d", hlsAheadLimit+1, at)
 	}
 	// 看到后面去了，接着往下转到片尾
-	if _, err := m.HLSSegment(ctx, req, 21); err != nil {
+	if _, err := m.HLSSegment(ctx, req, hlsAheadLimit+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.HLSSegment(ctx, req, len(s.bounds)-1); err != nil {
@@ -403,16 +407,16 @@ func TestHLSStatusFollowsStream(t *testing.T) {
 	if _, err := m.HLSSegment(ctx, req, 1); err != nil {
 		t.Fatal(err)
 	}
-	if st, _ = m.HLSStatus(ctx, req); st.Segments == 0 || st.TranscodedSec < 5.9 {
+	if st, _ = m.HLSStatus(ctx, req); st.Segments == 0 || st.TranscodedSec < segmentSeconds-0.1 {
 		t.Fatalf("转出一片之后 = %+v", st)
 	}
-	for i := range 4 {
+	for i := range 7 {
 		if _, err := m.HLSSegment(ctx, req, i); err != nil {
 			t.Fatal(err)
 		}
 	}
 	st, _ = m.HLSStatus(ctx, req)
-	if !st.Done || st.Segments != 4 || !near(st.TranscodedSec, 20, 0.3) {
+	if !st.Done || st.Segments != 7 || !near(st.TranscodedSec, 20, 0.3) {
 		t.Fatalf("全部转完 = %+v", st)
 	}
 
@@ -423,5 +427,97 @@ func TestHLSStatusFollowsStream(t *testing.T) {
 	req.Key, req.Quality = playing.key, ""
 	if again, err := m.HLSStatus(ctx, req); err != nil || again.Plan.Video.Height != 360 {
 		t.Fatalf("带缓存键应认得正在放的这一路：%+v %v", again, err)
+	}
+}
+
+// 一片转满了就要能拿到，不能等下一片：这里让 ffmpeg 的输出停在第二片之前。
+func TestSegmentReadyBeforeNextStarts(t *testing.T) {
+	t.Parallel()
+	m := newTestService(t)
+	encode := makeVideo(t, m, "a.mkv", "320x240", 12, "-c:v", "mpeg4", "-c:a", "ac3")
+	remux := makeVideo(t, m, "b.mkv", "320x240", 12, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30", "-bf", "3", "-c:a", "ac3")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for i, src := range []string{encode, remux} {
+		s, err := m.stream(ctx, HLSRequest{FileID: int64(80 + i), Src: src})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.spec.copyVideo != (src == remux) {
+			t.Fatalf("%s 的转法不对：%+v", filepath.Base(src), s.spec)
+		}
+		raw, err := exec.Command(m.ffmpeg, s.spec.args(src, 0)...).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fr := newFragmentReader(strings.NewReader(string(raw)))
+		first := len(raw)
+		for size := 0; ; {
+			frag, err := fr.next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if size == 0 {
+				size = len(fr.init)
+			}
+			if frag.at-tsBase > s.bounds[1]-0.01 {
+				first = size
+				break
+			}
+			size += len(frag.data)
+		}
+		if err := os.MkdirAll(s.dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		pr, pw := io.Pipe()
+		go func() { _, _ = pw.Write(raw[:first]) }() // 只给第一片，之后一直没有数据
+		r := &hlsRun{stop: len(s.bounds), moved: make(chan struct{})}
+		s.lastReq = time.Now()
+		go func() { _, _ = s.collect(ctx, r, pr) }()
+		for i := 0; r.position() == 0 && i < 100; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if r.position() != 1 {
+			t.Errorf("%s：第一片已经转满，却还没交出来", filepath.Base(src))
+		}
+		pw.Close()
+	}
+}
+
+// 时长估早了：迟到的片段要补在后面，不能把已经交出去的分片盖成残缺的。
+func TestLateFragmentIsAppended(t *testing.T) {
+	box := func(kind string, body []byte) []byte {
+		b := binary.BigEndian.AppendUint32(nil, uint32(8+len(body)))
+		return append(append(b, kind...), body...)
+	}
+	u32 := func(vs ...uint32) (b []byte) {
+		for _, v := range vs {
+			b = binary.BigEndian.AppendUint32(b, v)
+		}
+		return b
+	}
+	frag := func(at, dur float64, data string) []byte {
+		traf := box("traf", slices.Concat(
+			box("tfhd", u32(0x8, 1, uint32(dur*videoTimescale))),
+			box("tfdt", u32(0, uint32((at+tsBase)*videoTimescale))),
+			box("trun", u32(0, 1))))
+		return append(box("moof", traf), box("mdat", []byte(data))...)
+	}
+	s := &hlsStream{dir: t.TempDir(), bounds: []float64{0, 3, 6}, duration: 9, lastReq: time.Now()}
+	r := &hlsRun{stop: 3, moved: make(chan struct{})}
+	out := slices.Concat(box("ftyp", nil), box("moov", nil), frag(0, 3.1, "一"), frag(2.9, 0.1, "二"), frag(3, 3, "三"), frag(6, 3, "四"))
+	if eof, err := s.collect(context.Background(), r, bytes.NewReader(out)); !eof || err != nil {
+		t.Fatal(eof, err)
+	}
+	for i, want := range [][]string{{"一", "二"}, {"三"}, {"四"}} {
+		raw, err := os.ReadFile(filepath.Join(s.dir, segName(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(raw), w) {
+				t.Errorf("分片 %d 少了「%s」", i, w)
+			}
+		}
 	}
 }
