@@ -438,7 +438,7 @@ export function WorkPage() {
         ) : (
           <Rail
             title={category === 'main' ? '正片' : category === 'sp' ? '特别篇' : '特典'}
-            className="rail--inpage"
+            className="rail--inpage rail--episodes"
             itemWidth="272px"
             action={
               <button

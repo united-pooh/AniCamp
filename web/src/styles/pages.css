@@ -200,6 +200,17 @@
   scroll-padding-left: 0;
 }
 
+/* 滚动区会裁掉超出的部分：左右各让出一点，两端的卡悬停放大时不会被切掉一截 */
+.rail--episodes .rail__viewport {
+  margin: 0 calc(-1 * var(--space-3));
+}
+
+.rail--episodes .rail__track {
+  padding-left: var(--space-3);
+  padding-right: var(--space-3);
+  scroll-padding-left: var(--space-3);
+}
+
 /* 制作人员与声优：折叠栏上已经有标题，这里只留翻页按钮 */
 .rail--credits {
   margin: 0;
