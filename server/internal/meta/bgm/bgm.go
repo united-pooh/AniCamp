@@ -287,11 +287,12 @@ func CollectionStatus(typ int) string {
 	return ""
 }
 
-// ---- 人物 / 角色（B1；作品页详情区 staff、cast）----
+// ---- 人物 / 角色（B1；作品页详情区 staff、cast，人物页）----
 
 type Person struct {
 	ID       int64       `json:"id"`
 	Name     string      `json:"name"`
+	Type     int         `json:"type"`     // 1 个人 / 2 公司 / 3 组合
 	Relation string      `json:"relation"` // 导演 / 系列构成 / 人物设定 …
 	Images   meta.Images `json:"images"`
 }
@@ -302,9 +303,45 @@ type Character struct {
 	Relation string      `json:"relation"` // 主角 / 配角 / 客串
 	Images   meta.Images `json:"images"`
 	Actors   []struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
+		ID     int64       `json:"id"`
+		Name   string      `json:"name"`
+		Type   int         `json:"type"`
+		Images meta.Images `json:"images"`
 	} `json:"actors"`
+}
+
+// Profile 是单独查一个人或一个角色时的资料，名字的中文写法和别名都在信息框里。
+type Profile struct {
+	ID      int64              `json:"id"`
+	Name    string             `json:"name"`
+	Type    int                `json:"type"`
+	Images  meta.Images        `json:"images"`
+	Infobox []meta.InfoboxItem `json:"infobox"`
+	Stat    struct {
+		Collects int `json:"collects"`
+	} `json:"stat"`
+}
+
+// PersonRole 是某人在某部作品里配的一个角色。
+type PersonRole struct {
+	ID            int64       `json:"id"`
+	Name          string      `json:"name"`
+	Images        meta.Images `json:"images"`
+	Staff         string      `json:"staff"` // 主角 / 配角 / 客串
+	SubjectID     int64       `json:"subject_id"`
+	SubjectType   int         `json:"subject_type"`
+	SubjectName   string      `json:"subject_name"`
+	SubjectNameCN string      `json:"subject_name_cn"`
+}
+
+// PersonWork 是某人担任制作人员的一部作品，每个职位一条。
+type PersonWork struct {
+	ID     int64  `json:"id"`
+	Type   int    `json:"type"`
+	Name   string `json:"name"`
+	NameCN string `json:"name_cn"`
+	Staff  string `json:"staff"` // 导演 / 脚本 …
+	Image  string `json:"image"`
 }
 
 func (c *Client) Persons(ctx context.Context, subjectID int64) ([]Person, error) {
@@ -316,5 +353,33 @@ func (c *Client) Persons(ctx context.Context, subjectID int64) ([]Person, error)
 func (c *Client) Characters(ctx context.Context, subjectID int64) ([]Character, error) {
 	var out []Character
 	err := c.get(ctx, "/v0/subjects/"+strconv.FormatInt(subjectID, 10)+"/characters", &out)
+	return out, err
+}
+
+func (c *Client) Person(ctx context.Context, id int64) (*Profile, error) {
+	var out Profile
+	if err := c.get(ctx, "/v0/persons/"+strconv.FormatInt(id, 10), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) Character(ctx context.Context, id int64) (*Profile, error) {
+	var out Profile
+	if err := c.get(ctx, "/v0/characters/"+strconv.FormatInt(id, 10), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) PersonCharacters(ctx context.Context, id int64) ([]PersonRole, error) {
+	var out []PersonRole
+	err := c.get(ctx, "/v0/persons/"+strconv.FormatInt(id, 10)+"/characters", &out)
+	return out, err
+}
+
+func (c *Client) PersonSubjects(ctx context.Context, id int64) ([]PersonWork, error) {
+	var out []PersonWork
+	err := c.get(ctx, "/v0/persons/"+strconv.FormatInt(id, 10)+"/subjects", &out)
 	return out, err
 }

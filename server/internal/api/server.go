@@ -18,6 +18,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
@@ -45,6 +46,7 @@ type Deps struct {
 	Bgm     *bgm.Client
 	Media   *media.Service
 	Account *account.Sync
+	People  *people.Service
 	Logs    *logx.Store
 }
 
@@ -61,6 +63,7 @@ type Server struct {
 	bgm     *bgm.Client
 	media   *media.Service
 	account *account.Sync
+	people  *people.Service
 	logs    *logx.Store
 	mux     *http.ServeMux
 }
@@ -68,7 +71,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, logs: d.Logs,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs,
 		mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -137,6 +140,17 @@ func (s *Server) routes() {
 	s.op("POST /api/v1/series/{id}/merge", "合并系列", s.handleMergeSeries)
 	s.op("DELETE /api/v1/series/{id}/works/{workId}", "移出系列", s.handleRemoveFromSeries)
 	s.op("POST /api/v1/series", "新建系列", s.handleCreateSeries)
+
+	// B1 人物：声优与制作人员，以及从他们点到的库外作品
+	m.Handle("GET /api/v1/people", s.auth(http.HandlerFunc(s.handleSearchPeople)))
+	m.Handle("GET /api/v1/people/{id}", s.auth(http.HandlerFunc(s.handlePerson)))
+	m.Handle("GET /api/v1/people/{id}/image", s.auth(http.HandlerFunc(s.handlePersonImage)))
+	m.Handle("GET /api/v1/people/import", s.auth(http.HandlerFunc(s.handlePeopleState)))
+	s.op("POST /api/v1/people/import", "导入人物数据", s.handlePeopleImport)
+	s.op("DELETE /api/v1/people/import", "取消导入人物数据", s.handlePeopleCancel)
+	m.Handle("GET /api/v1/subjects/{id}", s.auth(http.HandlerFunc(s.handleSubject)))
+	s.op("POST /api/v1/subjects/{id}/import", "从人物页导入作品", s.handleSubjectImport)
+
 	m.Handle("GET /api/v1/episodes/{id}", s.auth(http.HandlerFunc(s.handleEpisodeDetail)))
 	// 获取元数据（补齐 / 覆盖）与自定义图片
 	s.op("POST /api/v1/works/{id}/metadata", "获取作品元数据", s.metadataHandler(false))

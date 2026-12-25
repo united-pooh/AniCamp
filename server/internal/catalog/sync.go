@@ -31,6 +31,8 @@ type Syncer struct {
 	state   SyncState
 
 	slots chan struct{} // 导入条目时同时在途的 bgm 请求
+
+	OnImport func() // 每导入一部作品后调用，不能阻塞
 }
 
 // 导入时同时向 bgm 发几个请求。再多就不礼貌了，也容易被限流。
@@ -272,6 +274,9 @@ func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (
 		}
 	}
 	s.saveRelations(ctx, workID, rels, o.relations)
+	if s.OnImport != nil {
+		s.OnImport()
+	}
 	return workID, nil
 }
 

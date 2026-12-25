@@ -84,6 +84,7 @@ type Hub struct {
 	mu     sync.RWMutex
 	proxy  Proxy
 	client *http.Client
+	long   *http.Client // 同一条线路，没有总时限
 }
 
 func NewHub() *Hub {
@@ -105,6 +106,7 @@ func (h *Hub) SetProxy(p Proxy) error {
 	h.mu.Lock()
 	h.proxy = p
 	h.client = &http.Client{Transport: tr, Timeout: 90 * time.Second}
+	h.long = &http.Client{Transport: tr}
 	h.mu.Unlock()
 	return nil
 }
@@ -124,8 +126,20 @@ func (h *Hub) Proxy() Proxy {
 
 // Do 发请求；配置了代理时把错误标成「经代理」，方便用户判断是代理还是源站的问题。
 func (h *Hub) Do(req *http.Request) (*http.Response, error) {
+	return h.traced(h.Client(), req)
+}
+
+// DoLong 同 Do，但不限总时长，给几百 MB 的下载用；调用方自己负责发现卡住并取消。
+func (h *Hub) DoLong(req *http.Request) (*http.Response, error) {
+	h.mu.RLock()
+	c := h.long
+	h.mu.RUnlock()
+	return h.traced(c, req)
+}
+
+func (h *Hub) traced(c *http.Client, req *http.Request) (*http.Response, error) {
 	_, span := trace.Start(req.Context(), "外部 "+req.URL.Host+traceRoute(req.URL.Path))
-	resp, err := h.do(req)
+	resp, err := h.do(c, req)
 	if err != nil {
 		span.Set("err", err.Error())
 		span.Finish()
@@ -159,11 +173,11 @@ func traceRoute(path string) string {
 	return reTraceID.ReplaceAllString(path, "/:id")
 }
 
-func (h *Hub) do(req *http.Request) (*http.Response, error) {
+func (h *Hub) do(c *http.Client, req *http.Request) (*http.Response, error) {
 	var resp *http.Response
 	var err error
 	for attempt := 0; ; attempt++ {
-		resp, err = h.Client().Do(req)
+		resp, err = c.Do(req)
 		if err == nil || attempt >= len(retryWait) || !retryable(req, err) {
 			break
 		}
