@@ -31,7 +31,7 @@
 | 间距 | `--space-1…10` | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 |
 | 字号 | `--text-xs…2xl` | 11.5 → 28 |
 | 动效 | `--dur-fast` `--dur` `--dur-slow` `--dur-image` `--ease` `--scale-hover` | 140 / 200 / 420 / 600ms |
-| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-sheet` `--z-toast` `--z-player` | 应用级层；**0–3 留给组件内部叠放** |
+| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-sheet` `--z-toast` `--z-player` `--z-select` | 应用级层；**0–3 留给组件内部叠放** |
 | 布局 | `--sidebar-w` `--gutter` `--rail-gap` | 外壳与栅格 |
 
 渐变里的色标是唯一例外：hero / 播放器 / 卡片上的遮罩渐变允许自定义色标，但必须从透明过渡到 `--bg` 或 `--ink`。
@@ -47,8 +47,9 @@
 | `CardMedia` | 作品卡的海报位 | 传 `zoom` 参与换页飞行；倾斜与反光自带 |
 | `Pills` | 一排互斥选项 | `tabs` 用于切换内容，默认是筛选；底块自己会滑 |
 | `Collapse` | 展开 / 收起 | 传 `open` |
+| `Select` | 从一列里选一个 | 基于 Base UI；传 `options`，没选时用 `placeholder`；播放器里传 `container={playerRef}`，否则全屏时看不到选项。不用原生 `<select>`：箭头位置和选项样式改不了 |
 | `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
-| `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push` |
+| `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
 | `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
 | `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
