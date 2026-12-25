@@ -8,9 +8,10 @@ import { useSettingsForm } from './context'
 /** 测试某个下载器：结果留在按钮旁边，切走再回来还在。 */
 function TestDownloader({ name, label, subtle }: { name: string; label: string; subtle?: boolean }) {
   const toast = useToast()
+  const { form } = useSettingsForm()
   const t = useStickyMutation(
     `testDownloader:${name}`,
-    () => api.testDownloader(name),
+    () => api.testDownloader(name, form.downloaders),
     {
       onSuccess: (r) => toast.push(r.ok ? `${name} 连接正常` : `${name} 连接失败：${r.error}`, r.ok ? 'success' : 'error'),
       onError: (e) => toast.push(e.message, 'error'),

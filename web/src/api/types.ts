@@ -7,6 +7,12 @@ export type User = {
   createdAt: string
 }
 
+/** 首次设置走到哪一步；空 = 已经做完 */
+export type SetupStep = '' | 'proxy' | 'downloader'
+
+/** setupStep 旧版服务端不返回，按已做完处理 */
+export type Session = { user: User; setupStep?: SetupStep }
+
 export type WorkStat = {
   workId: number
   totalMain: number
@@ -329,13 +335,15 @@ export type BulkResult = { done: number; skipped: number; failed: number; error:
 
 export type Proxy = { url: string; username: string; password: string }
 
+export type Downloaders = {
+  active: string
+  qbittorrent: { url: string; username: string; password: string }
+  aria2: { url: string; secret: string }
+}
+
 export type Settings = {
   archiveRoot: string
-  downloaders: {
-    active: string
-    qbittorrent: { url: string; username: string; password: string }
-    aria2: { url: string; secret: string }
-  }
+  downloaders: Downloaders
   available: string[]
   bgmToken: string
   tmdbKey: string
@@ -350,6 +358,7 @@ export type Settings = {
 export type ProbeResult = {
   name: string
   url: string
+  required: boolean
   ok: boolean
   status: number
   ms: number

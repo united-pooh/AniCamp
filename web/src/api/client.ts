@@ -6,6 +6,7 @@ import type {
   ContinueItem,
   Credits,
   Diagnostics,
+  Downloaders,
   FileInfo,
   HomePayload,
   MediaProbe,
@@ -19,7 +20,9 @@ import type {
   Proxy,
   RefreshResult,
   Series,
+  Session,
   Settings,
+  SetupStep,
   SkipSegment,
   SubjectBrief,
   BulkOp,
@@ -75,18 +78,22 @@ const upload = <T>(path: string, file: File) => {
 }
 
 export const api = {
-  me: () => req<{ setupRequired: boolean; user: User | null }>('/auth/me'),
-  setup: (b: { username: string; password: string; archiveRoot: string }) =>
-    post<{ user: User }>('/auth/setup', b),
-  login: (b: { username: string; password: string }) => post<{ user: User }>('/auth/login', b),
+  me: () => req<{ setupRequired: boolean; user: User | null; setupStep?: SetupStep }>('/auth/me'),
+  setup: (b: { username: string; password: string; archiveRoot: string }) => post<Session>('/auth/setup', b),
+  /** 做完或跳过首次设置的一步，返回接下来的步骤 */
+  setupNext: (step: SetupStep, skipped: boolean) => post<{ setupStep: SetupStep }>('/setup/next', { step, skipped }),
+  login: (b: { username: string; password: string }) => post<Session>('/auth/login', b),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
 
   settings: () => req<Settings>('/settings'),
   /** mod 只取某个模块的日志，空 = 全部 */
   logs: (mod = '', limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}&mod=${mod}`),
   putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
-  testDownloader: (name: string) => post<{ ok: boolean; error?: string }>('/downloaders/test', { name }),
-  testProxy: (proxy?: Proxy) => post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy }),
+  /** 测的是传进来的连接，不必先保存 */
+  testDownloader: (name: string, { qbittorrent, aria2 }: Downloaders) =>
+    post<{ ok: boolean; error?: string }>('/downloaders/test', { name, qbittorrent, aria2 }),
+  testProxy: (proxy?: Proxy, requiredOnly = false) =>
+    post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy, requiredOnly }),
   diagnostics: () => req<Diagnostics>('/diagnostics'),
   transcode: () => req<TranscodeInfo>('/transcode'),
   putTranscode: (b: TranscodeConfig) => put<TranscodeInfo>('/transcode', b),
