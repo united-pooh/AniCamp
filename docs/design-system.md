@@ -45,11 +45,16 @@
 | `Rail` | 横向内容条 | 卡片宽度走 `--rail-item`；自带左右翻页与方向键 |
 | `EpisodeCard` | 剧集卡 | 状态由数据推导（未下载 / 下载中 / 已下载 / 已看 / 看到一半 / 未放送 / 多版本），不要手写状态色 |
 | `CardMedia` | 作品卡的海报位 | 传 `zoom` 参与换页飞行；倾斜与反光自带 |
+| `SeriesCard` | 系列的卡片 | 首页搜索结果里用 |
+| `PersonCard` / `FaceCard` | 人物的圆头像卡 | `PersonCard` 点开人物页；公司标志不裁切；没有头像时用名字首字 |
+| `SubjectSheet` | 库外作品的简介 | 只看不加；点「加入媒体库」才写库 |
+| `LoadMore` | 长列表滚到底继续加载 | 放在列表末尾 |
 | `Pills` | 一排互斥选项 | `tabs` 用于切换内容，默认是筛选；底块自己会滑 |
 | `Collapse` | 展开 / 收起 | 传 `open` |
 | `Select` | 从一列里选一个 | 基于 Base UI；传 `options`，没选时用 `placeholder`；播放器里传 `container={playerRef}`，否则全屏时看不到选项。不用原生 `<select>`：箭头位置和选项样式改不了 |
 | `SearchBox` | 在页面里搜一个列表 | 自带区分大小写 / 全字匹配 / 正则表达式三个开关；规则在 `lib/textSearch.ts`，命中处用 `<Highlight>` 标出 |
 | `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
+| `PageBoundary` | 页面渲染出错的兜底 | 已包在外壳和路由外层，页面里不用再写；换页自动恢复 |
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
 | `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
@@ -66,7 +71,7 @@
 - **选中**：底块用 `layoutId` 滑过去（`<Pills>`、侧栏、标签栏、设置分类）。每个底块都要给 `layoutDependency={自己的 key}`，否则别处刷新时会从旧位置取样，底块乱飞。
 - **展开**：一律 `<Collapse>`，高度平滑撑开。
 - **换页**：由 `<PageStage>` 统一处理，页面里不要再写入场动画。
-  - 海报飞行靠配对：卡片写 `data-zoom="work-12"`，详情页落点写 `data-zoom-hero="work-12"`（前缀 `work-` / `series-` / `ep-`），规则在 `lib/zoom.ts`。
+  - 海报飞行靠配对：卡片写 `data-zoom="work-12"`，详情页落点写 `data-zoom-hero="work-12"`（前缀 `work-` / `series-` / `ep-` / `person-`），规则在 `lib/zoom.ts`。
   - 首屏数据在 `lib/pageQueries.ts` 登记，切换前最多等 150ms，等不到就先切到骨架。
   - 后退要还原的选项用 `usePageState(名字, 初值)`（`lib/pageMemory.ts`），滚动位置自动还原。
   - 进页面后要自己滚动的，先 `await pageSettled()`，并用 `usePageRestored()` 避开后退的情况。
