@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icon'
 
 type RailProps = {
   title: string
@@ -77,7 +78,7 @@ export function Rail({ title, subtitle, action, children, itemWidth, className =
               disabled={!canLeft}
               aria-label={`${title}：向左翻页`}
             >
-              ‹
+              <Icon name="chevron-left" />
             </button>
             <button
               type="button"
@@ -86,7 +87,7 @@ export function Rail({ title, subtitle, action, children, itemWidth, className =
               disabled={!canRight}
               aria-label={`${title}：向右翻页`}
             >
-              ›
+              <Icon name="chevron-right" />
             </button>
           </div>
         </div>

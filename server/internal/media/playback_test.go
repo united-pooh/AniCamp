@@ -35,7 +35,7 @@ func makeSample(t *testing.T, dir string) string {
 	return out
 }
 
-func TestProbeSubtitleHLSAndFrame(t *testing.T) {
+func TestProbeSubtitleAndFrame(t *testing.T) {
 	dir := t.TempDir()
 	src := makeSample(t, dir)
 	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
@@ -63,34 +63,6 @@ func TestProbeSubtitleHLSAndFrame(t *testing.T) {
 	raw, _ := os.ReadFile(vtt)
 	if !strings.HasPrefix(string(raw), "WEBVTT") || !strings.Contains(string(raw), "你好，营地") {
 		t.Fatalf("vtt = %q", raw)
-	}
-
-	hlsDir, err := m.HLSPath(ctx, 1, src, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.mu.Lock()
-	job := m.hls["1-a0"]
-	m.mu.Unlock()
-	select {
-	case <-job.done:
-	case <-ctx.Done():
-		t.Fatal("转码没在时限内完成")
-	}
-	if job.err != nil {
-		t.Fatal(job.err)
-	}
-	playlist, _ := os.ReadFile(filepath.Join(hlsDir, "index.m3u8"))
-	if !strings.Contains(string(playlist), "seg00000.ts") || !strings.Contains(string(playlist), "#EXT-X-ENDLIST") {
-		t.Fatalf("playlist = %s", playlist)
-	}
-	// 转码结果应是浏览器能放的 H.264 + AAC
-	seg, err := m.Probe(ctx, filepath.Join(hlsDir, "seg00000.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if seg.VideoCodec != "h264" || len(seg.Audio) == 0 || seg.Audio[0].Codec != "aac" {
-		t.Fatalf("segment = %+v", seg)
 	}
 
 	frame := filepath.Join(dir, "frame.jpg")

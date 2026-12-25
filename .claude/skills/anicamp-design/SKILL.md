@@ -33,6 +33,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 任何封面/剧照位 → `<Poster>`；只有竖版封面却要 16:9 → 用 `wideArt()` 拿 `{src, backdrop}` 传进去，**不要硬裁**
 - 横向内容条 → `<Rail>`（自带翻页与方向键）
 - 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
+- 图标 → `<Icon>`，不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
 - 一次性反馈 → `useToast().push(msg, kind)`
 
