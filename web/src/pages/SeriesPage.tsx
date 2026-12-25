@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { Poster } from '../components/Poster'
+import { Select } from '../components/Select'
 import { SeriesBatchSheet } from '../components/SeriesBatchSheet'
 import { useToast } from '../components/Toast'
 import { COLLECTION_LABEL, formatDateFull, pct, seasonLabel } from '../lib/format'
@@ -224,21 +225,15 @@ export function SeriesPage() {
             })}
           </div>
           <div className="sources__form">
-            <select
-              className="select"
+            <Select
               value={mergeFrom}
-              onChange={(e) => setMergeFrom(Number(e.target.value))}
-              aria-label="合并另一个系列"
-            >
-              <option value={0}>把另一个系列并进来…</option>
-              {(allSeries?.series ?? [])
+              onChange={setMergeFrom}
+              options={(allSeries?.series ?? [])
                 .filter((sr) => sr.id !== seriesId)
-                .map((sr) => (
-                  <option key={sr.id} value={sr.id}>
-                    {sr.name}（{sr.works.length} 部）
-                  </option>
-                ))}
-            </select>
+                .map((sr) => ({ value: sr.id, label: `${sr.name}（${sr.works.length} 部）` }))}
+              placeholder="把另一个系列并进来…"
+              aria-label="合并另一个系列"
+            />
             <button type="button" className="btn btn--subtle" disabled={!mergeFrom || merge.isPending} onClick={() => merge.mutate()}>
               合并
             </button>

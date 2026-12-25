@@ -277,10 +277,124 @@
 }
 
 .input:focus,
-.select:focus {
+.select:focus-visible,
+.select[data-popup-open] {
   outline: none;
   border-color: var(--accent);
   background: var(--surface-3);
+}
+
+/* 下拉选择框（components/Select.tsx） */
+.select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  text-align: left;
+  user-select: none;
+}
+
+.select:hover:not([data-disabled]) {
+  background: var(--surface-3);
+}
+
+.select[data-disabled] {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+.select__value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select__value--empty {
+  color: var(--text-dim);
+}
+
+.select__chevron {
+  display: flex;
+  flex: none;
+  color: var(--text-dim);
+  transition: transform var(--dur) var(--ease);
+}
+
+.select[data-popup-open] .select__chevron {
+  transform: rotate(180deg);
+}
+
+/* 固定在视口左上角：选项定位前就会拿到焦点，放在文档流里会把页面带着滚走 */
+.select__layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-select);
+}
+
+.select__popup {
+  min-width: var(--anchor-width);
+  max-width: var(--available-width);
+  border-radius: var(--radius-card);
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+  transform-origin: var(--transform-origin);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.select__popup[data-starting-style],
+.select__popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.select__popup[data-ending-style] {
+  transition-duration: var(--dur-fast);
+}
+
+.select__list {
+  max-height: min(var(--available-height), 340px);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+
+.select__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 36px;
+  padding: 7px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.select__item[data-highlighted] {
+  background: var(--tint-hover);
+}
+
+.select__item[data-selected] {
+  font-weight: 650;
+}
+
+.select__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.select__check {
+  display: flex;
+  flex: none;
+  color: var(--accent);
 }
 
 /* ---------- 海报 ---------- */

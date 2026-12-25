@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { Select } from './Select'
 import { useToast } from './Toast'
 
 type Props = {
@@ -73,14 +74,12 @@ export function WorkPrefsForm(p: Props) {
         <label className="field__label" htmlFor="pref-sg">
           偏好字幕组
         </label>
-        <select id="pref-sg" className="select" value={pref} onChange={(e) => setPref(e.target.value)}>
-          <option value="">不限</option>
-          {options.map((sg) => (
-            <option key={sg} value={sg}>
-              {sg}
-            </option>
-          ))}
-        </select>
+        <Select
+          id="pref-sg"
+          value={pref}
+          onChange={setPref}
+          options={[{ value: '', label: '不限' }, ...options.map((sg) => ({ value: sg, label: sg }))]}
+        />
       </div>
       <div className="field">
         <span className="field__label">自动下载</span>
@@ -174,24 +173,17 @@ function MergeWork({ workId }: { workId: number }) {
           placeholder="搜索库里的目标作品"
           aria-label="搜索目标作品"
         />
-        <select
-          className="select"
+        <Select
           value={target}
-          onChange={(e) => {
-            setTarget(Number(e.target.value))
+          onChange={(id) => {
+            setTarget(id)
             setConfirm(false)
           }}
+          options={candidates.map((w) => ({ value: w.id, label: w.year ? `${w.titleCn}（${w.year}）` : w.titleCn }))}
+          placeholder={q.trim() ? (candidates.length ? '选择目标作品…' : '没有匹配的作品') : '先搜索'}
           aria-label="目标作品"
           disabled={candidates.length === 0}
-        >
-          <option value={0}>{q.trim() ? (candidates.length ? '选择目标作品…' : '没有匹配的作品') : '先搜索'}</option>
-          {candidates.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.titleCn}
-              {w.year ? `（${w.year}）` : ''}
-            </option>
-          ))}
-        </select>
+        />
         {confirm ? (
           <button type="button" className="btn btn--danger" disabled={merge.isPending} onClick={() => merge.mutate()}>
             确认合并并删除这部
