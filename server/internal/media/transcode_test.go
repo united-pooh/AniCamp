@@ -10,44 +10,72 @@ import (
 	"testing"
 )
 
-func ids(opts []QualityOption) []string {
-	out := []string{}
-	for _, o := range opts {
-		out = append(out, o.ID)
-	}
-	return out
-}
-
+// 菜单每次都一样长：原片码率没超过的档位也列出来，标成和原画一样。
 func TestQualityOptions(t *testing.T) {
 	c := DefaultTranscodeConfig()
+	all := []string{"100m", "50m", "25m", "10m", "1080p", "720p", "480p", "360p"}
 	cases := []struct {
-		name          string
-		w, h, bitrate int
-		want          []string
+		name    string
+		bitrate int
+		same    []string
 	}{
-		{"1080p 高码率原片：同分辨率也能省流量", 1920, 1080, 10000, []string{"1080p", "720p", "480p", "360p"}},
-		{"1080p 低码率（AV1 / HEVC）：再给 1080p 没意义", 1920, 1080, 2000, []string{"720p", "480p", "360p"}},
-		{"4K", 3840, 2160, 0, []string{"1080p", "720p", "480p", "360p"}},
-		{"宽幅 1920x800 也算 1080p 档", 1920, 800, 9000, []string{"1080p", "720p", "480p", "360p"}},
-		{"480p 老番", 640, 480, 900, []string{"360p"}},
+		{"BD 原盘 35 Mbps", 35000, []string{"100m", "50m"}},
+		{"1080p WebRip 3.2 Mbps", 3200, []string{"100m", "50m", "25m", "10m", "1080p"}},
+		{"正好等于上限也不算超", 10000, []string{"100m", "50m", "25m", "10m"}},
+		{"很小的片子", 500, all},
+		{"码率探测不到：不敢说和原画一样", 0, nil},
 	}
 	for _, tc := range cases {
-		got := c.optionsFor(&ProbeInfo{Width: tc.w, Height: tc.h, BitrateKbps: tc.bitrate})
-		if !reflect.DeepEqual(ids(got), tc.want) {
-			t.Errorf("%s：%v，应为 %v", tc.name, ids(got), tc.want)
+		var ids, same []string
+		for _, o := range c.optionsFor(&ProbeInfo{Width: 1920, Height: 1080, BitrateKbps: tc.bitrate}) {
+			ids = append(ids, o.ID)
+			if o.SameAsOriginal {
+				same = append(same, o.ID)
+			}
 		}
-		for i, o := range got {
-			if i > 0 && o.VideoKbps >= got[i-1].VideoKbps {
-				t.Errorf("%s：%s 不比上一档省", tc.name, o.ID)
-			}
-			if tc.bitrate > 0 && o.VideoKbps >= tc.bitrate {
-				t.Errorf("%s：%s 的码率 %d 不比原片低", tc.name, o.ID, o.VideoKbps)
-			}
+		if !reflect.DeepEqual(ids, all) || !reflect.DeepEqual(same, tc.same) {
+			t.Errorf("%s：档位 %v，同原画 %v，应为 %v", tc.name, ids, same, tc.same)
 		}
 	}
 	c.Qualities[1].Enabled = false
-	if got := ids(c.optionsFor(&ProbeInfo{Width: 3840, Height: 2160})); !reflect.DeepEqual(got, []string{"1080p", "480p", "360p"}) {
-		t.Errorf("关掉的档位不该出现：%v", got)
+	if got := c.optionsFor(&ProbeInfo{BitrateKbps: 3000}); len(got) != 7 || got[1].ID != "25m" {
+		t.Errorf("关掉的档位不该出现：%+v", got)
+	}
+}
+
+// 所选码率装得下原片时不重新编码；装不下、或浏览器要求换编码时才转，并且守住上限。
+func TestTierKeepsOriginalWhenItFits(t *testing.T) {
+	c := DefaultTranscodeConfig()
+	src := func(codec string, kbps int) *ProbeInfo {
+		return &ProbeInfo{VideoCodec: codec, PixFmt: "yuv420p", Width: 1920, Height: 1080, BitrateKbps: kbps}
+	}
+	cases := []struct {
+		name, quality string
+		info          *ProbeInfo
+		copy          bool
+		height, kbps  int
+	}{
+		{"H.264 3 Mbps 选 25 Mbps", "25m", src("h264", 3000), true, 0, 25000},
+		{"H.264 40 Mbps 选 25 Mbps", "25m", src("h264", 40000), false, 0, 25000},
+		{"HEVC 3 Mbps 选 25 Mbps：编码要换", "25m", src("hevc", 3000), false, 0, 25000},
+		{"H.264 3 Mbps 选 720p", "720p", src("h264", 3000), false, 720, 2500},
+		{"码率未知", "100m", src("h264", 0), false, 0, 100000},
+		{"自动", QualityAuto, src("h264", 40000), true, 0, 0},
+	}
+	for _, tc := range cases {
+		s, err := c.spec(tc.info, tc.quality, TargetH264, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.copyVideo != tc.copy || s.height != tc.height || s.videoKbps != tc.kbps {
+			t.Errorf("%s：%+v", tc.name, s)
+		}
+		if tc.height == 0 && s.audioKbps != c.AudioKbps {
+			t.Errorf("%s：保持分辨率的档位不该压低音频：%d", tc.name, s.audioKbps)
+		}
+	}
+	if _, err := c.spec(src("h264", 3000), "8k", TargetH264, 0); err == nil {
+		t.Error("没有的档位应该报错")
 	}
 }
 
@@ -74,7 +102,7 @@ func TestConfigDefaultsAndValidate(t *testing.T) {
 		t.Errorf("空设置应等于默认值：%+v", got)
 	}
 	c := TranscodeConfig{Rules: map[string]string{"av1": RuleAlways}, Qualities: []Quality{{ID: "720p", VideoKbps: 1800, Enabled: false}}}.WithDefaults()
-	if c.Rules["av1"] != RuleAlways || c.Rules["hevc"] != RuleAuto || len(c.Qualities) != 4 || c.Qualities[1].VideoKbps != 1800 || c.Qualities[1].Enabled {
+	if c.Rules["av1"] != RuleAlways || c.Rules["hevc"] != RuleAuto || len(c.Qualities) != 8 || c.Qualities[5].VideoKbps != 1800 || c.Qualities[5].Enabled {
 		t.Errorf("要保留改过的、补上没有的：%+v", c)
 	}
 	if err := DefaultTranscodeConfig().Validate(); err != nil {
@@ -84,7 +112,7 @@ func TestConfigDefaultsAndValidate(t *testing.T) {
 		"目标格式":    func(c *TranscodeConfig) { c.Target = "gif" },
 		"规则":      func(c *TranscodeConfig) { c.Rules["av1"] = "maybe" },
 		"默认画质不存在": func(c *TranscodeConfig) { c.DefaultQuality = "8k" },
-		"默认画质没启用": func(c *TranscodeConfig) { c.DefaultQuality = "720p"; c.Qualities[1].Enabled = false },
+		"默认画质没启用": func(c *TranscodeConfig) { c.DefaultQuality = "720p"; c.Qualities[5].Enabled = false },
 		"码率":      func(c *TranscodeConfig) { c.Qualities[0].VideoKbps = 5 },
 		"编码速度":    func(c *TranscodeConfig) { c.Preset = "-f" },
 		"线程":      func(c *TranscodeConfig) { c.Threads = -1 },
@@ -173,7 +201,7 @@ func TestScaleFilter(t *testing.T) {
 // 播放信息面板里的规格和真正启动 ffmpeg 的参数必须是同一份。
 func TestPlanMatchesArgs(t *testing.T) {
 	c := DefaultTranscodeConfig()
-	hevc := &ProbeInfo{VideoCodec: "hevc", PixFmt: "yuv420p10le", Width: 1920, Height: 1080, BitrateKbps: 9000,
+	hevc := &ProbeInfo{VideoCodec: "hevc", PixFmt: "yuv420p10le", Width: 1920, Height: 1080, BitrateKbps: 40000,
 		Audio: []Track{{Index: 0, Codec: "flac"}, {Index: 1, Codec: "ac3"}}}
 	cases := []struct {
 		name, quality, target string
@@ -183,6 +211,7 @@ func TestPlanMatchesArgs(t *testing.T) {
 		{"原画转 H.264", QualityOriginal, TargetH264, "transcode", "libx264", 0, 0, 192},
 		{"720p", "720p", TargetH264, "transcode", "libx264", 720, 2500, 128},
 		{"原画已是 HEVC", QualityOriginal, TargetHEVC, "copy", "", 0, 0, 192},
+		{"25 Mbps", "25m", TargetH264, "transcode", "libx264", 0, 25000, 192},
 		{"480p 转 HEVC", "480p", TargetHEVC, "transcode", "libx265", 480, 1200, 96},
 	}
 	for _, tc := range cases {

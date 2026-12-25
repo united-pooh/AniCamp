@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
@@ -29,6 +32,7 @@ var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x0
 type env struct {
 	srv    *httptest.Server
 	st     *store.Store
+	logs   *logx.Store
 	client *http.Client
 }
 
@@ -63,11 +67,20 @@ func newEnv(t *testing.T) *env {
 	ms := media.New(st, hub, status, filepath.Join(dir, "cache"), func() string { return "" })
 	ms.CustomDir = filepath.Join(dir, "custom")
 
+	logs, err := logx.New(logx.Options{Dir: filepath.Join(dir, "logs")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := slog.Default()
+	slog.SetDefault(slog.New(logs.Handler()))
+	t.Cleanup(func() { slog.SetDefault(old); logs.Close() })
+
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	s := New(Deps{
 		Config: config.Config{DataDir: dir, SessionTTL: time.Hour}, Store: st,
 		Reg: reg, Tasks: tasks.New(st, reg, func() (string, error) { return dir, nil }), Hub: hub, Status: status,
-		Syncer: catalog.NewSyncer(st, bc, bd, nil), Media: ms,
+		Syncer: catalog.NewSyncer(st, bc, bd, nil), Media: ms, Logs: logs,
+		Account: account.New(st, bc, nil, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
@@ -80,7 +93,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("登录失败：%v %v", err, resp)
 	}
-	return &env{srv: srv, st: st, client: c}
+	return &env{srv: srv, st: st, logs: logs, client: c}
 }
 
 type cookieJar struct{ cookies []*http.Cookie }

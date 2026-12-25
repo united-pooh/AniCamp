@@ -99,6 +99,9 @@ func TestRingBufferKeepsNewestAndQueryFilters(t *testing.T) {
 	if found := st.Entries(Query{Text: "出错"}); len(found) != 1 {
 		t.Fatalf("关键词过滤 = %d", len(found))
 	}
+	if found := st.Entries(Query{Mod: "tracker"}); len(found) != 1 || found[0].Mod != "tracker" {
+		t.Fatalf("按模块过滤 = %+v", found)
+	}
 	since := got[2].Seq
 	if after := st.Entries(Query{Since: since}); len(after) != 2 || after[0].Seq <= since {
 		t.Fatalf("Since 过滤结果 = %+v", after)

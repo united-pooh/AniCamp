@@ -119,6 +119,23 @@ func ValidCollection(s string) bool {
 	return false
 }
 
+// CollectionName 是界面和日志里用的叫法。
+func CollectionName(status string) string {
+	switch status {
+	case ColWish:
+		return "想看"
+	case ColCollect:
+		return "看过"
+	case ColDoing:
+		return "在看"
+	case ColOnHold:
+		return "搁置"
+	case ColDropped:
+		return "抛弃"
+	}
+	return "未收藏"
+}
+
 type Episode struct {
 	ID          int64   `json:"id"`
 	WorkID      int64   `json:"workId"`

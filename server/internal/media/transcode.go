@@ -14,8 +14,10 @@ import (
 // TranscodeSettingKey 是 FFmpeg 配置在 settings 表里的键。
 const TranscodeSettingKey = "transcode"
 
-// QualityOriginal 表示不降分辨率：能直放就直放，不能直放才换成目标格式。
-const QualityOriginal = "original"
+const (
+	QualityAuto     = "auto"     // 不测速：能直接放原画就放，浏览器放不了才转码
+	QualityOriginal = "original" // 原文件，不压码率
+)
 
 const (
 	TargetH264 = "h264" // MP4 · H.264 + AAC：所有浏览器都能放
@@ -31,10 +33,10 @@ var SourceFormats = []string{"av1", "vp9", "hevc", "h264", "other"}
 
 var presets = []string{"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
 
-// Quality 是一档画质。码率是上限：画面简单时实际会更低。
+// Quality 是一档画质，意思是「不超过这个码率」：画面简单时实际会更低。
 type Quality struct {
 	ID        string `json:"id"`
-	Height    int    `json:"height"`
+	Height    int    `json:"height"` // 0 = 保持原分辨率
 	VideoKbps int    `json:"videoKbps"`
 	Enabled   bool   `json:"enabled"`
 }
@@ -57,8 +59,12 @@ func DefaultTranscodeConfig() TranscodeConfig {
 		rules[f] = RuleAuto
 	}
 	return TranscodeConfig{
-		Target: TargetH264, Rules: rules, DefaultQuality: QualityOriginal,
+		Target: TargetH264, Rules: rules, DefaultQuality: QualityAuto,
 		Qualities: []Quality{
+			{ID: "100m", VideoKbps: 100000, Enabled: true},
+			{ID: "50m", VideoKbps: 50000, Enabled: true},
+			{ID: "25m", VideoKbps: 25000, Enabled: true},
+			{ID: "10m", VideoKbps: 10000, Enabled: true},
 			{ID: "1080p", Height: 1080, VideoKbps: 5000, Enabled: true},
 			{ID: "720p", Height: 720, VideoKbps: 2500, Enabled: true},
 			{ID: "480p", Height: 480, VideoKbps: 1200, Enabled: true},
@@ -113,10 +119,10 @@ func (c TranscodeConfig) Validate() error {
 			return fmt.Errorf("%s 的转换规则无效", f)
 		}
 	}
-	okDefault := c.DefaultQuality == QualityOriginal
+	okDefault := c.DefaultQuality == QualityAuto || c.DefaultQuality == QualityOriginal
 	for _, q := range c.Qualities {
-		if q.VideoKbps < 100 || q.VideoKbps > 50000 {
-			return fmt.Errorf("%s 的码率上限要在 100–50000 kbps 之间", q.ID)
+		if q.VideoKbps < 100 || q.VideoKbps > 200000 {
+			return fmt.Errorf("%s 的码率上限要在 100–200000 kbps 之间", q.ID)
 		}
 		if q.ID == c.DefaultQuality {
 			if !q.Enabled {
@@ -174,6 +180,8 @@ type QualityOption struct {
 	ID        string `json:"id"`
 	Height    int    `json:"height"`
 	VideoKbps int    `json:"videoKbps"`
+	// SameAsOriginal：原片码率没超过这一档，不用压
+	SameAsOriginal bool `json:"sameAsOriginal"`
 }
 
 // PlaybackOptions 随探测结果一起给播放器：规则、目标格式、可选画质。
@@ -194,29 +202,13 @@ func (m *Service) PlaybackOptions(info *ProbeInfo) PlaybackOptions {
 	}
 }
 
-// optionsFor 只给「真的比原画省流量」的档位：不放大分辨率，码率低于原文件。
-// 原文件码率本来就低（AV1 / HEVC）时，各档按比例往下压，保证越低的档越省。
 func (c TranscodeConfig) optionsFor(info *ProbeInfo) []QualityOption {
 	out := []QualityOption{}
-	limit := math.MaxInt
-	if info.BitrateKbps > 0 {
-		limit = max(info.BitrateKbps*8/10, 100)
-	}
 	for _, q := range c.Qualities {
-		if !q.Enabled {
-			continue
+		if q.Enabled {
+			out = append(out, QualityOption{ID: q.ID, Height: q.Height, VideoKbps: q.VideoKbps,
+				SameAsOriginal: info.BitrateKbps > 0 && info.BitrateKbps <= q.VideoKbps})
 		}
-		boxW := boxWidth(q.Height)
-		smaller := info.Height > q.Height || info.Width > boxW
-		same := !smaller && (info.Height == q.Height || info.Width == boxW)
-		if !smaller && !same || same && q.VideoKbps > limit {
-			continue
-		}
-		kbps := min(q.VideoKbps, limit)
-		if kbps < q.VideoKbps {
-			limit = max(kbps*7/10, 100)
-		}
-		out = append(out, QualityOption{ID: q.ID, Height: q.Height, VideoKbps: kbps})
 	}
 	return out
 }
@@ -257,7 +249,7 @@ type encodeSpec struct {
 	threads   int
 }
 
-// spec 由画质和配置得出编码参数；画质不在这个文件的可选档位里时报错。
+// spec 由画质和配置得出编码参数；没有这一档时报错。
 func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int) (encodeSpec, error) {
 	if target != TargetH264 && target != TargetHEVC {
 		target = c.Target
@@ -266,8 +258,8 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 		audio = 0
 	}
 	s := encodeSpec{target: target, audioKbps: c.AudioKbps, audio: audio, preset: c.Preset, threads: c.Threads}
-	if quality == "" || quality == QualityOriginal {
-		s.copyVideo = canCopyVideo(info, target)
+	s.copyVideo = canCopyVideo(info, target)
+	if quality == "" || quality == QualityAuto || quality == QualityOriginal {
 		return s, nil
 	}
 	for _, q := range c.optionsFor(info) {
@@ -275,7 +267,11 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 			continue
 		}
 		s.height, s.videoKbps = q.Height, q.VideoKbps
+		s.copyVideo = s.copyVideo && q.SameAsOriginal
 		// 低画质是给差网络用的，音频也跟着收
+		if q.Height == 0 || s.copyVideo {
+			return s, nil
+		}
 		if q.Height <= 480 {
 			s.audioKbps = min(s.audioKbps, 96)
 		} else if q.Height <= 720 {
@@ -283,7 +279,7 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 		}
 		return s, nil
 	}
-	return s, fmt.Errorf("这个文件没有 %s 这一档画质", quality)
+	return s, fmt.Errorf("没有 %s 这一档画质，可能在设置里关掉了", quality)
 }
 
 func (s encodeSpec) encoder() string {
@@ -295,7 +291,10 @@ func (s encodeSpec) encoder() string {
 
 func (s encodeSpec) crf() int {
 	crf := 21
-	if s.videoKbps > 0 {
+	switch {
+	case s.videoKbps > 0 && s.height == 0:
+		crf = 18 // 高码率档就是冲着画质来的，码率由上限管
+	case s.videoKbps > 0:
 		crf = 23
 	}
 	if s.target == TargetHEVC {
@@ -364,7 +363,7 @@ func (s encodeSpec) filter() string {
 	return fmt.Sprintf("scale=w='round(iw*%s/2)*2':h='round(ih*%s/2)*2'", ratio, ratio)
 }
 
-// signature 进缓存目录名：参数变了就用新目录，不会放出旧参数的分片。
+// signature 进缓存目录名：参数或分片长度变了就用新目录，不会放出旧参数的分片。
 func (s encodeSpec) signature() string {
 	if s.copyVideo {
 		return fmt.Sprintf("copy-%s-a%d-%d", s.target, s.audio, s.audioKbps)

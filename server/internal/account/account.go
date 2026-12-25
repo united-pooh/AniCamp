@@ -61,15 +61,17 @@ func (a *Sync) PushCollection(w *store.Work, status string) {
 	if !a.bound() || w.BgmSubjectID == 0 || typ == 0 {
 		return
 	}
-	go func(subject int64) {
+	go func(subject int64, title string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := a.bgm.SetCollection(ctx, subject, typ)
 		a.setErr(err)
 		if err != nil {
-			logx.L("account").Warn("同步收藏到 bgm 失败", "err", err)
+			logx.L("account").Warn("同步收藏到 bgm 失败", "work", title, "status", store.CollectionName(status), "err", err)
+			return
 		}
-	}(w.BgmSubjectID)
+		logx.L("account").Info("收藏已同步到 bgm", "work", title, "status", store.CollectionName(status))
+	}(w.BgmSubjectID, w.TitleCN)
 }
 
 // PushEpisode 本地标了看过 / 未看 → 推到 bgm 的章节收藏（异步）。
@@ -81,15 +83,15 @@ func (a *Sync) PushEpisode(w *store.Work, ep *store.Episode, finished bool) {
 	if finished {
 		typ = 2
 	}
-	go func(subject, epID int64) {
+	go func(subject, epID int64, title string, epNo float64) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := a.bgm.MarkEpisodes(ctx, subject, []int64{epID}, typ)
 		a.setErr(err)
 		if err != nil {
-			logx.L("account").Warn("同步看过的集到 bgm 失败", "err", err)
+			logx.L("account").Warn("同步看过的集到 bgm 失败", "work", title, "ep", epNo, "err", err)
 		}
-	}(w.BgmSubjectID, ep.BgmEpID)
+	}(w.BgmSubjectID, ep.BgmEpID, w.TitleCN, ep.EpNo)
 }
 
 type PullResult struct {

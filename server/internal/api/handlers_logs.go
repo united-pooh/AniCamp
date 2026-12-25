@@ -11,7 +11,7 @@ import (
 )
 
 func logQuery(r *http.Request) logx.Query {
-	q := logx.Query{Text: r.URL.Query().Get("q")}
+	q := logx.Query{Text: r.URL.Query().Get("q"), Mod: r.URL.Query().Get("mod")}
 	if lv := r.URL.Query().Get("level"); lv != "" {
 		q.MinLevel = logx.ParseLevel(lv)
 	}
@@ -51,7 +51,7 @@ func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	sent := q.Since
 	send := func(e logx.Entry) bool {
-		if e.Seq <= sent || !e.Matches(logx.Query{MinLevel: q.MinLevel, Text: q.Text}) {
+		if e.Seq <= sent || !e.Matches(logx.Query{MinLevel: q.MinLevel, Mod: q.Mod, Text: q.Text}) {
 			return true
 		}
 		sent = e.Seq
