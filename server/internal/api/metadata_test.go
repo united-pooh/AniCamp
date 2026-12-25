@@ -324,3 +324,34 @@ func TestCreditsMergeRolesAndCarryImages(t *testing.T) {
 		t.Fatalf("声优应带编号，才能点进人物页：%s", raw)
 	}
 }
+
+func TestEpisodeCoverFollowsWhereYouStopped(t *testing.T) {
+	ep := store.Episode{ID: 7, StillURL: "https://t/a.jpg"}
+	files := []store.File{{ID: 3}}
+	still := episodeCoverURL(ep)
+	at := func(pos float64, done bool) *store.Progress {
+		return &store.Progress{FileID: 3, PositionSec: pos, DurationSec: 1440, Finished: done}
+	}
+	a, b := episodeCover(ep, files, at(73, false)), episodeCover(ep, files, at(80.5, false))
+	if a != "/api/v1/episodes/7/cover?file=3&t=73.000" || a == b {
+		t.Errorf("看到一半应该用退出时的画面，位置变了地址也要变：%q %q", a, b)
+	}
+	custom := ep
+	custom.StillCustom = 9
+	for name, got := range map[string]string{
+		"没看过":     episodeCover(ep, files, nil),
+		"刚点开":     episodeCover(ep, files, at(0.4, false)),
+		"看完了":     episodeCover(ep, files, at(1430, true)),
+		"那个版本已删掉": episodeCover(ep, []store.File{{ID: 4}}, at(73, false)),
+	} {
+		if got != still {
+			t.Errorf("%s：应该用剧照，得到 %q", name, got)
+		}
+	}
+	if got := episodeCover(custom, files, at(73, false)); got != episodeCoverURL(custom) {
+		t.Errorf("用户自己传的剧照不该被换掉：%q", got)
+	}
+	if got := episodeCover(store.Episode{ID: 8}, nil, nil); got != "" {
+		t.Errorf("没有图也没有文件：%q", got)
+	}
+}

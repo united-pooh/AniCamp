@@ -362,9 +362,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 			pp := p
 			dto.Progress = &pp
 		}
-		if e.StillURL != "" || e.StillCustom > 0 || len(dto.Files) > 0 {
-			dto.CoverURL = episodeCoverURL(e)
-		}
+		dto.CoverURL = episodeCover(e, dto.Files, dto.Progress)
 		eps = append(eps, dto)
 	}
 

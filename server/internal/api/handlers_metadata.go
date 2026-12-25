@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -19,6 +20,18 @@ import (
 func episodeCoverURL(e store.Episode) string {
 	sum := sha1.Sum([]byte(e.StillURL + "|" + strconv.FormatInt(e.StillCustom, 10)))
 	return fmt.Sprintf("/api/v1/episodes/%d/cover?v=%s", e.ID, hex.EncodeToString(sum[:4]))
+}
+
+// episodeCover 是这一集对外的封面地址，没有图时为空。看到一半的集用退出时的那一帧，看完或重置后回到剧照；
+// 用户自己传了剧照的始终用他传的。
+func episodeCover(e store.Episode, files []store.File, p *store.Progress) string {
+	if p.Partway() && e.StillCustom == 0 && slices.ContainsFunc(files, func(f store.File) bool { return f.ID == p.FileID }) {
+		return fmt.Sprintf("/api/v1/episodes/%d/cover?file=%d&t=%.3f", e.ID, p.FileID, p.PositionSec)
+	}
+	if e.StillURL != "" || e.StillCustom > 0 || len(files) > 0 {
+		return episodeCoverURL(e)
+	}
+	return ""
 }
 
 // withCustomImages 用户自己传过海报 / 背景图的作品，对外的地址换成自定义图（不改库里 bgm / TMDB 的原地址，恢复默认就回去了）。
