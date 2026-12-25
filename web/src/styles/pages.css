@@ -719,6 +719,8 @@ a.credit__link:hover {
 }
 
 .epick__grid {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
   gap: 6px;
@@ -748,10 +750,29 @@ a.credit__link:hover {
   border-color: var(--line-strong);
 }
 
+/* 选中格的底和边框由 .epick__blob 画，相邻的连成一块 */
 .epick__cell--on,
 .epick__cell--on:hover {
-  border-color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 22%, var(--surface-2));
+  border-color: transparent;
+  background: none;
+}
+
+/* 先用描边铺一层橙色，再盖上填充，只剩外轮廓那一圈 */
+.epick__blob {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in oklab, var(--accent) 22%, var(--surface-2));
+}
+
+.epick__edge {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2;
 }
 
 .epick__cell--busy,
@@ -1494,7 +1515,8 @@ body:has(.settings__save) .toasts {
   }
 
   .settings__nav {
-    position: static;
+    position: relative;
+    top: auto;
     flex-direction: row;
     overflow-x: auto;
     scrollbar-width: none;
