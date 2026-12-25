@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { Select as Base } from '@base-ui/react/select'
+import { Drip } from './Drip'
 import { Icon } from './Icon'
 
 type Option<T> = { value: T; label: ReactNode }
@@ -17,13 +19,30 @@ type Props<T> = {
   'aria-label'?: string
 }
 
-/** 下拉选择框：键盘、打字定位、贴边翻转由 Base UI 处理，这里只管外观。 */
+/**
+ * 下拉选择框：键盘、打字定位、贴边翻转由 Base UI 处理，这里只管外观。
+ * 播放器里（传了 container）只淡入淡出，不做粘黏：下面放着视频，少打扰。
+ */
 export function Select<T extends string | number>({ value, options, onChange, placeholder, container, ...trigger }: Props<T>) {
   const current = options.find((o) => o.value === value)
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLButtonElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
+  const actions = useRef<Base.Root.Actions>(null)
+  const sticky = !container
 
   return (
-    <Base.Root<T> value={current ? current.value : null} onValueChange={(v) => v !== null && onChange(v)}>
-      <Base.Trigger className="select" {...trigger}>
+    <Base.Root<T>
+      value={current ? current.value : null}
+      onValueChange={(v) => v !== null && onChange(v)}
+      onOpenChange={(next, details) => {
+        // 收起动画走完再移除，由 Drip 通知
+        if (!next && sticky) details.preventUnmountOnClose()
+        setOpen(next)
+      }}
+      actionsRef={actions}
+    >
+      <Base.Trigger ref={box} className="select" {...trigger}>
         <Base.Value className={`select__value ${current ? '' : 'select__value--empty'}`}>{current?.label ?? placeholder ?? ''}</Base.Value>
         <Base.Icon className="select__chevron">
           <Icon name="chevron-down" size={16} />
@@ -31,7 +50,7 @@ export function Select<T extends string | number>({ value, options, onChange, pl
       </Base.Trigger>
       <Base.Portal className="select__layer" container={container}>
         <Base.Positioner positionMethod="fixed" sideOffset={6} collisionPadding={8} alignItemWithTrigger={false}>
-          <Base.Popup className="select__popup">
+          <Base.Popup ref={popup} className={`select__popup ${sticky ? '' : 'select__popup--fade'}`}>
             <Base.List className="select__list">
               {options.map((o) => (
                 <Base.Item key={o.value} value={o.value} className="select__item">
@@ -43,6 +62,7 @@ export function Select<T extends string | number>({ value, options, onChange, pl
               ))}
             </Base.List>
           </Base.Popup>
+          {sticky && <Drip panel={popup} anchor={box} open={open} onClosed={() => actions.current?.unmount()} />}
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>

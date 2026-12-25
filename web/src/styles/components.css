@@ -179,6 +179,7 @@
 
 /* ---------- 胶囊 / 分段 ---------- */
 .pills {
+  position: relative;
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -231,6 +232,35 @@
 
 .pill--active:hover .pill__thumb {
   background: var(--white);
+}
+
+/* 选中底块的拉丝层（components/ThumbTrail.tsx）：移动时代替底块，停下后清空 */
+.trail {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--tint-hover), var(--tint-strong) var(--lift, 0%));
+}
+
+.pills > .trail {
+  fill: var(--text);
+}
+
+.pills:has(.pill--active:hover) > .trail {
+  fill: var(--white);
+}
+
+[data-trailing] [data-thumb] {
+  visibility: hidden;
+}
+
+/* 底块还没到，文字先不变成深色，否则会融进背景里 */
+.pills[data-trailing]:not([data-covered]) .pill--active {
+  color: var(--text-dim);
 }
 
 .pill__count {
@@ -400,17 +430,21 @@
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-pop);
   outline: none;
+}
+
+/* 播放器里只淡入淡出 */
+.select__popup--fade {
   transform-origin: var(--transform-origin);
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 
-.select__popup[data-starting-style],
-.select__popup[data-ending-style] {
+.select__popup--fade[data-starting-style],
+.select__popup--fade[data-ending-style] {
   opacity: 0;
   transform: scale(0.96);
 }
 
-.select__popup[data-ending-style] {
+.select__popup--fade[data-ending-style] {
   transition-duration: var(--dur-fast);
 }
 
@@ -952,6 +986,29 @@
   top: auto;
   right: auto;
   z-index: var(--z-menu);
+}
+
+/* 菜单和按钮之间的那截丝（components/Drip.tsx）；坐标原点是菜单左上角 */
+.drip__thread {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-menu);
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--surface-3);
+}
+
+.drip__edge {
+  fill: none;
+  stroke: var(--line-strong);
+}
+
+/* 形变途中文字还没到位，先藏着 */
+[data-dripping] > * {
+  opacity: var(--ink);
 }
 
 .menu button,
