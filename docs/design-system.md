@@ -64,11 +64,14 @@
 
 ## 4. 动效规范
 
-- **参数来源**：CSS 侧在 `tokens.css`，JS 侧在 `web/src/lib/motion.ts`（`SPRING` / `EXIT` / `PAGE_*` / `TILT`），组件里不写裸的 stiffness、duration。
+- **参数来源**：CSS 侧在 `tokens.css`，JS 侧在 `web/src/lib/motion.ts`（`SPRING` / `EXIT` / `PAGE_*` / `TILT` / `GOO`），组件里不写裸的 stiffness、duration。
 - **悬停**：作品卡跟随鼠标倾斜并带反光（`<CardMedia>`，触屏与减弱动态效果下是平的）；剧集卡整体 `scale(var(--scale-hover))`，图片再叠一层缓慢缩放（`--dur-image`）。
 - **按下**：按钮缩到 `--scale-press`，松开弹回。
-- **菜单与弹窗**：从指针或触发按钮处放大出现，原路收回，收起比展开快；收起途中不接收点击。
-- **选中**：底块用 `layoutId` 滑过去（`<Pills>`、侧栏、标签栏、设置分类）。每个底块都要给 `layoutDependency={自己的 key}`，否则别处刷新时会从旧位置取样，底块乱飞。
+- **弹窗**：从触发按钮处放大出现，原路收回，收起比展开快；收起途中不接收点击。
+- **菜单、下拉框**：从按钮里挤出来，拉丝、扯断；右键 / 长按菜单从指针处的一滴摊开；收起时原路吸回去。由 `<Drip>` 负责，`<PortalMenu>` 和 `<Select>` 已自带。播放器里的下拉框（传了 `container`）只淡入淡出。
+- **选中**：胶囊（`<Pills>`）的底块从旧位置拉丝滑到新位置，远了会扯断。导航（侧栏、手机标签栏、设置分类）不拉丝，用 `<ThumbTrail jelly />`：整块滑过去，只有果冻的拉长和回弹。新写一排选项时：容器 `position: relative` 并放一个 `<ThumbTrail />`，选中项里放带 `data-thumb` 的底块；容器要自成层叠上下文，否则拉丝会被盖住。
+- **批量选集**：选中格的底和边框由 `<MergedCells>` 画，相邻的连成一块，格子自己不画底色。
+- **粘黏只用在这几处小控件**，海报、弹窗、提示、播放页不加。形状都在 `lib/goo.ts` 里直接算成 SVG 路径，不用模糊滤镜；停下后要清空，画面和没有动效时一样。
 - **展开**：一律 `<Collapse>`，高度平滑撑开。
 - **换页**：由 `<PageStage>` 统一处理，页面里不要再写入场动画。
   - 海报飞行靠配对：卡片写 `data-zoom="work-12"`，详情页落点写 `data-zoom-hero="work-12"`（前缀 `work-` / `series-` / `ep-` / `person-`），规则在 `lib/zoom.ts`。
