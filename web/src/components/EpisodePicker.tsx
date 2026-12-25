@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Episode } from '../api/types'
 import { episodeTitle, formatAir } from '../lib/format'
+import { MergedCells } from './MergedCells'
 
 type Props = {
   episodes: Episode[]
@@ -144,6 +145,7 @@ export function EpisodePicker({ episodes, busy, selected, onChange }: Props) {
             </button>
           )
         })}
+        <MergedCells on={episodes.map((e) => selected.has(e.id))} />
       </div>
     </>
   )

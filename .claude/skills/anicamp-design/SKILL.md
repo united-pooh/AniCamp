@@ -34,7 +34,8 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 横向内容条 → `<Rail>`（自带翻页与方向键）
 - 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
 - 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
-- 一排互斥选项 → `<Pills>`；展开收起 → `<Collapse>`
+- 一排互斥选项 → `<Pills>`；自己写的导航用 `<ThumbTrail jelly />` + `data-thumb`（只有果冻，不拉丝）；展开收起 → `<Collapse>`
+- 菜单 → `<PortalMenu>`（粘黏的展开和收起自带，不要另写入场动画）
 - 图标 → `<Icon>`，不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
 - 从一列里选一个 → `<Select>`（不用原生 `<select>`；播放器里传 `container={playerRef}`）
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）

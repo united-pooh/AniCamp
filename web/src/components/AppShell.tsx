@@ -1,13 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
 import { api } from '../api/client'
 import { useAuth } from '../lib/auth'
-import { SPRING } from '../lib/motion'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { PageBoundary } from './PageBoundary'
+import { ThumbTrail } from './ThumbTrail'
 import { useToast } from './Toast'
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
@@ -46,8 +45,7 @@ export function AppShell() {
 
   return (
     <div className="shell">
-      {/* layoutScroll + position: fixed：底块的位移不把页面滚动量算进去 */}
-      <motion.aside layoutScroll className="sidebar" aria-label="主导航">
+      <aside className="sidebar" aria-label="主导航">
         <div className="sidebar__brand">
           <span className="brand__mark" aria-hidden />
           <span className="brand__name">AniCamp</span>
@@ -63,9 +61,7 @@ export function AppShell() {
             >
               {({ isActive }) => (
                 <>
-                  {isActive && (
-                    <motion.span layoutId="nav" layoutDependency={item.to} className="navitem__thumb" transition={SPRING.select} aria-hidden />
-                  )}
+                  {isActive && <span className="navitem__thumb" data-thumb aria-hidden />}
                   <Icon name={item.icon} />
                   <span>{item.label}</span>
                   {item.to === '/tasks' && activeCount > 0 && (
@@ -75,6 +71,7 @@ export function AppShell() {
               )}
             </NavLink>
           ))}
+          <ThumbTrail jelly />
         </nav>
 
         <div className="sidebar__foot">
@@ -98,7 +95,7 @@ export function AppShell() {
             <Icon name="logout" />
           </button>
         </div>
-      </motion.aside>
+      </aside>
 
       <main className="main">
         <PageBoundary resetKey={location.key}>
@@ -106,7 +103,7 @@ export function AppShell() {
         </PageBoundary>
       </main>
 
-      <motion.nav layoutScroll className="tabbar" aria-label="主导航（手机）">
+      <nav className="tabbar" aria-label="主导航（手机）">
         {NAV.map((item) => (
           <NavLink
             key={item.to}
@@ -116,9 +113,7 @@ export function AppShell() {
           >
             {({ isActive }) => (
               <>
-                {isActive && (
-                  <motion.span layoutId="tab" layoutDependency={item.to} className="tabitem__thumb" transition={SPRING.select} aria-hidden />
-                )}
+                {isActive && <span className="tabitem__thumb" data-thumb aria-hidden />}
                 <Icon name={item.icon} size={20} />
                 <span>{item.label}</span>
                 {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
@@ -126,7 +121,8 @@ export function AppShell() {
             )}
           </NavLink>
         ))}
-      </motion.nav>
+        <ThumbTrail jelly />
+      </nav>
     </div>
   )
 }
