@@ -157,6 +157,7 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/tasks", s.auth(http.HandlerFunc(s.handleListTasks)))
 	s.op("POST /api/v1/tasks", "下载", s.handleCreateTask)
 	s.op("POST /api/v1/tasks/batch", "批量下载", s.handleCreateTasks)
+	s.op("POST /api/v1/tasks/ops", "批量操作下载任务", s.handleBulkTasks)
 	s.op("POST /api/v1/tasks/{id}/pause", "暂停下载", s.handleTaskOp("pause"))
 	s.op("POST /api/v1/tasks/{id}/resume", "继续下载", s.handleTaskOp("resume"))
 	s.op("POST /api/v1/tasks/{id}/retry", "重试下载", s.handleTaskOp("retry"))

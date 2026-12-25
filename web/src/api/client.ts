@@ -17,6 +17,8 @@ import type {
   Series,
   Settings,
   SkipSegment,
+  BulkOp,
+  BulkResult,
   Task,
   TranscodeConfig,
   TranscodeInfo,
@@ -166,8 +168,7 @@ export const api = {
   createTasks: (workId: number, items: { episodeId: number; releaseId: number }[]) =>
     post<{ created: number; failed: number; error: string }>('/tasks/batch', { workId, items }),
   taskOp: (id: number, op: 'pause' | 'resume' | 'retry') => post<Task>(`/tasks/${id}/${op}`),
-  deleteTask: (id: number, deleteFiles = false) =>
-    req<{ ok: boolean }>(`/tasks/${id}?deleteFiles=${deleteFiles}`, { method: 'DELETE' }),
+  bulkTasks: (op: BulkOp, ids: number[]) => post<BulkResult>('/tasks/ops', { op, ids }),
 
   fileInfo: (id: number) => req<FileInfo>(`/files/${id}`),
   probe: (id: number) => req<MediaProbe>(`/files/${id}/probe`),

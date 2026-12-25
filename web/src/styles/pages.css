@@ -997,6 +997,32 @@
 }
 
 /* ---------- 任务页 ---------- */
+.tasks {
+  padding-bottom: 96px; /* 滚到底时最后一条不被批量操作条挡住 */
+}
+
+.tasks__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: var(--space-4);
+}
+
+.tasks__bar .searchbox {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.tasks__bar .select {
+  min-width: 142px;
+}
+
+.tasks__all {
+  margin: var(--space-3) 0 var(--space-2);
+  padding: var(--space-1) 19px;
+}
+
 .tasklist {
   display: flex;
   flex-direction: column;
@@ -1005,12 +1031,32 @@
 
 .task {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 16px;
   padding: 16px 18px;
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--line);
+}
+
+.task.task--picked,
+.taskrow.taskrow--picked {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+/* 点按范围比方框大一圈 */
+.task__check {
+  align-self: start;
+  margin: calc(var(--space-2) * -1);
+  padding: var(--space-2);
+}
+
+.task__check input,
+.tasks__all input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 
 .task__name {
@@ -1867,38 +1913,12 @@ body:has(.settings__save) .toasts {
   }
 }
 
-/* ---------- 任务：紧凑行与分组 ---------- */
+/* ---------- 任务：紧凑行 ---------- */
 .task__path {
   opacity: 0.7;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.taskgroup {
-  margin-top: 22px;
-}
-
-.taskgroup__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 4px;
-  color: var(--text-dim);
-  font-size: var(--text-base);
-  font-weight: 600;
-  text-align: left;
-}
-
-.taskgroup__title {
-  color: var(--text);
-}
-
-.taskgroup__chev {
-  margin-left: auto;
-  font-size: var(--text-sm);
-  color: var(--text-faint);
 }
 
 .taskrows {
@@ -1909,10 +1929,10 @@ body:has(.settings__save) .toasts {
 
 .taskrow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 10px 14px 10px 18px;
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1940,12 +1960,117 @@ body:has(.settings__save) .toasts {
 }
 
 @media (max-width: 767px) {
+  .tasks__bar .select {
+    flex: 1;
+  }
+
+  /* 百分比和按钮挪到下面一行，名字才有地方放 */
+  .task {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px 16px;
+  }
+
+  .task__right {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+  }
+
   .taskrow {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
   }
 
   .taskrow__meta {
     display: none;
+  }
+}
+
+.taskrow .task__check {
+  align-self: center;
+}
+
+.deltasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 40vh;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--tint-subtle);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.deltasks li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.deltasks li > :first-child {
+  overflow-wrap: anywhere;
+}
+
+.deltasks li > :last-child {
+  flex: none;
+}
+
+/* 勾选后出现的批量操作条，位置和设置页的保存条一致 */
+.bulkbar {
+  position: fixed;
+  right: var(--gutter);
+  bottom: 24px;
+  z-index: var(--z-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 8px 8px 20px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  backdrop-filter: blur(var(--blur-md));
+  box-shadow: var(--shadow-pop);
+}
+
+.bulkbar__count {
+  font-size: 13px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.bulkbar__ops {
+  display: flex;
+  gap: 6px;
+}
+
+body:has(.bulkbar) .toasts {
+  bottom: 94px;
+}
+
+@media (max-width: 860px) {
+  .bulkbar {
+    left: var(--gutter);
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 6px 6px 10px 14px;
+    border-radius: var(--radius-lg);
+  }
+
+  .bulkbar__ops {
+    order: 1;
+    width: 100%;
+    padding-right: 8px;
+  }
+
+  .bulkbar__ops .btn {
+    flex: 1;
+    padding: 0;
+  }
+
+  body:has(.bulkbar) .toasts {
+    bottom: calc(184px + env(safe-area-inset-bottom));
   }
 }
 
@@ -2147,7 +2272,8 @@ body:has(.settings__save) .toasts {
   color: var(--text);
 }
 
-.logline__hit {
+.logline__hit,
+.hit {
   padding: 0 2px;
   border-radius: var(--radius-xs);
   background: var(--accent-glow);

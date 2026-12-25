@@ -318,9 +318,14 @@ export type Task = {
   subgroup: string
   resolution: string
   logicalName: string
-  /** 这个任务已入库的文件数（>0 时「只删任务」会让文件失去归档路径） */
+  /** 这个任务已入库的文件数 */
   fileCount: number
 }
+
+export type BulkOp = 'pause' | 'resume' | 'retry' | 'dismiss' | 'delete'
+
+/** skipped：状态对不上，或任务已经不在了；error 是第一条失败的原因 */
+export type BulkResult = { done: number; skipped: number; failed: number; error: string }
 
 export type Proxy = { url: string; username: string; password: string }
 

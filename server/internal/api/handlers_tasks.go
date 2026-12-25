@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,7 +57,7 @@ func withLogicalName(t store.Task) taskDTO {
 // ---- D2 / D6 任务 ----
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
-	list, err := s.st.ListTasks(r.URL.Query().Get("status"))
+	list, err := s.st.ListVisibleTasks(r.URL.Query().Get("status"))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -156,6 +157,59 @@ func (s *Server) handleTaskOp(op string) http.HandlerFunc {
 	}
 }
 
+var bulkNames = map[string]string{
+	"pause": "批量暂停下载", "resume": "批量继续下载", "retry": "批量重试下载",
+	"dismiss": "批量移出任务列表", "delete": "批量删除下载任务和文件",
+}
+
+// handleBulkTasks 对选中的一批任务做同一个操作；状态对不上的跳过，单条失败不影响其他的。
+func (s *Server) handleBulkTasks(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Op  string  `json:"op"`
+		IDs []int64 `json:"ids"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if len(req.IDs) == 0 {
+		writeErr(w, http.StatusBadRequest, "没有选中任务")
+		return
+	}
+	if name := bulkNames[req.Op]; name != "" {
+		renameOp(r, name)
+	}
+	note(r, "tasks", s.taskNames(req.IDs))
+	// 做到一半关掉页面也要做完：下载器那边的删除被取消的话，种子会留在下载器里没人管
+	res, err := s.tasks.Bulk(context.WithoutCancel(r.Context()), req.Op, req.IDs)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	note(r, "done", res.Done, "skipped", res.Skipped)
+	if res.Failed > 0 {
+		note(r, "failed", res.Failed, "err", res.Error)
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// 日志里最多写出几个任务名
+const maxLoggedTasks = 10
+
+func (s *Server) taskNames(ids []int64) string {
+	var names []string
+	for _, id := range ids[:min(len(ids), maxLoggedTasks)] {
+		if t, err := s.st.GetTask(id); err == nil {
+			names = append(names, withLogicalName(*t).LogicalName)
+		}
+	}
+	out := strings.Join(names, "、")
+	if len(ids) > maxLoggedTasks {
+		out += fmt.Sprintf(" 等 %d 个", len(ids))
+	}
+	return out
+}
+
 func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -164,7 +218,12 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 	}
 	deleteFiles := r.URL.Query().Get("deleteFiles") == "true"
 	note(r, "deleteFiles", deleteFiles)
-	if err := s.tasks.Remove(r.Context(), id, deleteFiles); err != nil {
+	if deleteFiles {
+		err = s.tasks.Remove(r.Context(), id, true)
+	} else {
+		err = s.tasks.Dismiss(r.Context(), id)
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

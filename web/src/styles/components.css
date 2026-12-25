@@ -284,6 +284,64 @@
   background: var(--surface-3);
 }
 
+/* 带匹配选项的搜索框（components/SearchBox.tsx） */
+.searchbox__field {
+  position: relative;
+}
+
+.searchbox__field > .icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+}
+
+.searchbox .input {
+  width: 100%;
+  padding-left: 38px;
+  padding-right: 106px;
+}
+
+.searchbox .input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.searchbox__opts {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  display: flex;
+  gap: 2px;
+  transform: translateY(-50%);
+}
+
+.searchbox__opt {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.searchbox__opt:hover {
+  background: var(--tint-hover);
+  color: var(--text);
+}
+
+.searchbox__opt[aria-pressed='true'] {
+  background: var(--tint-active);
+  color: var(--text);
+}
+
+.searchbox__error {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--danger-text);
+}
+
 /* 下拉选择框（components/Select.tsx） */
 .select {
   display: flex;
@@ -1000,6 +1058,17 @@
   padding: 14px 22px;
   border-top: 1px solid var(--line);
   background: var(--tint-subtle);
+}
+
+@media (max-width: 480px) {
+  .sheet__foot {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .sheet__foot .btn {
+    padding: 0 14px;
+  }
 }
 
 /* ---------- Toast ---------- */
