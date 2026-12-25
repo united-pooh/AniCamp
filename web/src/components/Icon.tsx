@@ -1,7 +1,6 @@
 export type IconName =
   | 'home'
   | 'library'
-  | 'series'
   | 'tasks'
   | 'logs'
   | 'settings'
@@ -28,7 +27,6 @@ export type IconName =
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5',
   library: 'M4 4h6v16H4zM14 4h6v16h-6z',
-  series: 'M4 6h16M4 12h16M4 18h10',
   tasks: 'M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16',
   logs: 'M4 5h16v14H4zM7.5 10l2.5 2-2.5 2M12.5 15h4',
   settings:

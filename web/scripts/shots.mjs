@@ -100,10 +100,13 @@ async function desktop() {
     await shot(page, '07-work-series-details')
   }
 
-  // 系列页
-  await page.goto(`${BASE}/series`, { waitUntil: 'networkidle' })
-  await shot(page, '08-series-list')
-  const firstSeries = page.locator('.workcard').first()
+  // 首页搜索：番、系列、人物一起出
+  await page.goto(BASE, { waitUntil: 'networkidle' })
+  const title = await page.locator('.workcard__title').first().innerText()
+  await page.fill('.home__search input', title)
+  await page.waitForSelector('.rail a[href^="/series/"], .empty')
+  await shot(page, '08-search')
+  const firstSeries = page.locator('.rail a[href^="/series/"]').first()
   if (await firstSeries.count()) {
     await firstSeries.click()
     await page.waitForSelector('.series-hero__title')

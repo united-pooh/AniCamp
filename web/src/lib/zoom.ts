@@ -4,7 +4,7 @@ import { pageEntry } from './pageMemory'
  * 「卡片 ↔ 详情页」的配对规则。
  *   data-zoom="work-12"       卡片
  *   data-zoom-hero="work-12"  详情页里的落点；留空表示数据还没到，接受任何卡片
- * 前缀：work- 作品、series- 系列、ep- 剧集。
+ * 前缀：work- 作品、series- 系列、ep- 剧集、person- 人物。
  */
 const CARD = '[data-zoom]'
 const HERO = '[data-zoom-hero]'

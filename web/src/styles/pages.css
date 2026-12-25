@@ -200,6 +200,236 @@
   scroll-padding-left: 0;
 }
 
+/* 制作人员与声优：折叠栏上已经有标题，这里只留翻页按钮 */
+.rail--credits {
+  margin: 0;
+}
+
+.rail--credits .rail__head {
+  justify-content: flex-end;
+  margin-bottom: var(--space-2);
+}
+
+.rail--credits .rail__titles {
+  display: none;
+}
+
+/* 各种屏宽都用同一个卡宽，头像不必像海报那样随屏幕变 */
+.rail--faces .rail__track {
+  grid-auto-columns: 112px;
+}
+
+/* 行高固定，占位和真内容一样高，数据到了折叠栏不会跳 */
+.credit {
+  display: grid;
+  grid-template-rows: auto 20px 36px 18px;
+  justify-items: center;
+  row-gap: 2px;
+  text-align: center;
+  line-height: 18px;
+}
+
+.credit__media {
+  width: 88px;
+  margin-bottom: var(--space-2);
+}
+
+.credit__avatar {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-pill);
+}
+
+/* 立绘多是全身像，圆框里取最上面的脸 */
+.credit__avatar img {
+  object-position: 50% 0;
+}
+
+/* 公司标志不能裁，缩进白底圆框里完整显示 */
+.credit__avatar--logo img {
+  padding: var(--space-3);
+  object-fit: contain;
+  object-position: center;
+  background: var(--white);
+}
+
+.credit:hover .credit__avatar img {
+  transform: scale(var(--scale-hover));
+}
+
+.credit__avatar .poster__scrim,
+.credit__avatar .poster__name {
+  display: none;
+}
+
+.credit__avatar .poster__glyph {
+  font-size: var(--text-2xl);
+  color: var(--on-image-dim);
+}
+
+.credit__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.credit__detail {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.credit__note {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.credit__link {
+  transition: color var(--dur) var(--ease);
+}
+
+a.credit:hover .credit__link,
+a.credit__link:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- 首页搜索 ---------- */
+.search__loading {
+  height: 240px;
+}
+
+/* 搜索结果里的人没有「主角 / 配角」那一行 */
+.rail--faces:not(.rail--credits) .credit {
+  grid-template-rows: auto 20px 36px;
+}
+
+/* ---------- 人物页 ---------- */
+.person {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+.person__media {
+  flex: none;
+  width: 132px;
+  border-radius: var(--radius-pill);
+}
+
+.person__tabs {
+  margin-bottom: var(--space-5);
+}
+
+.roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.role {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.role__image {
+  align-self: start;
+  border-radius: var(--radius-sm);
+}
+
+.role__image img {
+  object-position: 50% 0;
+}
+
+.role__image .poster__scrim,
+.role__image .poster__name {
+  display: none;
+}
+
+.role__body {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.role__name {
+  overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role__work,
+.role__more {
+  display: grid;
+  width: calc(100% + var(--space-4));
+  margin-left: calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  text-align: left;
+  color: var(--text-dim);
+  transition: background var(--dur) var(--ease);
+}
+
+.role__work:hover,
+.role__more:hover {
+  background: var(--tint);
+}
+
+.role__work--library .role__title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.role__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role__meta {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+/* ---------- 库外作品简介 ---------- */
+.subject {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.subject__facts {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+
+.subject__summary {
+  min-height: 160px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
 .accordion {
   border-top: 1px solid var(--line);
 }
@@ -1403,7 +1633,11 @@ body:has(.settings__save) .toasts {
   padding-right: 0;
 }
 
+.home > .home__search,
 .home > .page__head,
+.home > .skeleton,
+.home > .empty,
+.home > .dim,
 .home > .notice,
 .home > .allcaught,
 .calendar > .pills,
@@ -1411,6 +1645,11 @@ body:has(.settings__save) .toasts {
 .calendar > .empty {
   margin-left: var(--gutter);
   margin-right: var(--gutter);
+}
+
+.home__search {
+  max-width: 480px;
+  margin-bottom: var(--space-6);
 }
 
 .home .page__head {
@@ -1873,6 +2112,19 @@ body:has(.settings__save) .toasts {
 }
 
 @media (max-width: 767px) {
+  .person {
+    gap: var(--space-4);
+  }
+
+  .person__media {
+    width: 88px;
+  }
+
+  .subject {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
   .hero__poster {
     display: none;
   }
