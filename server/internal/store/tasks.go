@@ -4,7 +4,7 @@ import "encoding/json"
 
 const taskSelect = `SELECT t.id, t.work_id, t.episode_id, t.release_id, t.downloader, t.external_id,
  t.save_path, t.status, t.progress, t.speed_bps, t.downloaded_bytes, t.total_bytes, t.error,
- t.files_json, t.is_collection, t.created_at, t.updated_at,
+ t.files_json, t.is_collection, t.created_at, t.updated_at, t.dismissed,
  w.title_cn, e.title, e.ep_no, e.type, r.subgroup, r.resolution
  FROM tasks t
  JOIN works w ON w.id = t.work_id
@@ -18,7 +18,7 @@ func scanTask(sc rowScanner) (*Task, error) {
 	var created, updated string
 	err := sc.Scan(&t.ID, &t.WorkID, &t.EpisodeID, &t.ReleaseID, &t.Downloader, &t.ExternalID,
 		&t.SavePath, &t.Status, &t.Progress, &t.SpeedBps, &t.DownloadedBytes, &t.TotalBytes, &t.Error,
-		&files, &coll, &created, &updated,
+		&files, &coll, &created, &updated, &t.Dismissed,
 		&t.WorkTitle, &t.EpisodeTitle, &t.EpisodeNo, &t.EpisodeType, &t.Subgroup, &t.Resolution)
 	if err != nil {
 		return nil, err
@@ -83,10 +83,10 @@ func (s *Store) MarkTaskSubmitted(t *Task) error {
 	return err
 }
 
-// RequeueTask 把任务放回「等待」，重新交给下载器。
+// RequeueTask 把任务放回「等待」，重新交给下载器；以前从列表移除过的也重新显示。
 func (s *Store) RequeueTask(t *Task) error {
 	_, err := s.db.Exec(`UPDATE tasks SET downloader = ?, external_id = '', save_path = ?, files_json = ?, is_collection = ?,
-		 status = 'waiting', progress = 0, speed_bps = 0, downloaded_bytes = 0, total_bytes = 0, error = '', updated_at = ? WHERE id = ?`,
+		 status = 'waiting', progress = 0, speed_bps = 0, downloaded_bytes = 0, total_bytes = 0, error = '', dismissed = 0, updated_at = ? WHERE id = ?`,
 		t.Downloader, t.SavePath, marshalJSON(t.Files), boolInt(t.IsCollection), now(), t.ID)
 	return err
 }
@@ -99,15 +99,18 @@ func (s *Store) GetTask(id int64) (*Task, error) {
 	return t, err
 }
 
+// ListTasks 返回全部任务，包括已从列表移除的；给用户看的列表用 ListVisibleTasks。
 func (s *Store) ListTasks(status string) ([]Task, error) {
-	q := taskSelect
-	var args []any
-	if status != "" {
-		q += ` WHERE t.status = ?`
-		args = append(args, status)
-	}
-	q += ` ORDER BY t.id DESC`
-	rows, err := s.db.Query(q, args...)
+	return s.listTasks(`(? = '' OR t.status = ?)`, status, status)
+}
+
+// ListVisibleTasks 返回任务页要显示的任务（新的在前）。
+func (s *Store) ListVisibleTasks(status string) ([]Task, error) {
+	return s.listTasks(`t.dismissed = 0 AND (? = '' OR t.status = ?)`, status, status)
+}
+
+func (s *Store) listTasks(where string, args ...any) ([]Task, error) {
+	rows, err := s.db.Query(taskSelect+` WHERE `+where+` ORDER BY t.id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +160,12 @@ func (s *Store) ActiveTasks() ([]Task, error) {
 		out = append(out, *t)
 	}
 	return out, rows.Err()
+}
+
+// DismissTask 把任务移出列表；行还留着，它的文件才找得到目录。
+func (s *Store) DismissTask(id int64) error {
+	_, err := s.db.Exec(`UPDATE tasks SET dismissed = 1, updated_at = ? WHERE id = ?`, now(), id)
+	return err
 }
 
 func (s *Store) DeleteTask(id int64) error {

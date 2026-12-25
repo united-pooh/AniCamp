@@ -211,6 +211,7 @@ type Task struct {
 	IsCollection    bool      `json:"isCollection"`
 	CreatedAt       time.Time `json:"createdAt"`
 	UpdatedAt       time.Time `json:"updatedAt"`
+	Dismissed       bool      `json:"-"` // 已从任务列表移除，文件还在
 
 	// 展示用冗余字段
 	WorkTitle    string  `json:"workTitle"`
