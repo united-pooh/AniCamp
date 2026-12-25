@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,25 +19,37 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 const hashSizeCap = 64 << 20
+
+// listGrace 是刚交出去的任务在下载器里还查不到时的等待时间：qBittorrent 自己去下种子文件，下完才列出任务。
+const listGrace = 2 * time.Minute
 
 type Service struct {
 	st     *store.Store
 	reg    *downloader.Registry
 	rootFn func() (string, error)
 
+	// DefaultDownloader 返回设置里选中的下载器；请求没指定下载器时用它，nil 或空串退回演示下载器。
+	DefaultDownloader func() string
+
 	// Preparse 经数据源客户端拉 .torrent 取文件清单与 infohash（D3 种子内容预解析）；nil 时按单集合成。
 	Preparse func(ctx context.Context, torrentURL string) (files []string, infohash string, err error)
 
 	mu       sync.Mutex
 	indexing map[int64]bool
+
+	releaseLocks sync.Map // 版本 id → *sync.Mutex
+	wake         chan struct{}
+	now          func() time.Time
 }
 
 func New(st *store.Store, reg *downloader.Registry, rootFn func() (string, error)) *Service {
-	return &Service{st: st, reg: reg, rootFn: rootFn, indexing: map[int64]bool{}}
+	return &Service{st: st, reg: reg, rootFn: rootFn, indexing: map[int64]bool{}, wake: make(chan struct{}, 1), now: time.Now}
 }
 
 type CreateRequest struct {
@@ -49,8 +62,20 @@ type CreateRequest struct {
 	SavePath   string   `json:"savePath"`
 }
 
-// Start 启动后台轮询。
+// Start 启动后台轮询，并把等待中的任务逐个交给下载器（包括上次退出前没来得及交的）。
 func (s *Service) Start(ctx context.Context) {
+	go func() {
+		for {
+			if err := s.SubmitPending(ctx); err != nil && ctx.Err() == nil {
+				logx.L("tasks").Warn("读取待提交任务失败", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.wake:
+			}
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -65,7 +90,37 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
-// Create 下发任务。归档路径在这里算死（§6 归档前置），之后不再搬移。
+// lockRelease 让同一个版本的下发排队，不同版本互不影响。
+func (s *Service) lockRelease(id int64) (unlock func()) {
+	v, _ := s.releaseLocks.LoadOrStore(id, &sync.Mutex{})
+	m := v.(*sync.Mutex)
+	m.Lock()
+	return m.Unlock
+}
+
+// lockTask 取出任务并锁住它的版本，避免和正在进行的提交互相覆盖。
+func (s *Service) lockTask(id int64) (t *store.Task, unlock func(), err error) {
+	if t, err = s.st.GetTask(id); err != nil {
+		return nil, nil, err
+	}
+	unlock = s.lockRelease(t.ReleaseID)
+	if t, err = s.st.GetTask(id); err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	return t, unlock, nil
+}
+
+func (s *Service) wakeSubmit() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Create 建任务就返回，由后台交给下载器；下载器慢或连不上都不影响这里。
+// 归档路径在这里算死（§6 归档前置），之后不再搬移。
+// 同一个版本已经在下载（含等待、暂停）时返回那个任务；上次失败的接着用原来那条。
 func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, error) {
 	work, err := s.st.GetWork(req.WorkID)
 	if err != nil {
@@ -83,12 +138,27 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		return nil, fmt.Errorf("版本与剧集不匹配")
 	}
 
+	defer s.lockRelease(rel.ID)()
+	prev, err := s.st.TaskForRelease(rel.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	if prev != nil {
+		switch downloader.Status(prev.Status) {
+		case downloader.StatusWaiting, downloader.StatusDownloading, downloader.StatusPaused:
+			logx.L("tasks").Info("已在下载，不重复下发", "taskId", prev.ID, "work", work.TitleCN, "ep", ep.EpNo)
+			return prev, nil
+		}
+	}
+
 	name := req.Downloader
+	if name == "" && s.DefaultDownloader != nil {
+		name = s.DefaultDownloader()
+	}
 	if name == "" {
 		name = "fake"
 	}
-	adapter, err := s.reg.Get(name)
-	if err != nil {
+	if _, err := s.reg.Get(name); err != nil {
 		return nil, err
 	}
 
@@ -109,55 +179,151 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		savePath = archive.WorkDir(root, work.SeriesName, work.TitleAuto)
 	}
 
-	files := req.Files
-	infohash := rel.Infohash
-	if rel.TorrentURL != "" && s.Preparse != nil && (len(files) == 0 || infohash == "") {
-		if list, hash, err := s.Preparse(ctx, rel.TorrentURL); err == nil {
-			if len(files) == 0 && len(list) > 0 {
-				files = list
-			}
-			if infohash == "" {
-				// 自定义 RSS 的种子链接常常不带 infohash；有了它下载器才能立刻定位任务
-				infohash = hash
-			}
-		}
-	}
-	if len(files) == 0 {
-		files = []string{SynthFileName(work, ep, rel)}
-	}
-	classified := archive.ClassifyAll(files)
-	isCollection := req.Collection || archive.IsCollection(classified)
-
-	taskName := fmt.Sprintf("%s - %s", work.TitleCN, releaseLabel(ep, rel))
-	externalID, err := adapter.Add(ctx, downloader.AddRequest{
-		Name:       taskName,
-		SavePath:   savePath,
-		Magnet:     rel.Magnet,
-		TorrentURL: rel.TorrentURL,
-		Infohash:   infohash,
-		Category:   "anicamp",
-		Files:      files,
-	})
-	if err != nil {
-		return nil, err
-	}
-
 	t := &store.Task{
-		WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: rel.ID,
-		Downloader: name, ExternalID: externalID, SavePath: savePath,
-		Status: string(downloader.StatusDownloading), Files: files, IsCollection: isCollection,
+		WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: rel.ID, Downloader: name, SavePath: savePath,
+		Status: string(downloader.StatusWaiting), Files: req.Files, IsCollection: req.Collection || rel.Pack,
 	}
-	id, err := s.st.InsertTask(t)
+	if prev != nil && prev.Status == string(downloader.StatusFailed) {
+		t.ID = prev.ID
+		err = s.st.RequeueTask(t)
+	} else {
+		t.ID, err = s.st.InsertTask(t)
+	}
 	if err != nil {
 		return nil, err
 	}
-	t.ID = id
+	s.wakeSubmit()
 
 	// D4：字幕组偏好记为作品级（一部番记住其字幕组）。
 	if rel.Subgroup != "" && rel.Subgroup != work.SubgroupPref {
 		_ = s.st.SetSubgroupPref(work.ID, rel.Subgroup)
 	}
-	return s.st.GetTask(id)
+	logx.L("tasks").Info("任务已创建", "taskId", t.ID, "work", work.TitleCN, "ep", ep.EpNo,
+		"subgroup", rel.Subgroup, "downloader", name, "collection", t.IsCollection)
+	return s.st.GetTask(t.ID)
+}
+
+// SubmitPending 把等待中的任务按顺序交给下载器。
+func (s *Service) SubmitPending(ctx context.Context) error {
+	list, err := s.st.PendingTasks()
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	ctx, span := trace.Start(ctx, "提交等待中的任务", "tasks", len(list))
+	defer span.Finish()
+	// 种子清单要去外网取，几个一起取；交给下载器仍按顺序，排队次序才和选的一样
+	parsed := make([]chan torrentInfo, len(list))
+	for i := range list {
+		parsed[i] = make(chan torrentInfo, 1)
+	}
+	go func() {
+		slots := make(chan struct{}, preparseParallel)
+		for i, t := range list {
+			slots <- struct{}{}
+			go func() {
+				defer func() { <-slots }()
+				parsed[i] <- s.preparse(ctx, &t)
+			}()
+		}
+	}()
+	for i, t := range list {
+		info := <-parsed[i]
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.submit(ctx, t.ID, info)
+	}
+	return nil
+}
+
+// 同时向发布站取几个种子
+const preparseParallel = 4
+
+type torrentInfo struct {
+	files []string
+	hash  string
+}
+
+// preparse 取种子里的文件清单和 infohash；取不到（或本来就不缺）时返回空的。
+func (s *Service) preparse(ctx context.Context, t *store.Task) torrentInfo {
+	rel, err := s.st.GetRelease(t.ReleaseID)
+	if err != nil || ctx.Err() != nil || rel.TorrentURL == "" || s.Preparse == nil || (len(t.Files) > 0 && rel.Infohash != "") {
+		return torrentInfo{}
+	}
+	files, hash, err := s.Preparse(ctx, rel.TorrentURL)
+	if err != nil {
+		return torrentInfo{}
+	}
+	return torrentInfo{files, hash}
+}
+
+func (s *Service) submit(ctx context.Context, id int64, info torrentInfo) {
+	t, unlock, err := s.lockTask(id)
+	if err != nil {
+		return // 排队时被删掉了
+	}
+	defer unlock()
+	if t.Status != string(downloader.StatusWaiting) || t.ExternalID != "" {
+		return
+	}
+	ctx, span := trace.Start(ctx, "交给下载器", "taskId", id)
+	defer span.Finish()
+	if err = s.send(ctx, t, info); err == nil {
+		err = s.st.MarkTaskSubmitted(t)
+	} else if ctx.Err() != nil {
+		return // 正在退出：留着，下次启动接着交
+	}
+	if err != nil {
+		t.Status = string(downloader.StatusFailed)
+		t.Error = err.Error()
+		_ = s.st.UpdateTaskState(t)
+		logx.L("tasks").Warn("提交到下载器失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
+	}
+}
+
+// send 交给下载器，结果写回 t。
+func (s *Service) send(ctx context.Context, t *store.Task, info torrentInfo) error {
+	work, err := s.st.GetWork(t.WorkID)
+	if err != nil {
+		return err
+	}
+	ep, err := s.st.GetEpisode(t.EpisodeID)
+	if err != nil {
+		return err
+	}
+	rel, err := s.st.GetRelease(t.ReleaseID)
+	if err != nil {
+		return err
+	}
+	adapter, err := s.reg.Get(t.Downloader)
+	if err != nil {
+		return err
+	}
+	infohash := rel.Infohash
+	if infohash == "" {
+		// 自定义 RSS 的种子链接常常不带 infohash；有了它下载器才能立刻定位任务
+		infohash = info.hash
+	}
+	if len(t.Files) == 0 {
+		t.Files = info.files
+	}
+	if len(t.Files) == 0 {
+		t.Files = []string{SynthFileName(work, ep, rel)}
+	}
+	t.IsCollection = t.IsCollection || archive.IsCollection(archive.ClassifyAll(t.Files))
+	t.ExternalID, err = adapter.Add(ctx, downloader.AddRequest{
+		Name:       fmt.Sprintf("%s - %s", work.TitleCN, releaseLabel(ep, rel)),
+		SavePath:   t.SavePath,
+		Magnet:     rel.Magnet,
+		TorrentURL: rel.TorrentURL,
+		Infohash:   infohash,
+		Category:   "anicamp",
+		Files:      t.Files,
+	})
+	return err
 }
 
 // SynthFileName 为单集任务合成一个符合发布惯例的文件名（种子里的原始名）。
@@ -185,7 +351,18 @@ func SynthFileName(work *store.Work, ep *store.Episode, rel *store.Release) stri
 	}
 }
 
+// PackRange 是合集的集数范围说明：「第 1–12 话合集」；标题里没写范围时就叫「合集」。
+func PackRange(rel *store.Release) string {
+	if rel.EpTo > rel.EpFrom {
+		return fmt.Sprintf("第 %g–%g 话合集", rel.EpFrom, rel.EpTo)
+	}
+	return "合集"
+}
+
 func releaseLabel(ep *store.Episode, rel *store.Release) string {
+	if rel.Pack {
+		return fmt.Sprintf("%s · %s %s", PackRange(rel), rel.Subgroup, rel.Resolution)
+	}
 	kind := "E"
 	switch ep.Type {
 	case store.EpSP:
@@ -208,7 +385,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	for i := range active {
 		t := active[i]
-		if t.Status == string(downloader.StatusPaused) {
+		if t.Status == string(downloader.StatusPaused) || t.ExternalID == "" {
 			continue
 		}
 		adapter, err := s.reg.Get(t.Downloader)
@@ -216,15 +393,22 @@ func (s *Service) Tick(ctx context.Context) error {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = err.Error()
 			_ = s.st.UpdateTaskState(&t)
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
 			continue
 		}
 		remote, err := adapter.Get(ctx, t.ExternalID)
+		if errors.Is(err, downloader.ErrNotFound) && t.Status == string(downloader.StatusWaiting) &&
+			s.now().Sub(t.UpdatedAt) < listGrace {
+			continue
+		}
 		if err != nil {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = "下载器中已无此任务：" + err.Error()
 			_ = s.st.UpdateTaskState(&t)
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", t.Error)
 			continue
 		}
+		prev := t.Status
 		t.Status = string(remote.Status)
 		t.Progress = remote.Progress
 		t.SpeedBps = remote.SpeedBps
@@ -234,11 +418,17 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err := s.st.UpdateTaskState(&t); err != nil {
 			return err
 		}
+		if remote.Status != downloader.Status(prev) && remote.Status == downloader.StatusFailed {
+			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", remote.Error)
+		}
 		if remote.Status == downloader.StatusCompleted {
 			if err := s.index(ctx, &t, adapter); err != nil {
 				t.Status = string(downloader.StatusFailed)
 				t.Error = "入库失败：" + err.Error()
 				_ = s.st.UpdateTaskState(&t)
+				logx.L("tasks").Warn("入库失败", "taskId", t.ID, "err", err)
+			} else if prev != string(downloader.StatusCompleted) {
+				logx.L("tasks").Info("下载完成并入库", "taskId", t.ID, "savePath", t.SavePath)
 			}
 		}
 	}
@@ -442,16 +632,19 @@ func statAndHash(path string) (int64, string) {
 // ---- 任务操作 ----
 
 func (s *Service) Pause(ctx context.Context, id int64) error {
-	t, err := s.st.GetTask(id)
+	t, unlock, err := s.lockTask(id)
 	if err != nil {
 		return err
 	}
-	adapter, err := s.reg.Get(t.Downloader)
-	if err != nil {
-		return err
-	}
-	if err := adapter.Pause(ctx, t.ExternalID); err != nil {
-		return err
+	defer unlock()
+	if t.ExternalID != "" {
+		adapter, err := s.reg.Get(t.Downloader)
+		if err != nil {
+			return err
+		}
+		if err := adapter.Pause(ctx, t.ExternalID); err != nil {
+			return err
+		}
 	}
 	t.Status = string(downloader.StatusPaused)
 	t.SpeedBps = 0
@@ -459,9 +652,17 @@ func (s *Service) Pause(ctx context.Context, id int64) error {
 }
 
 func (s *Service) Resume(ctx context.Context, id int64) error {
-	t, err := s.st.GetTask(id)
+	t, unlock, err := s.lockTask(id)
 	if err != nil {
 		return err
+	}
+	defer unlock()
+	return s.resume(ctx, t)
+}
+
+func (s *Service) resume(ctx context.Context, t *store.Task) error {
+	if t.ExternalID == "" {
+		return s.requeue(t)
 	}
 	adapter, err := s.reg.Get(t.Downloader)
 	if err != nil {
@@ -475,16 +676,41 @@ func (s *Service) Resume(ctx context.Context, id int64) error {
 	return s.st.UpdateTaskState(t)
 }
 
-// Retry 失败任务重试（D2 失败：重试 / 更换源）。
-func (s *Service) Retry(ctx context.Context, id int64) error { return s.Resume(ctx, id) }
+func (s *Service) requeue(t *store.Task) error {
+	if err := s.st.RequeueTask(t); err != nil {
+		return err
+	}
+	s.wakeSubmit()
+	return nil
+}
 
-// Remove 删除任务。默认不删源文件（C8），deleteFiles=true 时才删索引里登记的那些文件。
-func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error {
-	t, err := s.st.GetTask(id)
+// Retry 失败任务重试（D2 失败：重试 / 更换源）。下载器里已经没有这个任务时重新提交。
+func (s *Service) Retry(ctx context.Context, id int64) error {
+	t, unlock, err := s.lockTask(id)
 	if err != nil {
 		return err
 	}
-	if adapter, err := s.reg.Get(t.Downloader); err == nil {
+	defer unlock()
+	if t.ExternalID != "" {
+		adapter, err := s.reg.Get(t.Downloader)
+		if err != nil {
+			return err
+		}
+		if _, err := adapter.Get(ctx, t.ExternalID); errors.Is(err, downloader.ErrNotFound) {
+			return s.requeue(t)
+		}
+	}
+	return s.resume(ctx, t)
+}
+
+// Remove 删除任务。默认不删源文件（C8），deleteFiles=true 时才删索引里登记的那些文件。
+func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error {
+	t, unlock, err := s.lockTask(id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
 		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
 	}
 	if deleteFiles {

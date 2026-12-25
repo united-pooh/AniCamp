@@ -7,6 +7,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 )
 
 type staffItem struct {
@@ -70,13 +74,12 @@ func (s *Server) handleCredits(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	persons, err := s.bgm.Persons(ctx, work.BgmSubjectID)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	chars, err := s.bgm.Characters(ctx, work.BgmSubjectID)
-	if err != nil {
+	var persons []bgm.Person
+	var chars []bgm.Character
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() (err error) { persons, err = s.bgm.Persons(ctx, work.BgmSubjectID); return })
+	g.Go(func() (err error) { chars, err = s.bgm.Characters(ctx, work.BgmSubjectID); return })
+	if err := g.Wait(); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Task } from '../api/types'
+import { Collapse } from '../components/Collapse'
+import { Pills } from '../components/Pills'
 import { Sheet } from '../components/Sheet'
 import { useToast } from '../components/Toast'
 import { formatBytes, formatDuration, statusLabel } from '../lib/format'
@@ -171,39 +173,27 @@ export function TasksPage() {
       <header className="page__head">
         <div>
           <h1 className="page__title">任务</h1>
-          <p className="page__sub">下发到下载器的任务；归档路径在创建时就已确定。</p>
         </div>
       </header>
 
-      <div className="pills" style={{ marginBottom: 18 }}>
-        {(
-          [
-            ['all', '全部', counts.all],
-            ['active', '进行中', counts.active],
-            ['done', '已完成', counts.done],
-            ['failed', '失败', counts.failed],
-          ] as [Filter, string, number][]
-        ).map(([key, label, n]) => (
-          <button
-            key={key}
-            type="button"
-            className={`pill ${filter === key ? 'pill--active' : ''}`}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-            <span className="dim" style={{ marginLeft: 6 }}>
-              {n}
-            </span>
-          </button>
-        ))}
-      </div>
+      <Pills
+        label="任务状态"
+        style={{ marginBottom: 18 }}
+        items={[
+          { key: 'all', label: '全部', count: counts.all },
+          { key: 'active', label: '进行中', count: counts.active },
+          { key: 'done', label: '已完成', count: counts.done },
+          { key: 'failed', label: '失败', count: counts.failed },
+        ]}
+        value={filter}
+        onChange={(key: Filter) => setFilter(key)}
+      />
 
       {isLoading && <div className="skeleton" style={{ height: 120 }} />}
 
       {!isLoading && visible.length === 0 && (
         <div className="empty">
           <p className="empty__title">这里还没有任务</p>
-          <p>到作品详情页点选未下载的剧集即可下发。</p>
         </div>
       )}
 
@@ -223,7 +213,9 @@ export function TasksPage() {
               {doneCollapsed ? '展开' : '收起'}
             </span>
           </button>
-          {!doneCollapsed && <div className="taskrows">{done.map(row)}</div>}
+          <Collapse open={!doneCollapsed}>
+            <div className="taskrows">{done.map(row)}</div>
+          </Collapse>
         </section>
       )}
 
@@ -241,7 +233,7 @@ export function TasksPage() {
               type="button"
               className="btn btn--ghost"
               disabled={(confirmTask?.fileCount ?? 0) > 0}
-              title={(confirmTask?.fileCount ?? 0) > 0 ? '这个任务已入库文件，不能只删任务' : undefined}
+              title={(confirmTask?.fileCount ?? 0) > 0 ? '已有下载好的文件，不能只删任务' : undefined}
               onClick={() => confirmTask && del.mutate({ id: confirmTask.id, deleteFiles: false })}
             >
               只删任务
@@ -258,12 +250,10 @@ export function TasksPage() {
       >
         {(confirmTask?.fileCount ?? 0) > 0 ? (
           <p className="dim">
-            这个任务已入库 {confirmTask?.fileCount} 个文件。文件靠任务的归档路径定位，
-            <strong>只删任务会让这些文件失去路径、播放失效</strong>；要清掉记录请连同文件一起删，
-            或先在作品页删除对应版本。
+            这个任务已下载 {confirmTask?.fileCount} 个文件，只删任务会让它们<strong>无法播放</strong>。连同文件删除后不能恢复。
           </p>
         ) : (
-          <p className="dim">默认不删源文件（C8）。「连同文件删除」会删掉这个任务登记在索引里的文件，并同步更新 manifest。</p>
+          <p className="dim">连同文件删除后不能恢复。</p>
         )}
       </Sheet>
     </div>

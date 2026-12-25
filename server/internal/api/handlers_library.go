@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -10,8 +10,11 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/catalog"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta"
+	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
@@ -59,6 +62,8 @@ func todayWeekday() int {
 func todayDate() string { return time.Now().In(catalog.JST()).Format("2006-01-02") }
 
 func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
+	_, span := trace.Start(context.Background(), "补统计与收藏状态", "works", len(works))
+	defer span.Finish()
 	ids := make([]int64, 0, len(works))
 	for _, w := range works {
 		ids = append(ids, w.ID)
@@ -70,6 +75,7 @@ func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
 		c := cols[w.ID]
 		w.Collection, w.Favorite = c.Status, c.Favorite
 		w.Summary = meta.PlainText(w.Summary) // 历史行可能存着来源夹带的 HTML
+		w = withCustomImages(w)
 		d := workDTO{Work: w, Stat: stats[w.ID]}
 		d.Stat.WorkID = w.ID
 		out = append(out, d)
@@ -134,26 +140,24 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 一次装饰所有出现过的作品
-	ids := map[int64]bool{}
-	for _, list := range [][]tracker.Card{board.Continue, board.Ready, board.Updates, board.Waiting} {
-		for _, c := range list {
-			ids[c.WorkID] = true
-		}
-	}
 	airing, err := s.st.ListWorks(store.WorkFilter{Airing: true, OrderBy: "air"})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 放送表和追番卡片大多是同一批作品，合起来只补一次
+	seen := map[int64]bool{}
 	var works []store.Work
-	for id := range ids {
-		if wk, err := s.st.GetWork(id); err == nil {
-			works = append(works, *wk)
+	for _, wk := range append(airing[:len(airing):len(airing)], board.Works...) {
+		if !seen[wk.ID] {
+			seen[wk.ID] = true
+			works = append(works, wk)
 		}
 	}
+	decorated := s.decorate(u.ID, works)
+	calendar := decorated[:len(airing)]
 	byID := map[int64]workDTO{}
-	for _, d := range s.decorate(u.ID, works) {
+	for _, d := range decorated {
 		byID[d.ID] = d
 	}
 	wrap := func(cards []tracker.Card) []boardCardDTO {
@@ -167,7 +171,6 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 放送日历：在看的排前面（§8.4）
-	calendar := s.decorate(u.ID, airing)
 	week := make([]map[string]any, 0, 7)
 	for d := 1; d <= 7; d++ {
 		day := []workDTO{}
@@ -197,10 +200,6 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pending, _ := s.st.PendingSourceWorks()
-	failing := s.status.Failing()
-	if failing == nil {
-		failing = nil
-	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"generatedAt":  now.UTC().Format(time.RFC3339),
@@ -302,12 +301,14 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 没有章节表时当场补（一次 bgm 请求）；放送中的过期章节表在后台补。
-	if eps, _ := s.st.ListEpisodes(id); len(eps) == 0 {
+	episodes, _ := s.st.ListEpisodes(id)
+	if len(episodes) == 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		if err := s.syncer.EnsureEpisodes(ctx, work); err != nil {
-			log.Printf("补章节表 %s：%v", work.TitleCN, err)
+			logx.L("api").Warn("补章节表失败", "work", work.TitleCN, "err", err)
 		}
 		cancel()
+		episodes, _ = s.st.ListEpisodes(id)
 	} else {
 		go func(wk store.Work) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -321,8 +322,11 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	decorated := s.decorate(u.ID, []store.Work{*work})
 	d := decorated[0]
 
-	episodes, _ := s.st.ListEpisodes(id)
-	releases, _ := s.st.ListReleasesForWork(id)
+	releases, packs, err := s.st.ListReleasesForWork(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	files, _ := s.st.ListFilesByWork(id)
 	progress, _ := s.st.ProgressForWork(u.ID, id)
 
@@ -358,8 +362,8 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 			pp := p
 			dto.Progress = &pp
 		}
-		if e.StillURL != "" || len(dto.Files) > 0 {
-			dto.CoverURL = "/api/v1/episodes/" + strconv.FormatInt(e.ID, 10) + "/cover"
+		if e.StillURL != "" || e.StillCustom > 0 || len(dto.Files) > 0 {
+			dto.CoverURL = episodeCoverURL(e)
 		}
 		eps = append(eps, dto)
 	}
@@ -379,6 +383,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"work":       d,
 		"episodes":   eps,
+		"packs":      packs,
 		"series":     series,
 		"rss":        rss,
 		"refreshing": refreshing,
@@ -403,13 +408,7 @@ func (s *Server) maybeRefreshReleases(w *store.Work) bool {
 	if !last.IsZero() && time.Since(last) < 30*time.Minute {
 		return false
 	}
-	go func(id int64) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		if _, err := s.sources.Refresh(ctx, id); err != nil {
-			log.Printf("拉取发布（作品 %d）：%v", id, err)
-		}
-	}(w.ID)
+	s.refreshAsync(w.ID)
 	return true
 }
 
@@ -434,6 +433,12 @@ func (s *Server) handleSetCollection(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
+	before, err := s.st.Collection(u.ID, id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	note(r, "status", store.CollectionName(before.Status)+" → "+store.CollectionName(req.Status))
 	if err := s.st.SetCollectionStatus(u.ID, id, req.Status); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -441,11 +446,7 @@ func (s *Server) handleSetCollection(w http.ResponseWriter, r *http.Request) {
 	s.account.PushCollection(work, req.Status)
 	if req.Status == store.ColDoing {
 		// 标成在看：立刻去找下载源，首页「有更新 / 等字幕」才有数据。
-		go func(id int64) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			defer cancel()
-			_, _ = s.sources.Refresh(ctx, id)
-		}(id)
+		s.refreshAsync(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": req.Status})
 }
@@ -464,6 +465,9 @@ func (s *Server) handleSetFavorite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	if !req.Favorite {
+		renameOp(r, "取消最爱")
+	}
 	if err := s.st.SetFavorite(u.ID, id, req.Favorite); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -473,7 +477,11 @@ func (s *Server) handleSetFavorite(w http.ResponseWriter, r *http.Request) {
 
 // autoCollection 实现 D26 的自动变化：无状态的番播放时设「在看」；已完结且正片全看完时改「看过」。
 // 返回自动改成的状态（没改返回空串）。
-func (s *Server) autoCollection(userID, workID int64, played bool) string {
+func (s *Server) autoCollection(r *http.Request, workID int64, played bool) string {
+	userID := userFrom(r.Context()).ID
+	set := func(from, to string) {
+		logEvent(r, "自动设置收藏状态", "work", s.workName(workID), "status", store.CollectionName(from)+" → "+store.CollectionName(to))
+	}
 	c, err := s.st.Collection(userID, workID)
 	if err != nil {
 		return ""
@@ -485,6 +493,7 @@ func (s *Server) autoCollection(userID, workID int64, played bool) string {
 	changed := ""
 	if played && c.Status == "" {
 		if s.st.SetCollectionStatus(userID, workID, store.ColDoing) == nil {
+			set("", store.ColDoing)
 			s.account.PushCollection(work, store.ColDoing)
 			c.Status = store.ColDoing
 			changed = store.ColDoing
@@ -514,6 +523,7 @@ func (s *Server) autoCollection(userID, workID int64, played bool) string {
 	if mains == 0 || s.st.SetCollectionStatus(userID, workID, store.ColCollect) != nil {
 		return changed
 	}
+	set(store.ColDoing, store.ColCollect)
 	s.account.PushCollection(work, store.ColCollect)
 	return store.ColCollect
 }
@@ -531,13 +541,13 @@ func (s *Server) handleWorkPrefs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	before, err := s.st.GetWork(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "作品不存在")
+		return
+	}
 	if req.AutoDownload != nil && *req.AutoDownload {
-		work, err := s.st.GetWork(id)
-		if err != nil {
-			writeErr(w, http.StatusNotFound, "作品不存在")
-			return
-		}
-		pref := work.SubgroupPref
+		pref := before.SubgroupPref
 		if req.SubgroupPref != nil {
 			pref = *req.SubgroupPref
 		}
@@ -555,6 +565,7 @@ func (s *Server) handleWorkPrefs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
+	note(r, "changed", prefsChanges(before, work))
 	writeJSON(w, http.StatusOK, work)
 }
 
@@ -615,6 +626,7 @@ func (s *Server) handleSetMikan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "蜜柑番剧 ID 无效")
 		return
 	}
+	note(r, "mikanId", req.MikanID)
 	if err := s.sources.ConfirmSource(id, req.MikanID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -625,13 +637,12 @@ func (s *Server) handleSetMikan(w http.ResponseWriter, r *http.Request) {
 	s.handleWorkSources(w, r)
 }
 
+// refreshAsync 在后台拉一次发布。同一部番同时只跑一个，失败由 source 记一次日志，这里不重复记。
 func (s *Server) refreshAsync(id int64) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		if _, err := s.sources.Refresh(ctx, id); err != nil {
-			log.Printf("拉取发布（作品 %d）：%v", id, err)
-		}
+		_, _ = s.sources.Refresh(ctx, id)
 	}()
 }
 
@@ -650,6 +661,7 @@ func (s *Server) handleAddRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.URL = strings.TrimSpace(req.URL)
+	note(r, "url", req.URL, "backup", req.IsBackup)
 	if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
 		writeErr(w, http.StatusBadRequest, "RSS 地址要以 http:// 或 https:// 开头")
 		return
@@ -672,6 +684,12 @@ func (s *Server) handleDeleteRSS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "rid 无效")
 		return
+	}
+	feeds, _ := s.st.ListWorkRSS(id)
+	for _, f := range feeds {
+		if f.ID == rid {
+			note(r, "url", f.URL)
+		}
 	}
 	if err := s.st.DeleteWorkRSS(id, rid); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -707,41 +725,55 @@ func (s *Server) handleMikanSearch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"candidates": cands})
-}
-
-// ---- B6 远程搜索：本地没有的番从 bgm 搜索并导入 ----
-
-func (s *Server) handleBgmSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	if q == "" {
-		writeErr(w, http.StatusBadRequest, "缺少关键字")
-		return
-	}
-	subs, err := s.bgm.SearchAnime(r.Context(), q, 20)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
 	type hit struct {
-		BgmID    int64  `json:"bgmId"`
-		Title    string `json:"title"`
-		Orig     string `json:"orig"`
-		Date     string `json:"date"`
-		Cover    string `json:"cover"`
-		WorkID   int64  `json:"workId"`
-		Episodes int    `json:"episodes"`
+		source.Candidate
+		WorkID int64 `json:"workId"` // 已经在库里时是作品 ID
 	}
-	out := []hit{}
-	for _, sub := range subs {
-		h := hit{BgmID: sub.ID, Title: catalog.PickTitle(sub.NameCN, "", sub.Name), Orig: sub.Name, Date: sub.Date,
-			Cover: firstNonEmpty(sub.Images.Common, sub.Images.Medium, sub.Images.Large), Episodes: sub.TotalEpisodes}
-		if wk, err := s.st.WorkByBgm(sub.ID); err == nil {
+	out := make([]hit, 0, len(cands))
+	for _, c := range cands {
+		h := hit{Candidate: c}
+		if wk, err := s.st.WorkByMikan(c.MikanID); err == nil {
 			h.WorkID = wk.ID
 		}
 		out = append(out, h)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": out})
+	writeJSON(w, http.StatusOK, map[string]any{"candidates": out})
+}
+
+// handleMikanImport 把蜜柑上搜到的番加进媒体库：经蜜柑番剧页上的 bgm 链接导入 bgm 条目
+// （海报、简介、章节），并直接对应到这个蜜柑番剧。
+func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MikanID int64 `json:"mikanId"`
+	}
+	if err := readJSON(r, &req); err != nil || req.MikanID <= 0 {
+		writeErr(w, http.StatusBadRequest, "蜜柑番剧 ID 无效")
+		return
+	}
+	note(r, "mikanId", req.MikanID)
+	if wk, err := s.st.WorkByMikan(req.MikanID); err == nil {
+		note(r, "work", s.workName(wk.ID), "result", "已经在库里")
+		writeJSON(w, http.StatusOK, map[string]any{"workId": wk.ID})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	bgmID, err := s.sources.Mikan().BgmSubject(ctx, req.MikanID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	id, err := s.syncer.ImportSubject(ctx, bgmID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.sources.ConfirmSource(id, req.MikanID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	note(r, "work", s.workName(id), "bgmId", bgmID)
+	writeJSON(w, http.StatusOK, map[string]any{"workId": id})
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -751,24 +783,6 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func (s *Server) handleBgmImport(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		BgmID int64 `json:"bgmId"`
-	}
-	if err := readJSON(r, &req); err != nil || req.BgmID <= 0 {
-		writeErr(w, http.StatusBadRequest, "bgm 条目 ID 无效")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
-	id, err := s.syncer.ImportSubject(ctx, req.BgmID)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"workId": id})
 }
 
 // ---- B3 系列 ----
@@ -830,10 +844,14 @@ func (s *Server) handleEditSeries(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "系列名不能为空")
 			return
 		}
+		note(r, "name", name)
 		if err := s.st.RenameSeries(id, name); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+	}
+	if len(req.WorkIDs) > 0 {
+		note(r, "works", s.workNames(req.WorkIDs))
 	}
 	for i, wid := range req.WorkIDs {
 		if err := s.st.AssignSeries(wid, id, i+1); err != nil {
@@ -859,6 +877,7 @@ func (s *Server) handleMergeSeries(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "要合并的系列无效")
 		return
 	}
+	note(r, "from", s.seriesName(req.From))
 	if err := s.st.MergeSeries(req.From, id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -878,6 +897,7 @@ func (s *Server) handleRemoveFromSeries(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "作品 id 无效")
 		return
 	}
+	note(r, "work", s.workName(workID))
 	if err := s.st.AssignSeries(workID, 0, 0); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -897,6 +917,7 @@ func (s *Server) handleCreateSeries(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "需要系列名和至少一部作品")
 		return
 	}
+	note(r, "series", strings.TrimSpace(req.Name), "works", s.workNames(req.WorkIDs))
 	id, err := s.st.CreateSeries(strings.TrimSpace(req.Name))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -925,11 +946,13 @@ func (s *Server) handleDownloadMissing(w http.ResponseWriter, r *http.Request) {
 		Subgroup string `json:"subgroup"`
 	}
 	_ = readJSON(r, &req)
+	note(r, "subgroup", firstNonEmpty(req.Subgroup, "不限"))
 	res, err := s.tracker.DownloadMissing(r.Context(), u.ID, id, strings.TrimSpace(req.Subgroup))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	note(r, "result", fmt.Sprintf("下发 %d 集，%d 集没有发布", res.Created, res.NoRelease))
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -947,6 +970,7 @@ func (s *Server) handleMergeWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "目标作品无效")
 		return
 	}
+	note(r, "into", s.workName(req.Into))
 	if err := s.st.MergeWorks(id, req.Into); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

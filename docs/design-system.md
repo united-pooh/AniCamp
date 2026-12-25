@@ -12,7 +12,7 @@
 
 1. **一个强调色**：`--accent` 只给「主按钮 / 进度条 / 选中态 / 状态点」。徽标、标签、图标默认用 `--text-dim` 或 `--tint-*`。
 2. **透明度只有一档**：`--tint-subtle / --tint / --tint-hover / --tint-active / --tint-strong`（白色叠加）与 `--glass / --glass-strong / --scrim`（深色玻璃/遮罩）。组件 CSS 里不允许出现裸 `rgba()`。
-3. **动效只有一档**：位移类用 `--dur` + `--ease`，图片缩放用 `--dur-image`；`prefers-reduced-motion` 下位移降为瞬时。
+3. **动效只有一套**：CSS 里位移类用 `--dur` + `--ease`，图片缩放用 `--dur-image`；弹簧、页面过渡、倾斜的参数只在 `web/src/lib/motion.ts`；`prefers-reduced-motion` 下位移降为瞬时。
 
 ## 2. Token 速查
 
@@ -44,6 +44,9 @@
 | `Poster` | 任何封面/剧照位 | `ratio="poster" \| "wide"`；只有竖版封面时传 `backdrop` 模糊铺底，**不许硬裁成 16:9** |
 | `Rail` | 横向内容条 | 卡片宽度走 `--rail-item`；自带左右翻页与方向键 |
 | `EpisodeCard` | 剧集卡 | 状态由数据推导（未下载 / 下载中 / 已下载 / 已看 / 看到一半 / 未放送 / 多版本），不要手写状态色 |
+| `CardMedia` | 作品卡的海报位 | 传 `zoom` 参与换页飞行；倾斜与反光自带 |
+| `Pills` | 一排互斥选项 | `tabs` 用于切换内容，默认是筛选；底块自己会滑 |
+| `Collapse` | 展开 / 收起 | 传 `open` |
 | `Sheet` | 弹层 | 桌面居中、手机底部上滑；Esc 关闭、焦点进面板、锁滚动 |
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push` |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
@@ -54,8 +57,17 @@
 
 ## 4. 动效规范
 
-- 悬停：卡片整体 `scale(var(--scale-hover))`，`--dur` + `--ease`；图片再叠一层缓慢缩放（`--dur-image`）。
-- 入场：Hero 淡入 400–700ms，内容上浮 18px；弹层用 spring（stiffness 380 / damping 34）。
+- **参数来源**：CSS 侧在 `tokens.css`，JS 侧在 `web/src/lib/motion.ts`（`SPRING` / `EXIT` / `PAGE_*` / `TILT`），组件里不写裸的 stiffness、duration。
+- **悬停**：作品卡跟随鼠标倾斜并带反光（`<CardMedia>`，触屏与减弱动态效果下是平的）；剧集卡整体 `scale(var(--scale-hover))`，图片再叠一层缓慢缩放（`--dur-image`）。
+- **按下**：按钮缩到 `--scale-press`，松开弹回。
+- **菜单与弹窗**：从指针或触发按钮处放大出现，原路收回，收起比展开快；收起途中不接收点击。
+- **选中**：底块用 `layoutId` 滑过去（`<Pills>`、侧栏、标签栏、设置分类）。每个底块都要给 `layoutDependency={自己的 key}`，否则别处刷新时会从旧位置取样，底块乱飞。
+- **展开**：一律 `<Collapse>`，高度平滑撑开。
+- **换页**：由 `<PageStage>` 统一处理，页面里不要再写入场动画。
+  - 海报飞行靠配对：卡片写 `data-zoom="work-12"`，详情页落点写 `data-zoom-hero="work-12"`（前缀 `work-` / `series-` / `ep-`），规则在 `lib/zoom.ts`。
+  - 首屏数据在 `lib/pageQueries.ts` 登记，切换前最多等 150ms，等不到就先切到骨架。
+  - 后退要还原的选项用 `usePageState(名字, 初值)`（`lib/pageMemory.ts`），滚动位置自动还原。
+  - 进页面后要自己滚动的，先 `await pageSettled()`，并用 `usePageRestored()` 避开后退的情况。
 - 进度条：宽度变化 `--dur-slow`，不要用 JS 逐帧。
 - 一切位移动效在 `prefers-reduced-motion` 下必须降级为瞬时或纯淡入（`global.css` 已有全局兜底，组件里用 `useReducedMotion()` 决定初值）。
 
@@ -65,20 +77,29 @@
 - 图片加载失败不能留白：`Poster` 会退化为程序化海报（作品色渐变 + 标题）。
 - 16:9 位优先用横幅；只有竖版封面时用 `wideArt()` 模糊铺底。
 
-## 6. 布局与响应式
+## 6. 文案
+
+成熟的界面不解释自己。**默认不写说明**，写之前先问：删掉它，用户会做错事吗？不会就删。
+
+- **不写**：页面标题下的介绍、分组标题旁的解释（「待看 · 下好了还没看」）、实现原理、操作教学、已经写在占位文字里的内容。
+- **要写**：填错的原因、删除前的警告、不可恢复的后果、当前状态（上次检测 3 分钟前）、不说就会配错的限制（一行以内）。
+- 说明写在它管的那个控件旁边，不写在页面开头；能改标签就别加说明（「线程数（0 为不限）」）。
+- 不出现内部说法：索引、manifest、聚类、下发、需求编号。
+
+## 7. 布局与响应式
 
 - 桌面 ≥1280：Hero 60–62vh，rail 6–7 张；平板 768–1279：4–5 张；手机 <768：Hero 40vh、剧集 2 列网格、侧栏换成底部标签栏。
 - 页面内容统一 `padding: 0 var(--gutter)`；rail 用 `Rail` 自带的 gutter，不要重复加。
 - 外壳层级固定：侧栏 / 标签栏 / 弹层 / Toast / 播放器，全部走 `--z-*`。
 
-## 7. 无障碍（每次改界面都要过）
+## 8. 无障碍（每次改界面都要过）
 
 - 可见焦点环（`:focus-visible` 已有全局样式，别用 `outline: none` 覆盖）。
 - 弹层：Esc 关闭、焦点移入、`aria-modal`；菜单用 `role="menu"` / `menuitem`。
 - 状态变化用 `aria-live`（Toast 已内置）；图片 `alt`；图标按钮必须有 `aria-label`，悬浮时要能看到含义（`data-tip`）；图标一律用 `<Icon>`，不要拿 « ‹ ✕ 这类文字字符代替，字体不同就对不齐。
 - 键盘可达：rail 支持方向键；播放页支持空格 / ←→ / Esc。
 
-## 8. 禁止事项
+## 9. 禁止事项
 
 - ❌ 组件/页面 CSS 里写裸 `rgba()`、`#hex`、`border-radius: 12px`、`200ms`、`blur(10px)`、`z-index: 60` —— 守卫脚本会拦。
 - ❌ 第二种强调色（蓝、绿、紫都不行）。
@@ -86,10 +107,10 @@
 - ❌ 把竖版封面硬裁成 16:9。
 - ❌ 为了好看造假进度/假状态。
 
-## 9. 改界面的流程
+## 10. 改界面的流程
 
 1. 读这份文档 + `tokens.css`。
 2. 复用现有组件；确需新组件时，先看能不能用 `Poster` / `Rail` / `Sheet` / `.btn` / `.badge` 拼出来。
 3. 需要新取值 → **先加 token，再写样式**（不要在组件里写一次性数值）。
-4. `npm run check:design` → `npm run build` → `node scripts/shots.mjs` 看一眼截图（桌面 + 手机）。
+4. `npm run check:design` → `npm run build` → `node scripts/shots.mjs` 看一眼截图（桌面 + 手机）；动到动画、卡片或换页时再跑 `node scripts/motion.mjs`。
 5. 自检：焦点环？Esc？文字在图上看得清？手机上不溢出？reduced-motion 下降级了？

@@ -6,12 +6,12 @@ import (
 
 // ---- 章节（B4）----
 
-const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url`
+const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url, still_custom`
 
 func scanEpisode(sc rowScanner) (*Episode, error) {
 	var e Episode
 	err := sc.Scan(&e.ID, &e.WorkID, &e.Type, &e.Sort, &e.EpNo, &e.Title, &e.Summary, &e.DurationSec, &e.AirDate,
-		&e.BgmEpID, &e.TitleOrig, &e.AirAt, &e.StillURL)
+		&e.BgmEpID, &e.TitleOrig, &e.AirAt, &e.StillURL, &e.StillCustom)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +62,40 @@ func (s *Store) SetEpisodeAirAt(id int64, airAt string) error {
 	return err
 }
 
+// SetEpisodeStillCustom 记下用户上传的剧照版本号；0 表示清除（回到自动获取）。
+func (s *Store) SetEpisodeStillCustom(id int64, version int64) error {
+	_, err := s.db.Exec(`UPDATE episodes SET still_custom = ? WHERE id = ?`, version, id)
+	return err
+}
+
+// FillEpisode 「补齐缺少的元数据」：按 UpsertEpisode 同样的自然键找到这一集，只填库里还是空的字段；找不到就新增。
+func (s *Store) FillEpisode(e *Episode) (int64, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND bgm_ep_id = ?`, e.WorkID, e.BgmEpID).Scan(&id)
+	if err == sqlErrNoRows {
+		err = s.db.QueryRow(`SELECT id FROM episodes WHERE work_id = ? AND type = ? AND sort = ? AND bgm_ep_id = 0`,
+			e.WorkID, e.Type, e.Sort).Scan(&id)
+	}
+	if err == sqlErrNoRows {
+		return s.UpsertEpisode(e)
+	}
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.db.Exec(`UPDATE episodes SET
+		bgm_ep_id    = CASE WHEN bgm_ep_id = 0 AND ? > 0 THEN ? ELSE bgm_ep_id END,
+		title        = CASE WHEN title = ''        THEN ? ELSE title END,
+		title_orig   = CASE WHEN title_orig = ''   THEN ? ELSE title_orig END,
+		summary      = CASE WHEN summary = ''      THEN ? ELSE summary END,
+		duration_sec = CASE WHEN duration_sec = 0  THEN ? ELSE duration_sec END,
+		air_date     = CASE WHEN air_date = ''     THEN ? ELSE air_date END,
+		air_at       = CASE WHEN air_at = ''       THEN ? ELSE air_at END,
+		still_url    = CASE WHEN still_url = ''    THEN ? ELSE still_url END
+		WHERE id = ?`,
+		e.BgmEpID, e.BgmEpID, e.Title, e.TitleOrig, e.Summary, e.DurationSec, e.AirDate, e.AirAt, e.StillURL, id)
+	return id, err
+}
+
 func (s *Store) SetEpisodeStill(id int64, still string) error {
 	_, err := s.db.Exec(`UPDATE episodes SET still_url = ? WHERE id = ?`, still, id)
 	return err
@@ -109,9 +143,9 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	if err == nil {
 		_, err = s.db.Exec(
 			`UPDATE releases SET subgroup = ?, lang = ?, resolution = ?, codec = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?,
-			 published_at = ?, is_default = ?, title = ?, origin = ? WHERE id = ?`,
+			 published_at = ?, is_default = ?, title = ?, origin = ?, pack = ?, ep_from = ?, ep_to = ? WHERE id = ?`,
 			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL,
-			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, id)
+			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, boolInt(r.Pack), r.EpFrom, r.EpTo, id)
 		return id, false, err
 	}
 	if err != sqlErrNoRows {
@@ -119,10 +153,11 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	}
 	res, err := s.db.Exec(
 		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url,
-		   published_at, is_default, title, infohash, origin, first_seen_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
-		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now())
+		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
+		boolInt(r.Pack), r.EpFrom, r.EpTo)
 	if err != nil {
 		return 0, false, err
 	}
@@ -131,26 +166,37 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 }
 
 const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
- r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at`
+ r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
+ r.pack, r.ep_from, r.ep_to`
+
+// scanRelease 读 releaseColumns，extra 接在后面（下载 / 任务状态等附加列）。
+func scanRelease(sc rowScanner, r *Release, extra ...any) error {
+	var def, pack int
+	dest := []any{&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
+		&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt,
+		&pack, &r.EpFrom, &r.EpTo}
+	if err := sc.Scan(append(dest, extra...)...); err != nil {
+		return err
+	}
+	r.IsDefault = def == 1
+	r.Pack = pack == 1
+	return nil
+}
 
 func (s *Store) GetRelease(id int64) (*Release, error) {
 	var r Release
-	var def int
-	err := s.db.QueryRow(`SELECT `+releaseColumns+` FROM releases r WHERE r.id = ?`, id).
-		Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt)
+	err := scanRelease(s.db.QueryRow(`SELECT `+releaseColumns+` FROM releases r WHERE r.id = ?`, id), &r)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	r.IsDefault = def == 1
 	return &r, nil
 }
 
-// ListReleasesForWork 一次取回作品下所有集的候选版本，并附带下载/任务状态。
-func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
+// ListReleasesForWork 一次取回作品的所有候选版本，附带下载/任务状态：各集的单集版本，和整季合集。
+func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release, packs []Release, err error) {
 	rows, err := s.db.Query(
 		`SELECT `+releaseColumns+`,
 		        (SELECT COUNT(*) FROM files f WHERE f.release_id = r.id) AS downloaded,
@@ -161,23 +207,24 @@ func (s *Store) ListReleasesForWork(workID int64) (map[int64][]Release, error) {
 		 WHERE e.work_id = ?
 		 ORDER BY r.published_at DESC, r.subgroup, r.resolution`, workID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	out := map[int64][]Release{}
+	byEpisode, packs = map[int64][]Release{}, []Release{}
 	for rows.Next() {
 		var r Release
-		var def, dl int
-		if err := rows.Scan(&r.ID, &r.EpisodeID, &r.Subgroup, &r.Lang, &r.Resolution, &r.Codec, &r.Source,
-			&r.SizeBytes, &r.Magnet, &r.TorrentURL, &r.PublishedAt, &def, &r.Title, &r.Infohash, &r.Origin, &r.FirstSeenAt, &dl,
-			&r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
-			return nil, err
+		var dl int
+		if err := scanRelease(rows, &r, &dl, &r.TaskID, &r.TaskStatus, &r.TaskPct); err != nil {
+			return nil, nil, err
 		}
-		r.IsDefault = def == 1
 		r.Downloaded = dl > 0
-		out[r.EpisodeID] = append(out[r.EpisodeID], r)
+		if r.Pack {
+			packs = append(packs, r)
+		} else {
+			byEpisode[r.EpisodeID] = append(byEpisode[r.EpisodeID], r)
+		}
 	}
-	return out, rows.Err()
+	return byEpisode, packs, rows.Err()
 }
 
 // ---- 文件 / 索引（C3）----

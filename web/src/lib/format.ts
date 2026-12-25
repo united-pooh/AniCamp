@@ -17,6 +17,11 @@ export function pad2(n: number): string {
   return String(Math.floor(n)).padStart(2, '0')
 }
 
+/** 合集的集数范围：「第 1–12 话」；标题里没写范围时就叫「整季合集」。 */
+export function packRange(p: { epFrom: number; epTo: number }): string {
+  return p.epTo > p.epFrom ? `第 ${p.epFrom}–${p.epTo} 话` : '整季合集'
+}
+
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -169,3 +174,21 @@ export const COLLECTION_LABEL: Record<string, string> = {
 }
 
 export const COLLECTION_ORDER = ['doing', 'wish', 'collect', 'on_hold', 'dropped'] as const
+
+/** 码率：bps → 「812 kbps」「2.40 Mbps」；0 / 未知显示「—」。 */
+export function formatBitrate(bps: number): string {
+  if (!bps || bps <= 0) return '—'
+  if (bps < 1_000_000) return `${Math.round(bps / 1000)} kbps`
+  return `${(bps / 1_000_000).toFixed(2)} Mbps`
+}
+
+/** 声道数 → 「立体声」「5.1」之类；layout 没给时按数量猜。 */
+export function channelLabel(channels: number, layout: string): string {
+  if (layout) {
+    const l = layout.replace(/\(.*\)/, '')
+    if (l === 'stereo') return '立体声 2.0'
+    if (l === 'mono') return '单声道 1.0'
+    return l
+  }
+  return channels === 2 ? '立体声 2.0' : channels === 1 ? '单声道 1.0' : channels ? `${channels} 声道` : '—'
+}

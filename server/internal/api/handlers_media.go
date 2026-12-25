@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -64,13 +65,17 @@ func (s *Server) handleEpisodeCover(w http.ResponseWriter, r *http.Request) {
 // handleImage 中转 bgm / TMDB 的图片（走数据源代理并缓存），浏览器直连图床不通时海报也能显示。
 func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 	raw := r.URL.Query().Get("u")
-	if !media.AllowedImage(raw) {
-		writeErr(w, http.StatusBadRequest, "只中转 bgm / TMDB 图床的图片")
+	if !s.media.AllowsImage(raw) {
+		writeErr(w, http.StatusBadRequest, "只中转 bgm / TMDB / 蜜柑的图片")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	p, err := s.media.Image(ctx, raw)
+	load := s.media.Image
+	if r.URL.Query().Get("size") == "card" {
+		load = s.media.CardImage
+	}
+	p, err := load(ctx, raw)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -103,6 +108,32 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	}{info, s.media.PlaybackOptions(info)})
 }
 
+func hlsRequest(r *http.Request, id int64, full string) media.HLSRequest {
+	q := r.URL.Query()
+	audio, _ := strconv.Atoi(q.Get("audio"))
+	return media.HLSRequest{FileID: id, Src: full, Audio: audio, Quality: q.Get("q"), Target: q.Get("target"), Key: q.Get("k")}
+}
+
+// handleHLSStatus 报告这一路转码的规格与进度（播放信息面板用），参数和 handleHLS 一样。只读，不会触发转码。
+func (s *Server) handleHLSStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	st, err := s.media.HLSStatus(r.Context(), hlsRequest(r, id, full))
+	if err != nil {
+		writeErr(w, hlsStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
 // handleHLS 按需转码：index.m3u8 播放列表、init.mp4 初始化段、segNNNNN.m4s 分片。
 // 查询参数：audio 音轨、q 画质、target 目标编码、t 起播秒数（只用于播放列表）、k 缓存键。
 func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
@@ -121,9 +152,7 @@ func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, code, err.Error())
 		return
 	}
-	q := r.URL.Query()
-	audio, _ := strconv.Atoi(q.Get("audio"))
-	req := media.HLSRequest{FileID: id, Src: full, Audio: audio, Quality: q.Get("q"), Target: q.Get("target"), Key: q.Get("k")}
+	q, req := r.URL.Query(), hlsRequest(r, id, full)
 
 	w.Header().Set("Cache-Control", "no-cache")
 	var target string
@@ -183,6 +212,7 @@ func (s *Server) handlePutTranscode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c = c.WithDefaults()
+	note(r, "changed", transcodeChanges(s.media.TranscodeConfig(), c))
 	if err := c.Validate(); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -198,7 +228,34 @@ func (s *Server) handlePutTranscode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleClearTranscodeCache(w http.ResponseWriter, r *http.Request) {
 	before := s.media.HLSCacheUsage()
 	after := s.media.ClearHLS()
+	note(r, "freedMB", (before.Bytes-after.Bytes)>>20)
 	writeJSON(w, http.StatusOK, map[string]any{"cache": after, "freed": before.Bytes - after.Bytes})
+}
+
+// handlePlayed 由播放器在画面真正出来时调用：开始播放、换画质、换音轨各记一条操作日志。
+func (s *Server) handlePlayed(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Event   string `json:"event"`
+		Mode    string `json:"mode"`
+		Quality string `json:"quality"`
+		Audio   int    `json:"audio"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	mode := map[string]string{"direct": "直接播放", "hls": "转码播放"}[req.Mode]
+	name := map[string]string{"start": "开始播放", "quality": "切换画质", "audio": "切换音轨"}[req.Event]
+	if mode == "" || name == "" {
+		writeErr(w, http.StatusBadRequest, "播放事件无效")
+		return
+	}
+	renameOp(r, name)
+	note(r, "quality", req.Quality, "mode", mode)
+	if req.Event == "audio" {
+		note(r, "audio", req.Audio+1)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // ---- E5 字幕 ----
@@ -308,6 +365,7 @@ func (s *Server) handleSetSkip(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
 	}
+	note(r, "kind", skipName(req.Kind), "range", fmt.Sprintf("%.0f–%.0f 秒", req.StartSec, req.EndSec))
 	targets := []int64{id}
 	if req.ApplyToSubgroup {
 		sibs, _ := s.st.SiblingFiles(id)
@@ -321,6 +379,7 @@ func (s *Server) handleSetSkip(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	note(r, "applied", len(targets))
 	writeJSON(w, http.StatusOK, map[string]any{"applied": len(targets)})
 }
 
@@ -335,6 +394,7 @@ func (s *Server) handleDeleteSkip(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "只能删 op / ed")
 		return
 	}
+	note(r, "kind", skipName(kind))
 	if err := s.st.DeleteSkip(id, kind, store.SkipManual); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -388,6 +448,7 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 	}
 	season := archive.SeasonFromTitle(work.TitleCN, work.TitleOrig)
 	logical := archive.LogicalName(work.TitleCN, season, kind, ep.EpNo)
+	note(r, "into", epName(ep.Type, ep.EpNo))
 	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -410,7 +471,9 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
 	}
-	if r.URL.Query().Get("deleteFile") == "true" {
+	deleteFile := r.URL.Query().Get("deleteFile") == "true"
+	note(r, "deleteFile", deleteFile)
+	if deleteFile {
 		full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
 		root, _ := s.st.GetSetting("archiveRoot")
 		if !withinRoot(root, full) {

@@ -54,7 +54,7 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
     setBusy(false)
     onClose()
     toast.push(
-      `已下发 ${created} 集${missing ? `；${missing} 集所选字幕组还没发布` : ''}${failed.length ? `；${failed.join('；')}` : ''}`,
+      `已加入下载：${created} 集${missing ? `；${missing} 集所选字幕组还没发布` : ''}${failed.length ? `；${failed.join('；')}` : ''}`,
       failed.length ? 'error' : 'success',
     )
     for (const key of ['series', 'home', 'tasks', 'works']) qc.invalidateQueries({ queryKey: [key] })
@@ -67,7 +67,6 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
       open={open}
       onClose={onClose}
       title={`批量下载 · ${series.name}`}
-      subtitle="逐部选字幕组：补下已播出、还没下载、也没看过的正片"
       footer={
         <>
           <button type="button" className="btn btn--subtle" onClick={onClose}>

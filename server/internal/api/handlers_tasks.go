@@ -75,12 +75,57 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "缺少作品 / 剧集 / 版本")
 		return
 	}
+	note(r, s.episodeAttrs(req.EpisodeID)...)
+	if rel, err := s.st.GetRelease(req.ReleaseID); err == nil {
+		note(r, "release", firstNonEmpty(rel.Title, rel.Subgroup))
+	}
 	t, err := s.tasks.Create(r.Context(), req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, s.taskDTO(*t))
+}
+
+// handleCreateTasks 一次建好一批任务（批量下载）；单条失败不影响其他的。
+func (s *Server) handleCreateTasks(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		WorkID int64 `json:"workId"`
+		Items  []struct {
+			EpisodeID int64 `json:"episodeId"`
+			ReleaseID int64 `json:"releaseId"`
+		} `json:"items"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "请求格式错误")
+		return
+	}
+	if req.WorkID == 0 || len(req.Items) == 0 {
+		writeErr(w, http.StatusBadRequest, "没有要下载的剧集")
+		return
+	}
+	note(r, "work", s.workName(req.WorkID), "episodes", len(req.Items))
+	var res struct {
+		Created int    `json:"created"`
+		Failed  int    `json:"failed"`
+		Error   string `json:"error"` // 第一条失败的原因
+	}
+	for _, it := range req.Items {
+		_, err := s.tasks.Create(r.Context(), tasks.CreateRequest{WorkID: req.WorkID, EpisodeID: it.EpisodeID, ReleaseID: it.ReleaseID})
+		if err == nil {
+			res.Created++
+			continue
+		}
+		res.Failed++
+		if res.Error == "" {
+			res.Error = err.Error()
+		}
+	}
+	note(r, "created", res.Created)
+	if res.Failed > 0 {
+		note(r, "failed", res.Failed, "err", res.Error)
+	}
+	writeJSON(w, http.StatusCreated, res)
 }
 
 func (s *Server) handleTaskOp(op string) http.HandlerFunc {
@@ -118,6 +163,7 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deleteFiles := r.URL.Query().Get("deleteFiles") == "true"
+	note(r, "deleteFiles", deleteFiles)
 	if err := s.tasks.Remove(r.Context(), id, deleteFiles); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -339,9 +385,10 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Finished && !before {
+		logEvent(r, "看完", s.episodeAttrs(req.EpisodeID)...)
 		s.pushEpisode(req.WorkID, req.EpisodeID, true)
 	}
-	auto := s.autoCollection(u.ID, req.WorkID, req.PositionSec > 0 || req.Finished)
+	auto := s.autoCollection(r, req.WorkID, req.PositionSec > 0 || req.Finished)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto})
 }
 
@@ -378,12 +425,16 @@ func (s *Server) handleMarkProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	if !req.Finished {
+		renameOp(r, "标记为未看")
+	}
+	note(r, s.episodeAttrs(req.EpisodeID)...)
 	if err := s.st.SetFinished(u.ID, req.WorkID, req.EpisodeID, req.Finished); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.pushEpisode(req.WorkID, req.EpisodeID, req.Finished)
-	auto := s.autoCollection(u.ID, req.WorkID, false)
+	auto := s.autoCollection(r, req.WorkID, false)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "autoCollection": auto})
 }
 
@@ -397,6 +448,7 @@ func (s *Server) handleResetProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	note(r, s.episodeAttrs(req.EpisodeID)...)
 	if err := s.st.ResetProgress(u.ID, req.WorkID, req.EpisodeID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -439,5 +491,6 @@ func (s *Server) handleLibraryReset(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.st.DeleteAllProgress()
+	note(r, "removedTasks", removed)
 	writeJSON(w, http.StatusOK, map[string]any{"removedTasks": removed})
 }

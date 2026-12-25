@@ -3,21 +3,25 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { BoardCard, HomePayload, Work } from '../api/types'
+import { CardMedia } from '../components/CardMedia'
 import { WithCollectionMenu } from '../components/CollectionMenu'
 import { Icon } from '../components/Icon'
+import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Rail } from '../components/Rail'
 import { useToast } from '../components/Toast'
 import { formatDuration, relativeTime, WEEKDAYS } from '../lib/format'
+import { usePageState } from '../lib/pageMemory'
+import { homeQuery } from '../lib/pageQueries'
 
 type GroupKey = 'continue' | 'ready' | 'updates' | 'waiting'
 
 // 「我的追番」四组，能马上做的在前（§8.3）
-const GROUPS: { key: GroupKey; title: string; hint: string }[] = [
-  { key: 'continue', title: '继续观看', hint: '看了一半' },
-  { key: 'ready', title: '待看', hint: '下好了还没看' },
-  { key: 'updates', title: '有更新', hint: '字幕组发了还没下' },
-  { key: 'waiting', title: '等字幕', hint: '播了但字幕组还没发' },
+const GROUPS: { key: GroupKey; title: string }[] = [
+  { key: 'continue', title: '继续观看' },
+  { key: 'ready', title: '待看' },
+  { key: 'updates', title: '有更新' },
+  { key: 'waiting', title: '等字幕' },
 ]
 
 const epText = (n: number) => `第 ${Number.isInteger(n) ? n : n.toFixed(1)} 话`
@@ -54,7 +58,7 @@ function BoardPoster({ group, card, isNew }: { group: GroupKey; card: BoardCard;
         to={`/works/${w.id}?eps=${card.episodeIds.join(',')}`}
         aria-label={`${w.titleCn}，${GROUPS.find((g) => g.key === group)?.title} ${card.count} 集${isNew ? '，新' : ''}`}
       >
-        <div className="workcard__media">
+        <CardMedia zoom={`work-${w.id}`}>
           <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster">
             <span className="badge badge--corner">{card.count} 集</span>
             {isNew && <span className="bcard__new">新</span>}
@@ -64,7 +68,7 @@ function BoardPoster({ group, card, isNew }: { group: GroupKey; card: BoardCard;
               </span>
             )}
           </Poster>
-        </div>
+        </CardMedia>
         <div className="workcard__meta">
           <span className="workcard__title clamp-2">{w.titleCn}</span>
           <span className="workcard__sub dim">{cardLine(group, card)}</span>
@@ -81,7 +85,7 @@ function CalendarPoster({ work }: { work: Work }) {
   return (
     <WithCollectionMenu work={work}>
       <Link className="workcard" to={`/works/${work.id}`} aria-label={work.titleCn}>
-        <div className="workcard__media">
+        <CardMedia zoom={`work-${work.id}`}>
           <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster">
             {doing && <span className="badge badge--follow">在看</span>}
             {work.favorite && (
@@ -90,7 +94,7 @@ function CalendarPoster({ work }: { work: Work }) {
               </span>
             )}
           </Poster>
-        </div>
+        </CardMedia>
         <div className="workcard__meta">
           <span className="workcard__title clamp-2">{work.titleCn}</span>
           <span className="workcard__sub dim">
@@ -115,20 +119,20 @@ function Notices({ data }: { data: HomePayload }) {
       {data.catalog.running && (
         <div className="notice" role="status">
           <span className="notice__dot notice__dot--busy" aria-hidden />
-          正在从 bgm 同步当季放送表{data.catalog.progress ? `（${data.catalog.progress}）` : ''}…
+          正在同步放送表{data.catalog.progress ? `（${data.catalog.progress}）` : ''}…
         </div>
       )}
       {data.pendingCount > 0 && (
         <Link className="notice notice--action" to="/pending">
           <span className="notice__dot" aria-hidden />
           <span className="notice__text">
-            有 {data.pendingCount} 部番待确认：没对上蜜柑番剧，暂时查不到字幕组更新
+            {data.pendingCount} 部番没对上蜜柑番剧，查不到更新
           </span>
           <span className="notice__go">去处理 →</span>
         </Link>
       )}
       {failing.length > 0 && (
-        <Link className="notice notice--danger notice--action" to="/settings#network">
+        <Link className="notice notice--danger notice--action" to="/settings/network">
           <span className="notice__dot" aria-hidden />
           <span className="notice__text">
             {failing
@@ -157,8 +161,7 @@ export function HomePage() {
   const qc = useQueryClient()
   const toast = useToast()
   const { data, isLoading } = useQuery({
-    queryKey: ['home'],
-    queryFn: api.home,
+    ...homeQuery(),
     refetchInterval: (q) => {
       const d = q.state.data
       return d && (d.tracker.running || d.catalog.running) ? 4000 : 60000
@@ -198,7 +201,7 @@ export function HomePage() {
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
 
-  const [weekday, setWeekday] = useState<number | null>(null)
+  const [weekday, setWeekday] = usePageState<number | null>('weekday', null)
 
   if (isLoading || !data) return <HomeSkeleton />
 
@@ -239,14 +242,13 @@ export function HomePage() {
             ✓
           </span>
           都看完了
-          <span className="dim">在看的番有新集时会出现在这里；在放送日历里右键或长按海报，可以把番设为在看。</span>
         </div>
       ) : (
         GROUPS.map((g) => {
           const cards = data.board[g.key]
           if (cards.length === 0) return null
           return (
-            <Rail key={g.key} title={g.title} subtitle={`${g.hint} · ${cards.length} 部`} className="rail--board">
+            <Rail key={g.key} title={g.title} subtitle={`${cards.length} 部`} className="rail--board">
               {cards.map((c) => (
                 <BoardPoster key={c.workId} group={g.key} card={c} isNew={newKeys.has(`${g.key}:${c.workId}`)} />
               ))}
@@ -261,33 +263,25 @@ export function HomePage() {
             <h2 className="rail__title" id="calendar-title">
               放送日历
             </h2>
-            <span className="rail__subtitle">本季正在放送 · 在看的排前面</span>
           </div>
         </header>
-        <div className="pills" role="tablist" aria-label="星期">
-          {data.week.map((d) => (
-            <button
-              key={d.weekday}
-              type="button"
-              role="tab"
-              aria-selected={d.weekday === day}
-              className={`pill ${d.weekday === day ? 'pill--active' : ''}`}
-              onClick={() => setWeekday(d.weekday)}
-            >
-              {WEEKDAYS[d.weekday]}
-              {d.weekday === data.todayWeekday ? ' · 今天' : ''}
-              <span className="dim" style={{ marginLeft: 6 }}>
-                {d.works.length}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Pills
+          tabs
+          label="星期"
+          items={data.week.map((d) => ({
+            key: d.weekday,
+            label: `${WEEKDAYS[d.weekday]}${d.weekday === data.todayWeekday ? ' · 今天' : ''}`,
+            count: d.works.length,
+          }))}
+          value={day}
+          onChange={setWeekday}
+        />
         {dayWorks.length === 0 ? (
           <div className="empty">
             <p className="empty__title">
               {data.catalogEmpty ? '还没有放送数据' : `${WEEKDAYS[day]}没有放送`}
             </p>
-            {data.catalogEmpty && <p>首次启动会自动从 bgm 同步当季放送表，也可以在设置页点「立即同步」。</p>}
+            {data.catalogEmpty && <p>可以在「设置 → 数据源」里同步</p>}
           </div>
         ) : (
           <div className="calendar__grid" role="tabpanel">

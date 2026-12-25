@@ -1,26 +1,45 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ApiError } from './api/client'
 import { AppShell } from './components/AppShell'
+import { PageStage } from './components/PageStage'
 import { ToastProvider } from './components/Toast'
 import { useAuth } from './lib/auth'
+import { meQuery, preloadPage } from './lib/pageQueries'
 import { HomePage } from './pages/HomePage'
-import { FFmpegSettingsPage } from './pages/FFmpegSettingsPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { LoginPage } from './pages/LoginPage'
 import { PendingPage } from './pages/PendingPage'
-import { PlayPage } from './pages/PlayPage'
+import { play } from './pages/play'
 import { SeriesListPage } from './pages/SeriesListPage'
 import { SeriesPage } from './pages/SeriesPage'
-import { SettingsPage } from './pages/SettingsPage'
+import { AccountsPage } from './pages/settings/AccountsPage'
+import { EpisodePage } from './pages/EpisodePage'
+import { LogsPage } from './pages/LogsPage'
+import { FFmpegPage } from './pages/settings/FFmpegPage'
+import { MaintenancePage } from './pages/settings/MaintenancePage'
+import { NetworkPage } from './pages/settings/NetworkPage'
+import { PlaybackPage } from './pages/settings/PlaybackPage'
+import { SettingsLayout } from './pages/settings/SettingsLayout'
+import { SourcesPage } from './pages/settings/SourcesPage'
+import { StoragePage } from './pages/settings/StoragePage'
 import { SetupPage } from './pages/SetupPage'
 import { TasksPage } from './pages/TasksPage'
 import { WorkPage } from './pages/WorkPage'
 
 const qc = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      // 连不上才再试一次；没登录、不存在这类明确的拒绝，再试也一样，还会让刚登录的首页白等
+      retry: (failures, err) => failures < 1 && !(err instanceof ApiError && err.status < 500),
+      refetchOnWindowFocus: false,
+    },
   },
 })
+
+// 登录状态和这一页的数据一起要，不等前一个回来再发下一个；没登录时后者被拒，不影响跳去登录页
+void qc.prefetchQuery(meQuery())
+void preloadPage(qc, window.location.pathname)
 
 function RequireAuth() {
   const { isLoading, setupRequired, user } = useAuth()
@@ -57,40 +76,55 @@ export default function App() {
     <QueryClientProvider client={qc}>
       <ToastProvider>
         <BrowserRouter>
-          <Routes>
-            <Route
-              path="/setup"
-              element={
-                <SetupOnly>
-                  <SetupPage />
-                </SetupOnly>
-              }
-            />
-            <Route
-              path="/login"
-              element={
-                <GuestOnly>
-                  <LoginPage />
-                </GuestOnly>
-              }
-            />
-            <Route element={<RequireAuth />}>
-              <Route element={<AppShell />}>
-                <Route index element={<HomePage />} />
-                <Route path="/library" element={<LibraryPage />} />
-                <Route path="/series" element={<SeriesListPage />} />
-                <Route path="/series/:id" element={<SeriesPage />} />
-                <Route path="/works/:id" element={<WorkPage />} />
-                <Route path="/tasks" element={<TasksPage />} />
-                <Route path="/pending" element={<PendingPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/settings/ffmpeg" element={<FFmpegSettingsPage />} />
-              </Route>
-              {/* 播放页全屏，不套侧栏 */}
-              <Route path="/play/:fileId" element={<PlayPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <PageStage>
+            {(location) => (
+              <Routes location={location}>
+                <Route
+                  path="/setup"
+                  element={
+                    <SetupOnly>
+                      <SetupPage />
+                    </SetupOnly>
+                  }
+                />
+                <Route
+                  path="/login"
+                  element={
+                    <GuestOnly>
+                      <LoginPage />
+                    </GuestOnly>
+                  }
+                />
+                <Route element={<RequireAuth />}>
+                  <Route element={<AppShell />}>
+                    <Route index element={<HomePage />} />
+                    <Route path="/library" element={<LibraryPage />} />
+                    <Route path="/series" element={<SeriesListPage />} />
+                    <Route path="/series/:id" element={<SeriesPage key={location.key} />} />
+                    <Route path="/works/:id" element={<WorkPage key={location.key} />} />
+                    <Route path="/episodes/:id" element={<EpisodePage key={location.key} />} />
+                    <Route path="/tasks" element={<TasksPage />} />
+                    <Route path="/logs" element={<LogsPage />} />
+                    <Route path="/pending" element={<PendingPage />} />
+                    <Route path="/settings" element={<SettingsLayout />}>
+                      <Route index element={<Navigate to="storage" replace />} />
+                      <Route path="storage" element={<StoragePage />} />
+                      <Route path="sources" element={<SourcesPage />} />
+                      <Route path="accounts" element={<AccountsPage />} />
+                      <Route path="network" element={<NetworkPage />} />
+                      <Route path="playback" element={<PlaybackPage />} />
+                      <Route path="ffmpeg" element={<FFmpegPage />} />
+                      <Route path="logs" element={<Navigate to="/logs" replace />} />
+                      <Route path="maintenance" element={<MaintenancePage />} />
+                    </Route>
+                  </Route>
+                  {/* 播放页全屏，不套侧栏 */}
+                  <Route path="/play/:fileId" element={<play.Page />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            )}
+          </PageStage>
         </BrowserRouter>
       </ToastProvider>
     </QueryClientProvider>

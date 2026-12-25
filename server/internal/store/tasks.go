@@ -58,6 +58,39 @@ func (s *Store) UpdateTaskState(t *Task) error {
 	return err
 }
 
+// PendingTasks 返回还没交给下载器的任务，先建的在前。
+func (s *Store) PendingTasks() ([]Task, error) {
+	rows, err := s.db.Query(taskSelect + ` WHERE t.status = 'waiting' AND t.external_id = '' ORDER BY t.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+// MarkTaskSubmitted 记下下载器给的编号和种子里的文件清单；状态等下次轮询再更新。
+func (s *Store) MarkTaskSubmitted(t *Task) error {
+	_, err := s.db.Exec(`UPDATE tasks SET external_id = ?, files_json = ?, is_collection = ?, updated_at = ? WHERE id = ?`,
+		t.ExternalID, marshalJSON(t.Files), boolInt(t.IsCollection), now(), t.ID)
+	return err
+}
+
+// RequeueTask 把任务放回「等待」，重新交给下载器。
+func (s *Store) RequeueTask(t *Task) error {
+	_, err := s.db.Exec(`UPDATE tasks SET downloader = ?, external_id = '', save_path = ?, files_json = ?, is_collection = ?,
+		 status = 'waiting', progress = 0, speed_bps = 0, downloaded_bytes = 0, total_bytes = 0, error = '', updated_at = ? WHERE id = ?`,
+		t.Downloader, t.SavePath, marshalJSON(t.Files), boolInt(t.IsCollection), now(), t.ID)
+	return err
+}
+
 func (s *Store) GetTask(id int64) (*Task, error) {
 	t, err := scanTask(s.db.QueryRow(taskSelect+` WHERE t.id = ?`, id))
 	if err == sqlErrNoRows {
@@ -75,6 +108,24 @@ func (s *Store) ListTasks(status string) ([]Task, error) {
 	}
 	q += ` ORDER BY t.id DESC`
 	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, rows.Err()
+}
+
+// ListTasksByEpisode 返回直接挂在这一集上的任务（新的在前）。
+func (s *Store) ListTasksByEpisode(episodeID int64) ([]Task, error) {
+	rows, err := s.db.Query(taskSelect+` WHERE t.episode_id = ? ORDER BY t.id DESC`, episodeID)
 	if err != nil {
 		return nil, err
 	}

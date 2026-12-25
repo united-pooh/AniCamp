@@ -67,7 +67,7 @@ export function SourcePanel({ work, compact = false }: Props) {
     onSuccess: (r) => {
       const parts = [`拉到 ${r.items} 条`, `匹配 ${r.matched} 条`, `新增 ${r.new.length} 条`]
       if (r.unmatched) parts.push(`${r.unmatched} 条认不出集数`)
-      if (r.collections) parts.push(`${r.collections} 条合集`)
+      if (r.collections) parts.push(`${r.collections} 个合集（在「批量下载 · 合集」里选）`)
       if (r.excluded) parts.push(`${r.excluded} 条被排除词过滤`)
       toast.push(parts.join('，'), r.errors.length ? 'error' : 'success')
       invalidate()
@@ -194,7 +194,7 @@ export function SourcePanel({ work, compact = false }: Props) {
           </div>
           <div className="sources__row" style={{ marginTop: 18 }}>
             <span className="dim">
-              {data.releasesAt ? `上次拉取 ${relativeTime(data.releasesAt)}` : '还没拉取过字幕组发布'}
+              {data.releasesAt ? `上次拉取 ${relativeTime(data.releasesAt)}` : '还没拉取过'}
             </span>
             <button
               type="button"
@@ -202,7 +202,7 @@ export function SourcePanel({ work, compact = false }: Props) {
               disabled={refresh.isPending}
               onClick={() => refresh.mutate()}
             >
-              {refresh.isPending ? '拉取中…（蜜柑较慢）' : '立即拉取'}
+              {refresh.isPending ? '拉取中…' : '立即拉取'}
             </button>
           </div>
         </>

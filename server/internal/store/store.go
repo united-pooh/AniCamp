@@ -11,22 +11,41 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   conn
+	pool *sql.DB
+}
+
+// conn 是普通连接和事务共有的部分：同一套存取方法放在事务里也能用（见 Batch）。
+type conn interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
 
 func Open(path string) (*Store, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
 		path,
 	)
-	db, err := sql.Open("sqlite", dsn)
+	driver := "sqlite"
+	if trace.Enabled() {
+		var err error
+		if driver, err = trace.SQLDriver(driver); err != nil {
+			return nil, err
+		}
+	}
+	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, err
 	}
 	// 单机自用：单连接避免写锁竞争，WAL 下读也不受影响。
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, pool: db}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -34,9 +53,23 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return s.pool.Close() }
 
-func (s *Store) DB() *sql.DB { return s.db }
+func (s *Store) DB() *sql.DB { return s.pool }
+
+// Batch 把 fn 里的写入放进一个事务：一次落盘，不必每条各写一次。fn 只能用传给它的 st，
+// 也不要在里面等网络——全库只有一个连接，事务没结束别的查询都得等。
+func (s *Store) Batch(fn func(st *Store) error) error {
+	tx, err := s.pool.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(&Store{db: tx, pool: s.pool}); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
@@ -49,7 +82,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	for i := version; i < len(migrations); i++ {
-		tx, err := s.db.Begin()
+		tx, err := s.pool.Begin()
 		if err != nil {
 			return err
 		}
@@ -146,6 +179,28 @@ var migrations = [][]string{
 	// 没有首播日期的关联作品曾被默认成「已完结」，导致没日期的集全算已播出。
 	{
 		`UPDATE works SET status = 'NOT_YET_RELEASED' WHERE bgm_subject_id > 0 AND air_date = '' AND status = 'FINISHED'`,
+	},
+	// 整季合集（§5.2）：以前拉取时直接丢掉，现在存下来供「批量下载 · 合集」选。
+	{
+		`ALTER TABLE releases ADD COLUMN pack INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE releases ADD COLUMN ep_from REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE releases ADD COLUMN ep_to REAL NOT NULL DEFAULT 0`,
+	},
+	// 用户自己传的剧照 / 海报 / 背景图：记下版本号（上传时的 unix 秒），0 = 没有。同步元数据时不会动它。
+	{
+		`ALTER TABLE episodes ADD COLUMN still_custom INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN cover_custom INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE works ADD COLUMN banner_custom INTEGER NOT NULL DEFAULT 0`,
+	},
+	// 「这一集 / 这个版本有没有文件、有没有任务」每个列表都要查，没有索引就得逐行翻整张表。
+	{
+		`CREATE INDEX IF NOT EXISTS idx_files_episode ON files(episode_id, role)`,
+		`CREATE INDEX IF NOT EXISTS idx_files_release ON files(release_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_tasks_release ON tasks(release_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_tasks_work ON tasks(work_id, status)`,
+		// 首页只要「哪一集有哪些字幕组」：全在索引里，不用去读带种子链接的整行
+		`DROP INDEX IF EXISTS idx_releases_ep`,
+		`CREATE INDEX IF NOT EXISTS idx_releases_group ON releases(episode_id, pack, subgroup)`,
 	},
 }
 
@@ -249,7 +304,6 @@ CREATE TABLE IF NOT EXISTS releases (
   published_at TEXT NOT NULL DEFAULT '',
   is_default   INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_releases_ep ON releases(episode_id);
 
 CREATE TABLE IF NOT EXISTS tasks (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -3,6 +3,7 @@ export type IconName =
   | 'library'
   | 'series'
   | 'tasks'
+  | 'logs'
   | 'settings'
   | 'play'
   | 'plus'
@@ -26,6 +27,7 @@ const PATHS: Record<IconName, string> = {
   library: 'M4 4h6v16H4zM14 4h6v16h-6z',
   series: 'M4 6h16M4 12h16M4 18h10',
   tasks: 'M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16',
+  logs: 'M4 5h16v14H4zM7.5 10l2.5 2-2.5 2M12.5 15h4',
   settings:
     'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5a8 8 0 0 1-.1 1l2 1.6-2 3.4-2.3-.9a8 8 0 0 1-1.7 1l-.4 2.4h-4l-.4-2.4a8 8 0 0 1-1.7-1l-2.3.9-2-3.4 2-1.6a8 8 0 0 1 0-2l-2-1.6 2-3.4 2.3.9a8 8 0 0 1 1.7-1L10.6 1h4l.4 2.4a8 8 0 0 1 1.7 1l2.3-.9 2 3.4-2 1.6c.1.3.1.7.1 1Z',
   play: 'M7 4.5v15l12-7.5-12-7.5Z',

@@ -55,6 +55,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	req.ArchiveRoot = strings.TrimSpace(req.ArchiveRoot)
+	note(r, "user", req.Username, "archiveRoot", req.ArchiveRoot)
 	if req.Username == "" || len(req.Password) < 6 {
 		writeErr(w, http.StatusBadRequest, "用户名不能为空，密码至少 6 位")
 		return
@@ -98,6 +99,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	note(r, "user", strings.TrimSpace(req.Username), "from", r.RemoteAddr)
 	u, hash, err := s.st.UserByName(strings.TrimSpace(req.Username))
 	if err != nil || !store.VerifyPassword(hash, req.Password) {
 		writeErr(w, http.StatusUnauthorized, "用户名或密码不正确")
@@ -111,6 +113,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if u, err := s.currentUser(r); err == nil {
+		note(r, "user", u.Username)
+	}
 	s.clearSession(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -249,6 +254,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	before := s.loadSettings()
 	sets := []struct{ k, v string }{
 		{"archiveRoot", p.ArchiveRoot},
 		{"bgmToken", strings.TrimSpace(p.BgmToken)},
@@ -271,6 +277,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ReloadDownloaders()
 	s.ReloadProxy()
+	note(r, "changed", settingsChanges(before, s.loadSettings()))
 	s.handleGetSettings(w, r)
 }
 
@@ -282,14 +289,18 @@ func (s *Server) handleTestDownloader(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
+	note(r, "downloader", req.Name)
 	adapter, err := s.reg.Get(req.Name)
 	if err != nil {
+		note(r, "result", err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
 	if err := adapter.Test(r.Context()); err != nil {
+		note(r, "result", err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	note(r, "result", "连接正常")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

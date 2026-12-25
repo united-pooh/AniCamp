@@ -11,6 +11,7 @@ services:
       args:
         GOPROXY: https://proxy.golang.org,direct
         APT_MIRROR: ""
+        NPM_REGISTRY: "" # 国内构建填 https://registry.npmmirror.com
     image: anicamp:latest
     container_name: anicamp
     restart: unless-stopped

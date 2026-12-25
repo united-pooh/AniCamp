@@ -1,7 +1,10 @@
 package source
 
 import (
+	"errors"
+	"io"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -54,8 +57,63 @@ func TestParseMikanSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hits := reMikanSearchHit.FindAllStringSubmatch(string(raw), -1)
-	if len(hits) != 1 || hits[0][1] != "4119" {
-		t.Fatalf("hits = %v", hits)
+	hits := parseMikanSearch(string(raw), "https://mikanani.me")
+	if len(hits) != 1 || hits[0].MikanID != 4119 || hits[0].Title != "PSYREN -决战游戏-" {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if want := "https://mikanani.me/images/Bangumi/202610/2fe3f9ae.jpg?width=400&height=400&format=webp"; hits[0].Cover != want {
+		t.Fatalf("海报 = %q，应为 %q", hits[0].Cover, want)
+	}
+}
+
+// 媒体库直接搜蜜柑：点结果后靠蜜柑番剧页上的「Bangumi番组计划链接」找到 bgm 条目补海报、简介和章节。
+func TestParseMikanBgmLink(t *testing.T) {
+	raw, err := os.ReadFile("testdata/mikan_bangumi_info.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := parseMikanBgmID(string(raw)); id != 525565 {
+		t.Fatalf("bgm 条目 = %d，应为 525565", id)
+	}
+	if id := parseMikanBgmID(`<p class="bangumi-info">官方网站：<br /></p>`); id != 0 {
+		t.Fatalf("页面上没有 bgm 链接时应为 0，得到 %d", id)
+	}
+}
+
+// 图片中转只放行当前蜜柑域名下的海报，不能被当成通用代理。
+func TestMikanOwnsImage(t *testing.T) {
+	m := NewMikan(nil, nil, func() string { return "mikanime.tv" })
+	cases := map[string]bool{
+		"https://mikanime.tv/images/Bangumi/202601/0f561b69.jpg?width=400": true,
+		"https://mikanani.me/images/Bangumi/202601/0f561b69.jpg":           false, // 不是当前设置的域名
+		"https://mikanime.tv/Home/Bangumi/3849":                            false, // 不是图片
+		"http://mikanime.tv/images/Bangumi/a.jpg":                          false,
+		"https://evil.example/images/a.jpg":                                false,
+	}
+	for raw, want := range cases {
+		if got := m.OwnsImage(raw); got != want {
+			t.Errorf("OwnsImage(%q) = %v，应为 %v", raw, got, want)
+		}
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("不该读到这里") }
+
+// 蜜柑搜索页 1–2 MB、经代理要传一两分钟，番剧列表只在最前面十几 KB：读到种子表格就停。
+func TestReadUntilStopsAtMarker(t *testing.T) {
+	r := io.MultiReader(strings.NewReader(`<ul class="an-ul"><li>番剧</li></ul><div class="episode-table">`), failingReader{})
+	raw, err := readUntil(r, 1<<20, []byte(`class="episode-table"`))
+	if err != nil {
+		t.Fatalf("读到标记后还在往下读：%v", err)
+	}
+	if !strings.Contains(string(raw), "番剧") {
+		t.Fatalf("raw = %q", raw)
+	}
+	// 没有标记时读到上限为止
+	raw, err = readUntil(strings.NewReader(strings.Repeat("x", 100)), 40, []byte("STOP"))
+	if err != nil || len(raw) < 40 {
+		t.Fatalf("上限：%d %v", len(raw), err)
 	}
 }

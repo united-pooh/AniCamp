@@ -21,7 +21,7 @@ export function SetupPage() {
     try {
       const { user } = await api.setup({ username, password, archiveRoot })
       setUser(user)
-      toast.push('正在从 bgm 同步当季放送表，稍后首页的放送日历会出现内容', 'info')
+      toast.push('正在同步当季放送表', 'info')
       navigate('/', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : '设置失败')
@@ -38,7 +38,7 @@ export function SetupPage() {
           <span className="auth__title">欢迎来到 AniCamp</span>
         </div>
         <p className="auth__desc">
-          创建管理员账号并指定归档根目录。归档路径在创建下载任务时就确定，之后文件不会被改名或搬移。
+          创建管理员账号，选好存放番剧的目录
         </p>
 
         <form className="auth__form" onSubmit={submit}>
@@ -81,7 +81,6 @@ export function SetupPage() {
               onChange={(e) => setArchiveRoot(e.target.value)}
               required
             />
-            <span className="field__hint">服务端进程需要对它有写权限。</span>
           </div>
           {error && <p className="auth__error">{error}</p>}
           <button type="submit" className="btn btn--primary btn--lg" disabled={busy}>

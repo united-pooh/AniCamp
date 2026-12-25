@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion } from 'framer-motion'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { api } from '../../api/client'
+import type { Settings } from '../../api/types'
+import { useToast } from '../../components/Toast'
+import { PAGE_RISE, SPRING } from '../../lib/motion'
+import type { SettingsCtx } from './context'
+
+/** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 的设置单独存，另外判断。 */
+export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] }[] = [
+  { key: 'storage', label: '存储与下载', fields: ['archiveRoot', 'downloaders'] },
+  { key: 'sources', label: '数据源', fields: ['mikanDomain', 'pollMinutes', 'globalExcludes'] },
+  { key: 'accounts', label: 'bgm 与 TMDB', fields: ['bgmToken', 'tmdbKey'] },
+  { key: 'network', label: '网络与代理', fields: ['proxy'] },
+  { key: 'playback', label: '播放', fields: ['autoSkip'] },
+  { key: 'ffmpeg', label: 'FFmpeg', fields: [] },
+  { key: 'maintenance', label: '诊断与维护', fields: [] },
+]
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** 服务端数据的可编辑副本：没改过就跟着服务端换，改过就保留用户手里的改动。 */
+function useDraft<T>(data: T | undefined) {
+  const [form, setForm] = useState<T | null>(null)
+  const baseline = useRef<T | null>(null)
+  useEffect(() => {
+    if (!data) return
+    setForm((f) => (f === null || (baseline.current && same(f, baseline.current)) ? data : f))
+    baseline.current = data
+  }, [data])
+  const commit = (saved: T) => {
+    baseline.current = saved
+    setForm(saved)
+  }
+  return { form, setForm, commit }
+}
+
+export function SettingsLayout() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const { pathname } = useLocation()
+  const { data } = useQuery({ queryKey: ['settings'], queryFn: api.settings })
+  const { form, setForm, commit } = useDraft(data)
+  // 读这一项要在服务器上跑一次 ffmpeg，打开「FFmpeg」页才读
+  const { data: tc } = useQuery({ queryKey: ['transcode'], queryFn: api.transcode, enabled: pathname.endsWith('/ffmpeg') })
+  const { form: tcForm, setForm: setTcForm, commit: commitTc } = useDraft(tc?.config)
+
+  const dirtyKeys = new Set(
+    form && data ? SECTIONS.filter((s) => s.fields.some((k) => !same(form[k], data[k]))).map((s) => s.key) : [],
+  )
+  const formDirty = dirtyKeys.size > 0
+  const tcDirty = Boolean(tc && tcForm && !same(tcForm, tc.config))
+  if (tcDirty) dirtyKeys.add('ffmpeg')
+  const dirty = dirtyKeys.size > 0
+
+  // 两组设置分开存：哪一组失败就停在哪一组，已经存好的不受影响
+  const save = useMutation({
+    mutationFn: async () => {
+      if (tcDirty && tcForm) {
+        const r = await api.putTranscode(tcForm)
+        qc.setQueryData(['transcode'], r)
+        commitTc(r.config)
+        void qc.invalidateQueries({ queryKey: ['probe'] })
+      }
+      if (formDirty && form) {
+        const r = await api.putSettings(form)
+        qc.setQueryData(['settings'], r)
+        commit(r)
+        void qc.invalidateQueries({ queryKey: ['diagnostics'] })
+      }
+    },
+    onSuccess: () => toast.push('设置已保存', 'success'),
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  const canSave = dirty && !save.isPending
+
+  const doSave = () => {
+    if (canSave) save.mutate()
+  }
+  const saveRef = useRef(doSave)
+  saveRef.current = doSave
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        saveRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  if (!form || !data) {
+    return (
+      <div className="page">
+        <div className="skeleton" style={{ height: 200 }} />
+      </div>
+    )
+  }
+
+  const ctx: SettingsCtx = {
+    form,
+    saved: data,
+    set: (patch) => setForm((f) => (f ? { ...f, ...patch } : f)),
+    setDl: (patch) => setForm((f) => (f ? { ...f, downloaders: { ...f.downloaders, ...patch } } : f)),
+    transcode: tcForm,
+    setTranscode: (patch) => setTcForm((f) => (f ? { ...f, ...patch } : f)),
+  }
+  const discard = () => {
+    setForm(data)
+    if (tc) setTcForm(tc.config)
+  }
+  const dirtyLabels = SECTIONS.filter((s) => dirtyKeys.has(s.key)).map((s) => s.label)
+
+  return (
+    <div className="page">
+      <header className="page__head">
+        <div>
+          <h1 className="page__title">设置</h1>
+        </div>
+      </header>
+
+      <div className="settings">
+        <nav className="settings__nav" aria-label="设置分类">
+          {SECTIONS.map((s) => (
+            <NavLink
+              key={s.key}
+              to={s.key}
+              className={({ isActive }) => `settings__link ${isActive ? 'settings__link--active' : ''}`}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span layoutId="settings" layoutDependency={s.key} className="settings__thumb" transition={SPRING.select} aria-hidden />
+                  )}
+                  {s.label}
+                  {dirtyKeys.has(s.key) && <span className="settings__dot" role="img" aria-label="有未保存的改动" />}
+                </>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div
+            key={pathname}
+            className="settings__body settings__page"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={PAGE_RISE}
+          >
+            <Outlet context={ctx} />
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      <div className="settings__save" role="region" aria-label="保存设置">
+        <span className="settings__savenote" aria-live="polite">
+          {dirty ? `未保存：${dirtyLabels.join('、')}` : '所有改动已保存'}
+        </span>
+        {dirty && (
+          <button type="button" className="btn btn--subtle btn--sm" onClick={discard} disabled={save.isPending}>
+            放弃
+          </button>
+        )}
+        <button type="button" className="btn btn--primary" onClick={doSave} disabled={!canSave}>
+          {save.isPending ? '保存中…' : '保存'}
+        </button>
+      </div>
+    </div>
+  )
+}

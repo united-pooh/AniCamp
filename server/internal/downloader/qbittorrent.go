@@ -240,11 +240,11 @@ func mapQBitState(state string) Status {
 	switch {
 	case strings.Contains(state, "error"), strings.Contains(state, "missingFiles"):
 		return StatusFailed
-	case strings.HasSuffix(state, "UP"):
+	case strings.HasSuffix(state, "UP"), state == "uploading":
 		return StatusCompleted
 	case strings.HasPrefix(state, "paused"), strings.HasPrefix(state, "stopped"):
 		return StatusPaused
-	case strings.Contains(state, "DL"), state == "allocating", state == "moving":
+	case strings.Contains(state, "DL"), state == "downloading", state == "allocating", state == "moving":
 		return StatusDownloading
 	case state == "checkingResumeData", state == "checkingDL", state == "checkingUP":
 		return StatusWaiting

@@ -73,3 +73,38 @@ func TestProbeSubtitleAndFrame(t *testing.T) {
 		t.Fatal("截帧没有输出")
 	}
 }
+
+func TestProbeReportsStreamDetails(t *testing.T) {
+	dir := t.TempDir()
+	src := makeSample(t, dir)
+	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
+	info, err := m.Probe(context.Background(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := info.Video
+	if v == nil || v.Codec != "hevc" || v.Width != 320 || v.Height != 240 || v.PixFmt == "" || v.BitDepth != 8 || v.Profile == "" {
+		t.Fatalf("视频流 = %+v", v)
+	}
+	if v.FPS < 23.9 || v.FPS > 24.1 {
+		t.Errorf("帧率 = %v", v.FPS)
+	}
+	if v.HDR != "" {
+		t.Errorf("SDR 样片不该标 HDR：%q", v.HDR)
+	}
+	a := info.Audio[0]
+	if a.Codec != "ac3" || a.Channels != 1 || a.SampleRate != 44100 || a.BitRate <= 0 {
+		t.Fatalf("音轨 = %+v", a)
+	}
+	if info.BitRate <= 0 || info.SizeBytes <= 0 {
+		t.Errorf("整体码率 / 大小 = %d / %d", info.BitRate, info.SizeBytes)
+	}
+	if v.BitRate <= 0 {
+		t.Errorf("视频码率应有值（容器没写时按整体减音频估算）：%+v", v)
+	}
+	// 同一个文件再探一次走缓存（同一份结果）
+	again, _ := m.Probe(context.Background(), src)
+	if again != info {
+		t.Error("没改动的文件应命中探测缓存")
+	}
+}

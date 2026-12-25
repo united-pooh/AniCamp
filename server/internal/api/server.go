@@ -14,12 +14,14 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
@@ -43,6 +45,7 @@ type Deps struct {
 	Bgm     *bgm.Client
 	Media   *media.Service
 	Account *account.Sync
+	Logs    *logx.Store
 }
 
 type Server struct {
@@ -58,13 +61,14 @@ type Server struct {
 	bgm     *bgm.Client
 	media   *media.Service
 	account *account.Sync
+	logs    *logx.Store
 	mux     *http.ServeMux
 }
 
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, logs: d.Logs,
 		mux: http.NewServeMux(),
 	}
 	s.routes()
@@ -73,7 +77,7 @@ func New(d Deps) *Server {
 	return s
 }
 
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return compress(s.mux) }
 
 func (s *Server) routes() {
 	m := s.mux
@@ -84,83 +88,98 @@ func (s *Server) routes() {
 
 	// A1 / A2
 	m.HandleFunc("GET /api/v1/auth/me", s.handleMe)
-	m.HandleFunc("POST /api/v1/auth/setup", s.handleSetup)
-	m.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
-	m.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.opPublic("POST /api/v1/auth/setup", "创建管理员", s.handleSetup)
+	s.opPublic("POST /api/v1/auth/login", "登录", s.handleLogin)
+	s.opPublic("POST /api/v1/auth/logout", "退出登录", s.handleLogout)
 
 	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
-	m.Handle("PUT /api/v1/settings", s.auth(http.HandlerFunc(s.handlePutSettings)))
+	s.op("PUT /api/v1/settings", "保存设置", s.handlePutSettings)
 	m.Handle("GET /api/v1/transcode", s.auth(http.HandlerFunc(s.handleGetTranscode)))
-	m.Handle("PUT /api/v1/transcode", s.auth(http.HandlerFunc(s.handlePutTranscode)))
-	m.Handle("DELETE /api/v1/transcode/cache", s.auth(http.HandlerFunc(s.handleClearTranscodeCache)))
-	m.Handle("POST /api/v1/downloaders/test", s.auth(http.HandlerFunc(s.handleTestDownloader)))
-	m.Handle("POST /api/v1/proxy/test", s.auth(http.HandlerFunc(s.handleTestProxy)))
+	s.op("PUT /api/v1/transcode", "保存转码设置", s.handlePutTranscode)
+	s.op("DELETE /api/v1/transcode/cache", "清空转码缓存", s.handleClearTranscodeCache)
+	s.op("POST /api/v1/downloaders/test", "测试下载器", s.handleTestDownloader)
+	s.op("POST /api/v1/proxy/test", "测试代理", s.handleTestProxy)
 	m.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))
-	m.Handle("POST /api/v1/catalog/sync", s.auth(http.HandlerFunc(s.handleCatalogSync)))
-	m.Handle("POST /api/v1/library/verify", s.auth(http.HandlerFunc(s.handleVerifyLibrary)))
-	m.Handle("POST /api/v1/backup", s.auth(http.HandlerFunc(s.handleBackup)))
+	s.op("POST /api/v1/catalog/sync", "同步放送表", s.handleCatalogSync)
+	s.op("POST /api/v1/library/verify", "检查丢失的文件", s.handleVerifyLibrary)
+	s.op("POST /api/v1/backup", "备份数据库", s.handleBackup)
 	m.Handle("GET /api/v1/backups", s.auth(http.HandlerFunc(s.handleListBackups)))
 	m.Handle("GET /api/v1/backups/{name}", s.auth(http.HandlerFunc(s.handleDownloadBackup)))
-	m.Handle("POST /api/v1/account/bgm/sync", s.auth(http.HandlerFunc(s.handleAccountSync)))
+	s.op("POST /api/v1/account/bgm/sync", "从 bgm 拉取收藏", s.handleAccountSync)
 
 	// F1 首页：我的追番 + 放送日历（§8.3 / §8.4）
 	m.Handle("GET /api/v1/home", s.auth(http.HandlerFunc(s.handleHome)))
 	m.Handle("POST /api/v1/home/seen", s.auth(http.HandlerFunc(s.handleHomeSeen)))
-	m.Handle("POST /api/v1/tracker/refresh", s.auth(http.HandlerFunc(s.handleTrackerRefresh)))
+	s.op("POST /api/v1/tracker/refresh", "检测更新", s.handleTrackerRefresh)
 	m.Handle("GET /api/v1/pending", s.auth(http.HandlerFunc(s.handlePending)))
 
 	// B 作品 / 系列
 	m.Handle("GET /api/v1/works", s.auth(http.HandlerFunc(s.handleListWorks)))
 	m.Handle("GET /api/v1/works/{id}", s.auth(http.HandlerFunc(s.handleWorkDetail)))
-	m.Handle("PUT /api/v1/works/{id}/collection", s.auth(http.HandlerFunc(s.handleSetCollection)))
-	m.Handle("PUT /api/v1/works/{id}/favorite", s.auth(http.HandlerFunc(s.handleSetFavorite)))
-	m.Handle("PUT /api/v1/works/{id}/prefs", s.auth(http.HandlerFunc(s.handleWorkPrefs)))
+	s.op("PUT /api/v1/works/{id}/collection", "设置收藏状态", s.handleSetCollection)
+	s.op("PUT /api/v1/works/{id}/favorite", "设为最爱", s.handleSetFavorite)
+	s.op("PUT /api/v1/works/{id}/prefs", "修改作品设置", s.handleWorkPrefs)
 	m.Handle("GET /api/v1/works/{id}/sources", s.auth(http.HandlerFunc(s.handleWorkSources)))
 	m.Handle("GET /api/v1/works/{id}/credits", s.auth(http.HandlerFunc(s.handleCredits)))
-	m.Handle("PUT /api/v1/works/{id}/sources/mikan", s.auth(http.HandlerFunc(s.handleSetMikan)))
-	m.Handle("POST /api/v1/works/{id}/sources/rss", s.auth(http.HandlerFunc(s.handleAddRSS)))
-	m.Handle("DELETE /api/v1/works/{id}/sources/rss/{rid}", s.auth(http.HandlerFunc(s.handleDeleteRSS)))
-	m.Handle("POST /api/v1/works/{id}/refresh", s.auth(http.HandlerFunc(s.handleRefreshWork)))
-	m.Handle("POST /api/v1/works/{id}/download-missing", s.auth(http.HandlerFunc(s.handleDownloadMissing)))
-	m.Handle("POST /api/v1/works/{id}/merge", s.auth(http.HandlerFunc(s.handleMergeWork)))
-	m.Handle("DELETE /api/v1/works/{id}", s.auth(http.HandlerFunc(s.handleDeleteWork)))
+	s.op("PUT /api/v1/works/{id}/sources/mikan", "更换蜜柑番剧", s.handleSetMikan)
+	s.op("POST /api/v1/works/{id}/sources/rss", "添加 RSS", s.handleAddRSS)
+	s.op("DELETE /api/v1/works/{id}/sources/rss/{rid}", "删除 RSS", s.handleDeleteRSS)
+	s.op("POST /api/v1/works/{id}/refresh", "刷新下载源", s.handleRefreshWork)
+	s.op("POST /api/v1/works/{id}/download-missing", "补下缺的集", s.handleDownloadMissing)
+	s.op("POST /api/v1/works/{id}/merge", "合并作品", s.handleMergeWork)
+	s.op("DELETE /api/v1/works/{id}", "删除作品", s.handleDeleteWork)
 	m.Handle("GET /api/v1/mikan/search", s.auth(http.HandlerFunc(s.handleMikanSearch)))
-	m.Handle("GET /api/v1/bgm/search", s.auth(http.HandlerFunc(s.handleBgmSearch)))
-	m.Handle("POST /api/v1/bgm/import", s.auth(http.HandlerFunc(s.handleBgmImport)))
+	s.op("POST /api/v1/mikan/import", "从蜜柑导入作品", s.handleMikanImport)
 	m.Handle("GET /api/v1/series", s.auth(http.HandlerFunc(s.handleListSeries)))
 	m.Handle("GET /api/v1/series/{id}", s.auth(http.HandlerFunc(s.handleSeriesDetail)))
-	m.Handle("PUT /api/v1/series/{id}", s.auth(http.HandlerFunc(s.handleEditSeries)))
-	m.Handle("POST /api/v1/series/{id}/merge", s.auth(http.HandlerFunc(s.handleMergeSeries)))
-	m.Handle("DELETE /api/v1/series/{id}/works/{workId}", s.auth(http.HandlerFunc(s.handleRemoveFromSeries)))
-	m.Handle("POST /api/v1/series", s.auth(http.HandlerFunc(s.handleCreateSeries)))
+	s.op("PUT /api/v1/series/{id}", "编辑系列", s.handleEditSeries)
+	s.op("POST /api/v1/series/{id}/merge", "合并系列", s.handleMergeSeries)
+	s.op("DELETE /api/v1/series/{id}/works/{workId}", "移出系列", s.handleRemoveFromSeries)
+	s.op("POST /api/v1/series", "新建系列", s.handleCreateSeries)
+	m.Handle("GET /api/v1/episodes/{id}", s.auth(http.HandlerFunc(s.handleEpisodeDetail)))
+	// 获取元数据（补齐 / 覆盖）与自定义图片
+	s.op("POST /api/v1/works/{id}/metadata", "获取作品元数据", s.metadataHandler(false))
+	s.op("POST /api/v1/episodes/{id}/metadata", "获取剧集元数据", s.metadataHandler(true))
+	s.op("PUT /api/v1/episodes/{id}/image", "更换剧照", s.handlePutEpisodeImage)
+	s.op("DELETE /api/v1/episodes/{id}/image", "恢复剧照", s.handleDeleteEpisodeImage)
+	m.Handle("GET /api/v1/works/{id}/image", s.auth(http.HandlerFunc(s.handleGetWorkImage)))
+	s.op("PUT /api/v1/works/{id}/image", "更换作品图片", s.handlePutWorkImage)
+	s.op("DELETE /api/v1/works/{id}/image", "恢复作品图片", s.handleDeleteWorkImage)
 	m.Handle("GET /api/v1/episodes/{id}/cover", s.auth(http.HandlerFunc(s.handleEpisodeCover)))
 	m.Handle("GET /api/v1/img", s.auth(http.HandlerFunc(s.handleImage)))
 
 	// D
+	// 运行日志：所有登录用户可看；日志在写入前已脱敏（密码 / token 不会出现）
+	m.Handle("GET /api/v1/logs", s.auth(http.HandlerFunc(s.handleLogs)))
+	m.Handle("GET /api/v1/logs/stream", s.auth(http.HandlerFunc(s.handleLogStream)))
+	m.Handle("GET /api/v1/logs/export", s.auth(http.HandlerFunc(s.handleLogExport)))
 	m.Handle("GET /api/v1/tasks", s.auth(http.HandlerFunc(s.handleListTasks)))
-	m.Handle("POST /api/v1/tasks", s.auth(http.HandlerFunc(s.handleCreateTask)))
-	m.Handle("POST /api/v1/tasks/{id}/pause", s.auth(http.HandlerFunc(s.handleTaskOp("pause"))))
-	m.Handle("POST /api/v1/tasks/{id}/resume", s.auth(http.HandlerFunc(s.handleTaskOp("resume"))))
-	m.Handle("POST /api/v1/tasks/{id}/retry", s.auth(http.HandlerFunc(s.handleTaskOp("retry"))))
-	m.Handle("DELETE /api/v1/tasks/{id}", s.auth(http.HandlerFunc(s.handleDeleteTask)))
+	s.op("POST /api/v1/tasks", "下载", s.handleCreateTask)
+	s.op("POST /api/v1/tasks/batch", "批量下载", s.handleCreateTasks)
+	s.op("POST /api/v1/tasks/{id}/pause", "暂停下载", s.handleTaskOp("pause"))
+	s.op("POST /api/v1/tasks/{id}/resume", "继续下载", s.handleTaskOp("resume"))
+	s.op("POST /api/v1/tasks/{id}/retry", "重试下载", s.handleTaskOp("retry"))
+	s.op("DELETE /api/v1/tasks/{id}", "删除下载任务", s.handleDeleteTask)
 
 	// C / E
 	m.Handle("GET /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleFileInfo)))
-	m.Handle("PUT /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleRemapFile)))
-	m.Handle("DELETE /api/v1/files/{id}", s.auth(http.HandlerFunc(s.handleDeleteFile)))
+	s.op("PUT /api/v1/files/{id}", "改绑剧集", s.handleRemapFile)
+	s.op("DELETE /api/v1/files/{id}", "删除文件版本", s.handleDeleteFile)
 	m.Handle("GET /api/v1/files/{id}/stream", s.auth(http.HandlerFunc(s.handleStream)))
 	m.Handle("GET /api/v1/files/{id}/probe", s.auth(http.HandlerFunc(s.handleProbe)))
+	m.Handle("GET /api/v1/files/{id}/hls-status", s.auth(http.HandlerFunc(s.handleHLSStatus)))
 	m.Handle("GET /api/v1/files/{id}/hls/{name}", s.auth(http.HandlerFunc(s.handleHLS)))
 	m.Handle("GET /api/v1/files/{id}/subtitles/{track}", s.auth(http.HandlerFunc(s.handleSubtitle)))
 	m.Handle("GET /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleGetSkips)))
-	m.Handle("POST /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleSetSkip)))
-	m.Handle("DELETE /api/v1/files/{id}/skips/{kind}", s.auth(http.HandlerFunc(s.handleDeleteSkip)))
+	s.op("POST /api/v1/files/{id}/played", "开始播放", s.handlePlayed)
+	s.op("POST /api/v1/files/{id}/skips", "标记片头片尾", s.handleSetSkip)
+	s.op("DELETE /api/v1/files/{id}/skips/{kind}", "删除片头片尾标记", s.handleDeleteSkip)
 	m.Handle("POST /api/v1/progress", s.auth(http.HandlerFunc(s.handleProgress)))
-	m.Handle("POST /api/v1/progress/mark", s.auth(http.HandlerFunc(s.handleMarkProgress)))
-	m.Handle("POST /api/v1/progress/reset", s.auth(http.HandlerFunc(s.handleResetProgress)))
+	s.op("POST /api/v1/progress/mark", "标记为已看", s.handleMarkProgress)
+	s.op("POST /api/v1/progress/reset", "清除观看进度", s.handleResetProgress)
 	m.Handle("GET /api/v1/continue", s.auth(http.HandlerFunc(s.handleContinue)))
-	m.Handle("POST /api/v1/library/reset", s.auth(http.HandlerFunc(s.handleLibraryReset)))
+	s.op("POST /api/v1/library/reset", "清空下载与进度", s.handleLibraryReset)
 
 	m.HandleFunc("/", s.handleStatic)
 }
@@ -192,12 +211,17 @@ func userFrom(ctx context.Context) *store.User {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	_, span := trace.Start(context.Background(), "编码并发送 JSON")
+	defer span.Finish()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
+	if ow, ok := w.(*opWriter); ok {
+		ow.err = msg
+	}
 	writeJSON(w, code, map[string]string{"error": msg})
 }
 
@@ -240,8 +264,19 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		clean = "index.html"
 	}
 	full := filepath.Join(s.cfg.WebDir, clean)
+	// assets 里的文件名带内容指纹，内容变了名字就变，可以一直缓存；网页本身每次都要问一下有没有更新。
+	hashed := strings.HasPrefix(filepath.ToSlash(clean), "assets/")
 	if info, err := os.Stat(full); err == nil && !info.IsDir() {
+		if hashed {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		http.ServeFile(w, r, full)
+		return
+	}
+	if hashed {
+		http.NotFound(w, r)
 		return
 	}
 	index := filepath.Join(s.cfg.WebDir, "index.html")
@@ -250,5 +285,6 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "AniCamp 服务端已运行。前端尚未构建：在 web/ 下执行 npm run build。\n")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, index)
 }

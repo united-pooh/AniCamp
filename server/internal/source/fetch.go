@@ -1,6 +1,7 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
 // Item 是下载源里的一条发布（一个种子）。
@@ -35,6 +37,11 @@ type fetcher struct {
 }
 
 func (f *fetcher) get(ctx context.Context, sourceName, rawURL string, limit int64) ([]byte, error) {
+	return f.getUntil(ctx, sourceName, rawURL, limit, "")
+}
+
+// getUntil 跟 get 一样，但读到 stop 出现就断开，不把整页传完（stop 为空时读到 limit 为止）。
+func (f *fetcher) getUntil(ctx context.Context, sourceName, rawURL string, limit int64, stop string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -46,7 +53,12 @@ func (f *fetcher) get(ctx context.Context, sourceName, rawURL string, limit int6
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	var raw []byte
+	if stop == "" {
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, limit))
+	} else {
+		raw, err = readUntil(resp.Body, limit, []byte(stop))
+	}
 	if err != nil {
 		f.status.Report(sourceName, f.hub.Proxy().Enabled(), err)
 		return nil, err
@@ -58,6 +70,27 @@ func (f *fetcher) get(ctx context.Context, sourceName, rawURL string, limit int6
 	}
 	f.status.Report(sourceName, f.hub.Proxy().Enabled(), nil)
 	return raw, nil
+}
+
+// readUntil 读到 stop 出现或读满 limit 为止。
+func readUntil(r io.Reader, limit int64, stop []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	chunk := make([]byte, 32<<10)
+	for int64(buf.Len()) < limit {
+		n, err := r.Read(chunk)
+		buf.Write(chunk[:n])
+		from := max(buf.Len()-n-len(stop), 0) // 只在新读到的部分（连同可能跨块的标记）里找
+		if bytes.Contains(buf.Bytes()[from:], stop) {
+			break
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return buf.Bytes(), nil
 }
 
 // ---- 蜜柑计划 ----
@@ -88,7 +121,8 @@ var (
 	reMikanMagnet     = regexp.MustCompile(`data-clipboard-text="(magnet:[^"]+)"`)
 	reMikanTorrent    = regexp.MustCompile(`href="(/Download/\d+/[0-9a-fA-F]{40}\.torrent)"`)
 	reMikanTD         = regexp.MustCompile(`<td>\s*([^<]*?)\s*</td>`)
-	reMikanSearchHit  = regexp.MustCompile(`(?s)<a href="/Home/Bangumi/(\d+)"[^>]*>.*?<div class="an-text" title="([^"]*)"`)
+	reMikanSearchHit  = regexp.MustCompile(`(?s)<a href="/Home/Bangumi/(\d+)"[^>]*>\s*(?:<span data-src="([^"]*)")?.*?<div class="an-text" title="([^"]*)"`)
+	reMikanBgmLink    = regexp.MustCompile(`https?://(?:bgm|bangumi|chii)\.tv/subject/(\d+)`)
 	reSize            = regexp.MustCompile(`(?i)^([\d.]+)\s*([KMGT]?B)$`)
 )
 
@@ -116,6 +150,8 @@ func (m *Mikan) Bangumi(ctx context.Context, mikanID int64) ([]Item, error) {
 }
 
 func parseMikanPage(page, base string) []Item {
+	_, span := trace.Start(context.Background(), "解析蜜柑番剧页", "bytes", len(page))
+	defer span.Finish()
 	blocks := reMikanGroupBlock.FindAllStringSubmatchIndex(page, -1)
 	var out []Item
 	for i, b := range blocks {
@@ -176,30 +212,73 @@ func parseSize(s string) int64 {
 	return int64(f * mult)
 }
 
-// Candidate 是蜜柑搜索结果（D25 待确认的候选）。
+// Candidate 是蜜柑搜索结果（D25 待确认的候选；媒体库搜不到时也直接列它）。
 type Candidate struct {
 	MikanID int64  `json:"mikanId"`
 	Title   string `json:"title"`
+	Cover   string `json:"cover"` // 蜜柑海报的完整地址，经图片中转显示
 }
 
 // Search 在蜜柑按名字搜番剧。
 func (m *Mikan) Search(ctx context.Context, keyword string) ([]Candidate, error) {
 	u := m.base() + "/Home/Search?searchstr=" + url.QueryEscape(keyword)
-	raw, err := m.get(ctx, MikanSourceName, u, 16<<20)
+	// 搜索页后面是整页种子表格（1–2 MB，经代理要一两分钟），番剧列表在它前面
+	raw, err := m.getUntil(ctx, MikanSourceName, u, 1<<20, `class="episode-table"`)
 	if err != nil {
 		return nil, err
 	}
+	return parseMikanSearch(string(raw), m.base()), nil
+}
+
+func parseMikanSearch(page, base string) []Candidate {
 	seen := map[int64]bool{}
-	var out []Candidate
-	for _, hit := range reMikanSearchHit.FindAllStringSubmatch(string(raw), -1) {
+	out := []Candidate{}
+	for _, hit := range reMikanSearchHit.FindAllStringSubmatch(page, -1) {
 		id, _ := strconv.ParseInt(hit[1], 10, 64)
 		if id == 0 || seen[id] {
 			continue
 		}
 		seen[id] = true
-		out = append(out, Candidate{MikanID: id, Title: html.UnescapeString(hit[2])})
+		c := Candidate{MikanID: id, Title: html.UnescapeString(hit[3])}
+		if src := html.UnescapeString(hit[2]); strings.HasPrefix(src, "/") {
+			c.Cover = base + src
+		}
+		out = append(out, c)
 	}
-	return out, nil
+	return out
+}
+
+// BgmSubject 读蜜柑番剧页上的「Bangumi番组计划链接」，返回对应的 bgm 条目 ID。
+func (m *Mikan) BgmSubject(ctx context.Context, mikanID int64) (int64, error) {
+	// bgm 链接在番剧信息栏里，后面几百 KB 是各字幕组的发布表，用不上
+	raw, err := m.getUntil(ctx, MikanSourceName, fmt.Sprintf("%s/Home/Bangumi/%d", m.base(), mikanID), 4<<20, `id="leftbar-nav-anchor"`)
+	if err != nil {
+		return 0, err
+	}
+	id := parseMikanBgmID(string(raw))
+	if id == 0 {
+		return 0, fmt.Errorf("蜜柑番剧 %d 的页面上没有标出对应的 bgm 条目，没法补海报、简介和章节", mikanID)
+	}
+	return id, nil
+}
+
+func parseMikanBgmID(page string) int64 {
+	m := reMikanBgmLink.FindStringSubmatch(page)
+	if m == nil {
+		return 0
+	}
+	id, _ := strconv.ParseInt(m[1], 10, 64)
+	return id
+}
+
+// OwnsImage 判断图片地址是不是当前蜜柑域名下的（图片中转只放行已知图床）。
+func (m *Mikan) OwnsImage(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	b, _ := url.Parse(m.base())
+	return b != nil && u.Host == b.Host && strings.HasPrefix(u.Path, "/images/")
 }
 
 func (m *Mikan) rss(ctx context.Context, u string) ([]Item, error) {

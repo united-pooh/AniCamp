@@ -19,27 +19,32 @@ func (s *Store) UpsertProgress(p *Progress) error {
 }
 
 func (s *Store) ProgressForWork(userID, workID int64) ([]Progress, error) {
-	rows, err := s.db.Query(
-		`SELECT user_id, work_id, episode_id, file_id, position_sec, duration_sec, finished, updated_at
-		 FROM progress WHERE user_id = ? AND work_id = ?`, userID, workID)
+	rows, err := s.db.Query(`SELECT `+progressColumns+` FROM progress WHERE user_id = ? AND work_id = ?`, userID, workID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Progress
 	for rows.Next() {
-		var p Progress
-		var fin int
-		var updated string
-		if err := rows.Scan(&p.UserID, &p.WorkID, &p.EpisodeID, &p.FileID,
-			&p.PositionSec, &p.DurationSec, &fin, &updated); err != nil {
+		p, err := scanProgress(rows)
+		if err != nil {
 			return nil, err
 		}
-		p.Finished = fin == 1
-		p.UpdatedAt = mustTime(updated)
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+const progressColumns = `user_id, work_id, episode_id, file_id, position_sec, duration_sec, finished, updated_at`
+
+func scanProgress(sc rowScanner) (Progress, error) {
+	var p Progress
+	var fin int
+	var updated string
+	err := sc.Scan(&p.UserID, &p.WorkID, &p.EpisodeID, &p.FileID, &p.PositionSec, &p.DurationSec, &fin, &updated)
+	p.Finished = fin == 1
+	p.UpdatedAt = mustTime(updated)
+	return p, err
 }
 
 // SetFinished 手动标记已看 / 未看。
