@@ -49,8 +49,8 @@ function FileProbe({ fileId }: { fileId: number }) {
       <MediaSpec info={data} />
       <p className="note epfile__verdict">
         {data.directLikely
-          ? '浏览器大概率可以直接播放这个文件。'
-          : '浏览器大概率放不了这个编码或容器，播放时会走 HLS 转码（播放页按 I 键可以看转码规格）。'}
+          ? '可以直接播放'
+          : '需要转码播放'}
       </p>
     </>
   )
@@ -270,7 +270,7 @@ export function EpisodePage() {
               </p>
             </>
           ) : (
-            <p className="note">还没开始看。</p>
+            <p className="note">还没开始看</p>
           )}
         </section>
 
@@ -290,7 +290,7 @@ export function EpisodePage() {
               )}
             </span>
           </div>
-          {files.length === 0 && <p className="note">还没有已入库的文件。{episode.releases.length > 0 ? `蜜柑上有 ${episode.releases.length} 个发布可选。` : ''}</p>}
+          {files.length === 0 && <p className="note">还没下载{episode.releases.length > 0 ? ` · 有 ${episode.releases.length} 个版本可选` : ''}</p>}
           {files.map((f) => (
             <FileCard key={f.id} f={f} onPlay={() => navigate(`/play/${f.id}`)} />
           ))}

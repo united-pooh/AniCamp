@@ -4,8 +4,10 @@ import type { LogEntry } from '../api/types'
 import { Pills } from '../components/Pills'
 
 const MAX_KEEP = 3000
+/** 用户在页面上做的操作都记在这个模块下 */
+const OP_MOD = 'action'
 const LEVELS: { key: LogEntry['level'] | 'ALL'; label: string }[] = [
-  { key: 'ALL', label: '全部' },
+  { key: 'ALL', label: '所有级别' },
   { key: 'INFO', label: 'INFO+' },
   { key: 'WARN', label: 'WARN+' },
   { key: 'ERROR', label: 'ERROR' },
@@ -62,6 +64,8 @@ export function LogsPage() {
   const [live, setLive] = useState(false)
   const [level, setLevel] = useSessionState<(typeof LEVELS)[number]['key']>('logs.level', 'ALL')
   const [query, setQuery] = useSessionState<string>('logs.query', '')
+  const [scope, setScope] = useSessionState<'all' | 'ops'>('logs.scope', 'all')
+  const mod = scope === 'ops' ? OP_MOD : ''
   const [follow, setFollow] = useState(true)
   const lastSeq = useRef(0)
   const box = useRef<HTMLDivElement>(null)
@@ -78,7 +82,7 @@ export function LogsPage() {
       setEntries((cur) => [...cur, ...batch].slice(-MAX_KEEP))
     }
     const connect = () => {
-      es = new EventSource(`/api/v1/logs/stream?since=${lastSeq.current}`)
+      es = new EventSource(`/api/v1/logs/stream?since=${lastSeq.current}&mod=${mod}`)
       es.onopen = () => setLive(true)
       es.onmessage = (ev) => append([JSON.parse(ev.data) as LogEntry])
       es.onerror = () => {
@@ -88,7 +92,7 @@ export function LogsPage() {
       }
     }
     api
-      .logs(500)
+      .logs(mod)
       .then((r) => {
         if (closed) return
         setEntries(r.entries)
@@ -103,7 +107,7 @@ export function LogsPage() {
       es?.close()
       if (timer) clearTimeout(timer)
     }
-  }, [])
+  }, [mod])
 
   const shown = useMemo(
     () => entries.filter((e) => (level === 'ALL' || RANK[e.level] >= RANK[level]) && matches(e, query)),
@@ -126,11 +130,20 @@ export function LogsPage() {
       <header className="page__head">
         <div>
           <h1 className="page__title">日志</h1>
-          <p className="page__sub">服务端的实时日志，所有登录用户可看。写入前已去掉密码、token 和密钥；完整的日志文件可以导出。</p>
         </div>
       </header>
 
       <div className="logs__bar">
+        <Pills
+          tabs
+          label="日志范围"
+          items={[
+            { key: 'all', label: '全部日志' },
+            { key: 'ops', label: '只看操作' },
+          ]}
+          value={scope}
+          onChange={setScope}
+        />
         <Pills tabs label="日志级别" items={LEVELS} value={level} onChange={setLevel} />
         <input
           className="input logs__search"

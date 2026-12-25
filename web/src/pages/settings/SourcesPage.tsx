@@ -11,7 +11,7 @@ export function SourcesPage() {
   const syncCatalog = useMutation({
     mutationFn: api.syncCatalog,
     onSuccess: (r) => {
-      toast.push(r.started ? '开始同步 bgm 当季放送表' : '已经在同步了')
+      toast.push(r.started ? '开始同步放送表' : '已经在同步了')
       void refetchDiag()
     },
   })
@@ -20,9 +20,6 @@ export function SourcesPage() {
     <>
       <section className="card">
         <h2 className="card__title">数据源</h2>
-        <p className="card__desc">
-          元数据以 bgm.tv 为主，bangumi-data 补中文名与外部 ID，AniList 补精确放送时刻；字幕组发布来自蜜柑计划和挂在作品上的自定义 RSS。
-        </p>
         <div className="formgrid">
           <div className="field">
             <label className="field__label" htmlFor="mikan-domain">
@@ -35,11 +32,10 @@ export function SourcesPage() {
               onChange={(e) => set({ mikanDomain: e.target.value })}
               placeholder="mikanani.me"
             />
-            <span className="field__hint">只填域名，例如 mikanani.me 或 mikanime.tv。</span>
           </div>
           <div className="field">
             <label className="field__label" htmlFor="poll">
-              更新检测间隔（分钟）
+              更新检测间隔（分钟，最少 5）
             </label>
             <input
               id="poll"
@@ -49,7 +45,6 @@ export function SourcesPage() {
               value={form.pollMinutes}
               onChange={(e) => set({ pollMinutes: Number(e.target.value) })}
             />
-            <span className="field__hint">后台按这个间隔查「在看」的番；最少 5 分钟。</span>
           </div>
         </div>
         <div className="field" style={{ marginTop: 14 }}>
@@ -64,7 +59,6 @@ export function SourcesPage() {
             onChange={(e) => set({ globalExcludes: e.target.value.split('\n') })}
             placeholder={'每行一个，支持正则，例如：\n合集\n720p'}
           />
-          <span className="field__hint">命中的发布不会出现在字幕组列表里；作品页还可以单独加排除词。</span>
         </div>
         <div className="settings__row" style={{ marginTop: 12 }}>
           <button
@@ -73,12 +67,12 @@ export function SourcesPage() {
             onClick={() => syncCatalog.mutate()}
             disabled={diag?.catalog.running}
           >
-            {diag?.catalog.running ? `同步中… ${diag.catalog.progress}` : '立即同步 bgm 放送表'}
+            {diag?.catalog.running ? `同步中… ${diag.catalog.progress}` : '同步放送表'}
           </button>
           <span className="note">
             {diag?.catalog.lastAt && !diag.catalog.lastAt.startsWith('0001')
               ? `上次同步 ${relativeTime(diag.catalog.lastAt)} · ${diag.catalog.works} 部放送中`
-              : '启动时会自动同步，之后每 12 小时一次'}
+              : '还没同步过'}
             {diag?.catalog.lastErr ? ` · ${diag.catalog.lastErr}` : ''}
           </span>
         </div>

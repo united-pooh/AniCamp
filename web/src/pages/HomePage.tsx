@@ -17,11 +17,11 @@ import { homeQuery } from '../lib/pageQueries'
 type GroupKey = 'continue' | 'ready' | 'updates' | 'waiting'
 
 // 「我的追番」四组，能马上做的在前（§8.3）
-const GROUPS: { key: GroupKey; title: string; hint: string }[] = [
-  { key: 'continue', title: '继续观看', hint: '看了一半' },
-  { key: 'ready', title: '待看', hint: '下好了还没看' },
-  { key: 'updates', title: '有更新', hint: '字幕组发了还没下' },
-  { key: 'waiting', title: '等字幕', hint: '播了但字幕组还没发' },
+const GROUPS: { key: GroupKey; title: string }[] = [
+  { key: 'continue', title: '继续观看' },
+  { key: 'ready', title: '待看' },
+  { key: 'updates', title: '有更新' },
+  { key: 'waiting', title: '等字幕' },
 ]
 
 const epText = (n: number) => `第 ${Number.isInteger(n) ? n : n.toFixed(1)} 话`
@@ -119,14 +119,14 @@ function Notices({ data }: { data: HomePayload }) {
       {data.catalog.running && (
         <div className="notice" role="status">
           <span className="notice__dot notice__dot--busy" aria-hidden />
-          正在从 bgm 同步当季放送表{data.catalog.progress ? `（${data.catalog.progress}）` : ''}…
+          正在同步放送表{data.catalog.progress ? `（${data.catalog.progress}）` : ''}…
         </div>
       )}
       {data.pendingCount > 0 && (
         <Link className="notice notice--action" to="/pending">
           <span className="notice__dot" aria-hidden />
           <span className="notice__text">
-            有 {data.pendingCount} 部番待确认：没对上蜜柑番剧，暂时查不到字幕组更新
+            {data.pendingCount} 部番没对上蜜柑番剧，查不到更新
           </span>
           <span className="notice__go">去处理 →</span>
         </Link>
@@ -242,14 +242,13 @@ export function HomePage() {
             ✓
           </span>
           都看完了
-          <span className="dim">在看的番有新集时会出现在这里；在放送日历里右键或长按海报，可以把番设为在看。</span>
         </div>
       ) : (
         GROUPS.map((g) => {
           const cards = data.board[g.key]
           if (cards.length === 0) return null
           return (
-            <Rail key={g.key} title={g.title} subtitle={`${g.hint} · ${cards.length} 部`} className="rail--board">
+            <Rail key={g.key} title={g.title} subtitle={`${cards.length} 部`} className="rail--board">
               {cards.map((c) => (
                 <BoardPoster key={c.workId} group={g.key} card={c} isNew={newKeys.has(`${g.key}:${c.workId}`)} />
               ))}
@@ -264,7 +263,6 @@ export function HomePage() {
             <h2 className="rail__title" id="calendar-title">
               放送日历
             </h2>
-            <span className="rail__subtitle">本季正在放送 · 在看的排前面</span>
           </div>
         </header>
         <Pills
@@ -283,7 +281,7 @@ export function HomePage() {
             <p className="empty__title">
               {data.catalogEmpty ? '还没有放送数据' : `${WEEKDAYS[day]}没有放送`}
             </p>
-            {data.catalogEmpty && <p>首次启动会自动从 bgm 同步当季放送表，也可以在设置页点「立即同步」。</p>}
+            {data.catalogEmpty && <p>可以在「设置 → 数据源」里同步</p>}
           </div>
         ) : (
           <div className="calendar__grid" role="tabpanel">

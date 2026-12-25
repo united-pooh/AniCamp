@@ -174,7 +174,6 @@ export function SeriesPage() {
 
       {editing && (
         <section className="card series-edit" aria-label="编辑系列">
-          <p className="card__desc">编辑过的系列不会再被自动聚类改动；归档目录在下载时已经定死，不会因为改名而搬移。</p>
           <div className="field">
             <label className="field__label" htmlFor="series-name">
               系列名

@@ -427,7 +427,8 @@ export type MediaProbe = {
     rule: ConvertRule
     target: TranscodeTarget
     defaultQuality: string
-    qualities: { id: string; height: number; videoKbps: number }[]
+    /** 每一档的意思是「不超过这个码率」；height 0 = 保持原分辨率 */
+    qualities: { id: string; height: number; videoKbps: number; sameAsOriginal: boolean }[]
     copyVideo: boolean
   }
 }

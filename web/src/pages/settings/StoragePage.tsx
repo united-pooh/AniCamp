@@ -43,9 +43,6 @@ export function StoragePage() {
     <>
       <section className="card">
         <h2 className="card__title">归档</h2>
-        <p className="card__desc">
-          归档路径在创建下载任务时就确定：&lt;归档根&gt;/&lt;系列&gt;/&lt;作品&gt;。文件不会被改名或搬移。
-        </p>
         <div className="field">
           <label className="field__label" htmlFor="archive-root">
             归档根目录
@@ -57,16 +54,11 @@ export function StoragePage() {
             onChange={(e) => set({ archiveRoot: e.target.value })}
             placeholder="/data/archive"
           />
-          <span className="field__hint">服务端进程需要对这个目录有写权限。</span>
         </div>
       </section>
 
       <section className="card">
         <h2 className="card__title">下载器</h2>
-        <p className="card__desc">
-          首期支持 qBittorrent WebUI 与 aria2 JSON-RPC；演示下载器（fake）始终可用，会把一段演示视频真实落盘，便于没有下载器时走通流程。
-          连下载器永远直连，种子链接交给下载器自己下载（下载器的代理在它自己的设置里配）。
-        </p>
 
         <div className="field" style={{ marginBottom: 16 }}>
           <label className="field__label" htmlFor="dl-active">
@@ -80,7 +72,7 @@ export function StoragePage() {
           >
             {form.available.map((n) => (
               <option key={n} value={n}>
-                {n}
+                {n === 'fake' ? '演示（不会真的下载）' : n}
               </option>
             ))}
           </select>

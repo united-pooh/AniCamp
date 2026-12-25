@@ -22,7 +22,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
   const remove = useMutation({
     mutationFn: (b: { id: number; disk: boolean }) => api.deleteFile(b.id, b.disk),
     onSuccess: (_, b) => {
-      toast.push(b.disk ? '已删除文件和索引' : '已从索引移除（文件还在磁盘上）', 'success')
+      toast.push(b.disk ? '已删除' : '已移出媒体库，文件还在', 'success')
       setConfirmDisk(null)
       onChanged()
     },
@@ -44,7 +44,6 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
       open={!!episode}
       onClose={onClose}
       title={episode ? `管理版本 · ${epLabel(episode.type, episode.epNo)} ${episodeTitle(episode)}` : '管理版本'}
-      subtitle="文件不改名、不搬移；这里只改索引。删磁盘文件需要再确认一次。"
     >
       {files.length === 0 ? (
         <div className="empty">
@@ -87,7 +86,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
                   disabled={remove.isPending}
                   onClick={() => remove.mutate({ id: f.id, disk: false })}
                 >
-                  从索引移除
+                  移出媒体库（保留文件）
                 </button>
                 {confirmDisk === f.id ? (
                   <button
@@ -96,7 +95,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
                     disabled={remove.isPending}
                     onClick={() => remove.mutate({ id: f.id, disk: true })}
                   >
-                    确认删除磁盘文件
+                    确认删除，不能恢复
                   </button>
                 ) : (
                   <button type="button" className="btn btn--subtle btn--sm" onClick={() => setConfirmDisk(f.id)}>
