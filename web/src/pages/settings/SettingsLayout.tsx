@@ -4,8 +4,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../../api/client'
 import type { Settings } from '../../api/types'
+import { ThumbTrail } from '../../components/ThumbTrail'
 import { useToast } from '../../components/Toast'
-import { PAGE_RISE, SPRING } from '../../lib/motion'
+import { PAGE_RISE } from '../../lib/motion'
 import type { SettingsCtx } from './context'
 
 /** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 的设置单独存，另外判断。 */
@@ -139,15 +140,14 @@ export function SettingsLayout() {
             >
               {({ isActive }) => (
                 <>
-                  {isActive && (
-                    <motion.span layoutId="settings" layoutDependency={s.key} className="settings__thumb" transition={SPRING.select} aria-hidden />
-                  )}
+                  {isActive && <span className="settings__thumb" data-thumb aria-hidden />}
                   {s.label}
                   {dirtyKeys.has(s.key) && <span className="settings__dot" role="img" aria-label="有未保存的改动" />}
                 </>
               )}
             </NavLink>
           ))}
+          <ThumbTrail jelly />
         </nav>
         <AnimatePresence initial={false} mode="popLayout">
           <motion.div
