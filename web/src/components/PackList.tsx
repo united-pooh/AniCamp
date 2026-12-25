@@ -21,8 +21,7 @@ export function PackList({ packs, pref, selected, onSelect }: Props) {
   if (packs.length === 0) {
     return (
       <div className="empty">
-        <p className="empty__title">蜜柑上还没有这部番的合集</p>
-        <p>合集一般在完结或出 BD 后才有；可以先在「逐集」里按字幕组下载。</p>
+        <p className="empty__title">还没有合集</p>
       </div>
     )
   }

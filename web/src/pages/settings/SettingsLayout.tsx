@@ -127,7 +127,6 @@ export function SettingsLayout() {
       <header className="page__head">
         <div>
           <h1 className="page__title">设置</h1>
-          <p className="page__sub">各分类的改动先留在页面上，点右下角「保存」一起提交。</p>
         </div>
       </header>
 

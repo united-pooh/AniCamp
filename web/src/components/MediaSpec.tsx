@@ -92,7 +92,7 @@ export function MediaSpec({ info, audio }: { info: MediaProbe; audio?: number })
           <Row label="视频码率">
             {v.bitRateGuessed ? '≈ ' : ''}
             {formatBitrate(v.bitRate)}
-            {v.bitRateGuessed && <span className="dim">（容器没写，按「整体 − 音频」估算）</span>}
+            {v.bitRateGuessed && <span className="dim">（估算）</span>}
           </Row>
           {(v.colorSpace || v.colorTransfer || v.colorPrimaries) && (
             <Row label="色彩">

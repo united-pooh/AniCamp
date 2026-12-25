@@ -75,7 +75,8 @@ export const api = {
   logout: () => post<{ ok: boolean }>('/auth/logout'),
 
   settings: () => req<Settings>('/settings'),
-  logs: (limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}`),
+  /** mod 只取某个模块的日志，空 = 全部 */
+  logs: (mod = '', limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}&mod=${mod}`),
   putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
   testDownloader: (name: string) => post<{ ok: boolean; error?: string }>('/downloaders/test', { name }),
   testProxy: (proxy?: Proxy) => post<{ viaProxy: boolean; results: ProbeResult[] }>('/proxy/test', { proxy }),
@@ -174,6 +175,9 @@ export const api = {
     req<HLSState>(
       `/files/${id}/hls-status?${new URLSearchParams({ audio: String(o.audio), q: o.quality, target: o.target, k: o.key })}`,
     ),
+  /** 只用来记操作日志：画面真正出来时报一次 */
+  played: (id: number, b: { event: 'start' | 'quality' | 'audio'; mode: 'direct' | 'hls'; quality: string; audio: number }) =>
+    post<{ ok: boolean }>(`/files/${id}/played`, b),
   episode: (id: number) => req<EpisodeDetail>(`/episodes/${id}`),
   skips: (id: number, duration: number) =>
     req<{ segments: SkipSegment[]; autoSkip: boolean }>(`/files/${id}/skips?duration=${Math.round(duration)}`),

@@ -82,7 +82,6 @@ export function LibraryPage() {
       <header className="page__head">
         <div>
           <h1 className="page__title">媒体库</h1>
-          <p className="page__sub">索引即库：这里展示的是数据库与 manifest 里的记录，不靠扫描目录。右键或长按海报可以改收藏状态。</p>
         </div>
       </header>
 
@@ -92,7 +91,7 @@ export function LibraryPage() {
           <input
             className="input"
             type="search"
-            placeholder="搜索标题 / 原名 / 标签 / 系列"
+            placeholder="搜索番名、标签"
             value={q}
             onChange={(e) => {
               setQ(e.target.value)
@@ -109,7 +108,6 @@ export function LibraryPage() {
       {localEmpty && !q.trim() && (
         <div className="empty">
           <p className="empty__title">没有匹配的作品</p>
-          <p>换个筛选条件试试。</p>
         </div>
       )}
 
@@ -142,12 +140,11 @@ export function LibraryPage() {
           ) : hits.length === 0 ? (
             <div className="empty">
               <p className="empty__title">库里和蜜柑上都没有「{q.trim()}」</p>
-              <p>换个写法试试，比如日文原名或更短的关键词。</p>
             </div>
           ) : (
             <>
               <p className="dim">
-                {localEmpty ? `库里没有「${q.trim()}」，` : ''}蜜柑上找到 {hits.length} 部。点一下加入媒体库，海报、简介和章节会从 bgm 补上。
+                {localEmpty ? `库里没有「${q.trim()}」，` : ''}蜜柑上找到 {hits.length} 部，点击加入媒体库
               </p>
               <div className="library__grid">
                 {hits.map((h) => {

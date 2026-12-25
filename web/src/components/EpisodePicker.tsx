@@ -145,9 +145,6 @@ export function EpisodePicker({ episodes, busy, selected, onChange }: Props) {
           )
         })}
       </div>
-      <p className="field__hint epick__hint">
-        按住拖动可以连着选。<span className="epick__mouse">鼠标停在方格上能看到标题和日期。</span>
-      </p>
     </>
   )
 }

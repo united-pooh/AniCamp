@@ -16,9 +16,6 @@ export function NetworkPage() {
     <>
       <section className="card">
         <h2 className="card__title">网络与代理</h2>
-        <p className="card__desc">
-          配置后，所有数据源（蜜柑、自定义 RSS、bgm、TMDB、AniList、AniSkip、bangumi-data）一律走代理；连下载器永远直连。代理连不上时会直接报错，不会偷偷改成直连。
-        </p>
         <div className="formgrid">
           <div className="field">
             <label className="field__label" htmlFor="proxy-url">
@@ -29,8 +26,9 @@ export function NetworkPage() {
               className="input"
               value={form.proxy.url}
               onChange={(e) => set({ proxy: { ...form.proxy, url: e.target.value } })}
-              placeholder="留空不用代理；如 http://127.0.0.1:7890、socks5://127.0.0.1:7891"
+              placeholder="http://127.0.0.1:7890"
             />
+            <span className="field__hint">支持 HTTP 和 SOCKS5，下载器不走代理</span>
           </div>
           <div className="field">
             <label className="field__label" htmlFor="proxy-user">
@@ -61,9 +59,8 @@ export function NetworkPage() {
             {testProxy.isPending ? '测试中…' : '测试代理'}
           </button>
           <span className="note">
-            用当前填写的代理（不用先保存）把每个数据源试一遍。
-            {testProxy.error ? ` 上次测试失败：${testProxy.error.message} · ${relativeTime(testProxy.at)}` : ''}
-            {testProxy.data ? ` 上次测试 ${relativeTime(testProxy.at)}。` : ''}
+            {testProxy.error ? `测试失败：${testProxy.error.message} · ${relativeTime(testProxy.at)}` : ''}
+            {testProxy.data ? `上次测试 ${relativeTime(testProxy.at)}` : ''}
           </span>
         </div>
         {probe && (
@@ -76,7 +73,11 @@ export function NetworkPage() {
                     {r.name}
                   </td>
                   <td className="mono">{r.ok ? `${r.ms} ms` : '不可达'}</td>
-                  <td className="dim clamp-1">{r.ok ? `HTTP ${r.status}` : r.error}</td>
+                  <td className="dim">
+                    <span className="clamp-2" title={r.error || undefined}>
+                      {r.ok ? `HTTP ${r.status}` : r.error}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

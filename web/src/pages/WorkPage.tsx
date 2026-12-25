@@ -433,12 +433,10 @@ export function WorkPage() {
         {current.length === 0 ? (
           <div className="empty">
             <p className="empty__title">这个分类下还没有内容</p>
-            <p>合集种子里的 SP / NCOP / NCED 下载完成后会出现在这里。</p>
           </div>
         ) : (
           <Rail
             title={category === 'main' ? '正片' : category === 'sp' ? '特别篇' : '特典'}
-            subtitle={showAll ? '全部' : '横滑查看更多'}
             className="rail--inpage"
             itemWidth="272px"
             action={
@@ -594,7 +592,7 @@ export function WorkPage() {
                     </>
                   )}
                   <dt>字幕组偏好</dt>
-                  <dd>{work.subgroupPref || '尚未选择（下载时自动记住）'}</dd>
+                  <dd>{work.subgroupPref || '未选择'}</dd>
                   <dt>bgm 条目</dt>
                   <dd>
                     {work.bgmSubjectId > 0 ? (
@@ -760,9 +758,6 @@ export function WorkPage() {
 
         {batchTab === 'packs' ? (
           <>
-            <p className="field__hint batch__hint">
-              整季打包下载；下完按正片 / 特别篇 / NCOP·NCED 归到各自位置，文件不改名。已下载的集会多出一个版本。
-            </p>
             <PackList packs={packs} pref={work.subgroupPref} selected={batchPack} onSelect={setBatchPack} />
           </>
         ) : (
@@ -784,7 +779,7 @@ export function WorkPage() {
                   </option>
                 ))}
               </select>
-              <span className="field__hint">某一集没有该字幕组的版本时，会退回该集的第一个可用版本。</span>
+              <span className="field__hint">缺的集会改用其他字幕组</span>
             </div>
 
             <EpisodePicker episodes={undownloaded} busy={downloadingEps} selected={batchSel} onChange={setBatchSel} />

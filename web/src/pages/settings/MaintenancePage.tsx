@@ -23,7 +23,7 @@ export function MaintenancePage() {
   const resetLib = useMutation({
     mutationFn: api.resetLibrary,
     onSuccess: (r) => {
-      toast.push(`已清理 ${r.removedTasks} 个任务及其索引`, 'success')
+      toast.push(`已清理 ${r.removedTasks} 个任务`, 'success')
       setConfirmReset(false)
       qc.invalidateQueries()
     },
@@ -34,14 +34,13 @@ export function MaintenancePage() {
     <>
       <section className="card">
         <h2 className="card__title">诊断</h2>
-        <p className="card__desc">各数据源最近一次访问结果，以及本机转码 / 截帧 / 指纹检测工具。</p>
         {diag && (
           <>
             <div className="diag__tools">
               <span className={`chip ${diag.tools.ffmpeg ? 'chip--ok' : ''}`}>ffmpeg {diag.tools.ffmpeg ? '可用' : '缺失'}</span>
               <span className={`chip ${diag.tools.ffprobe ? 'chip--ok' : ''}`}>ffprobe {diag.tools.ffprobe ? '可用' : '缺失'}</span>
               <span className={`chip ${diag.tools.fpcalc ? 'chip--ok' : ''}`}>
-                fpcalc {diag.tools.fpcalc ? '可用' : '缺失（指纹检测不可用）'}
+                fpcalc {diag.tools.fpcalc ? '可用' : '缺失'}
               </span>
             </div>
             <table className="probe" aria-label="数据源状态">
@@ -59,7 +58,11 @@ export function MaintenancePage() {
                       {s.viaProxy ? '（经代理）' : ''}
                     </td>
                     <td className="dim">{relativeTime(s.checkedAt)}</td>
-                    <td className="dim clamp-1">{s.ok ? '正常' : s.error}</td>
+                    <td className="dim">
+                      <span className="clamp-2" title={s.error || undefined}>
+                        {s.ok ? '正常' : s.error}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -70,17 +73,14 @@ export function MaintenancePage() {
 
       <section className="card">
         <h2 className="card__title">维护</h2>
-        <p className="card__desc">
-          一致性校验：逐个核对索引里登记的文件是否还在磁盘上，并重写各作品目录的 manifest。备份：数据库快照 + 各作品目录里的 manifest 即完整。
-        </p>
         <div className="settings__row">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => verify.mutate()} disabled={verify.isPending}>
-            {verify.isPending ? '校验中…' : '一致性校验'}
+            {verify.isPending ? '检查中…' : '检查丢失的文件'}
           </button>
           {verify.data && (
             <span className="note">
-              核对 {verify.data.checked} 个文件，重写 {verify.data.manifests} 份 manifest，
-              {verify.data.missing.length === 0 ? '没有失链' : `${verify.data.missing.length} 个文件已不在磁盘上`}
+              {verify.data.checked} 个文件，
+              {verify.data.missing.length === 0 ? '都在' : `${verify.data.missing.length} 个找不到了`}
               {` · ${relativeTime(verify.at)}`}
             </span>
           )}
@@ -99,7 +99,7 @@ export function MaintenancePage() {
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => backup.mutate()} disabled={backup.isPending}>
             {backup.isPending ? '备份中…' : '备份数据库'}
           </button>
-          <span className="note">备份放在 {backups?.dir ?? '数据目录/backups'}；恢复时停掉服务端，用备份文件替换 anicamp.db。</span>
+          {backups && <span className="note mono probe__path">{backups.dir}</span>}
         </div>
         {backups && backups.backups.length > 0 && (
           <ul className="diag__missing">
@@ -117,10 +117,10 @@ export function MaintenancePage() {
 
       <section className="card">
         <h2 className="card__title">清空下载与进度</h2>
-        <p className="card__desc">删除全部下载任务、文件索引与观看进度；磁盘上登记过的文件也会删除。作品资料和收藏状态保留。</p>
+        <p className="card__desc">删除全部下载任务、观看进度和已下载的文件；收藏状态保留。</p>
         {confirmReset ? (
           <div className="settings__row">
-            <span className="dim">确认清理全部任务、索引与进度？磁盘上登记过的文件也会被删除。</span>
+            <span className="dim">确定清空？文件删除后不能恢复。</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn--subtle btn--sm" onClick={() => setConfirmReset(false)}>
                 取消
@@ -131,7 +131,7 @@ export function MaintenancePage() {
                 onClick={() => resetLib.mutate()}
                 disabled={resetLib.isPending}
               >
-                确认清理
+                确认清空
               </button>
             </div>
           </div>

@@ -20,19 +20,16 @@ function useRefreshAll() {
   return () => qc.invalidateQueries()
 }
 
-const MODES: { key: MetadataMode; title: string; desc: (scope: 'work' | 'episode') => string }[] = [
+const MODES: { key: MetadataMode; title: string; desc: string }[] = [
   {
     key: 'missing',
     title: '补齐缺少的元数据',
-    desc: () => '只填还是空的内容（标题、简介、时长、剧照……）。已有的、包括你改过的，一概不动。',
+    desc: '只填空缺，已有的不动',
   },
   {
     key: 'replace',
     title: '覆盖所有元数据',
-    desc: (scope) =>
-      scope === 'work'
-        ? '以 bgm / TMDB 为准整个重取：作品信息、全部剧集的标题简介、剧照和海报缓存都会重新获取。你自己上传的图片不受影响。'
-        : '以 bgm / TMDB 为准重取这一集的标题、简介和剧照，并清掉它缓存的封面。你自己上传的图片不受影响。',
+    desc: '全部重新获取，自己上传的图片保留',
   },
 ]
 
@@ -94,11 +91,11 @@ function MetadataDialog({ target, onClose }: { target: MetadataTarget; onClose: 
             <span className="rel__radio" aria-hidden />
             <span>
               <span className="mdlg__title">{m.title}</span>
-              <span className="mdlg__desc">{m.desc(scope)}</span>
+              <span className="mdlg__desc">{m.desc}</span>
             </span>
           </button>
         ))}
-        {run.isPending && <p className="note">正在从 bgm 和 TMDB 获取，经代理可能要几十秒…</p>}
+        {run.isPending && <p className="note">正在获取，可能要几十秒…</p>}
         {run.data && (
           <div className="mdlg__result" role="status">
             <p>{resultText(run.data, scope)}</p>
@@ -214,7 +211,7 @@ function ImageEditor({ target, onClose }: { target: MetadataTarget; onClose: () 
         {target.scope === 'episode' ? (
           <Slot
             label="剧集剧照"
-            hint="JPG / PNG / WebP / GIF，最大 12MB；建议 16:9。自定义的剧照优先于自动获取的，「覆盖所有元数据」也不会动它。"
+            hint="建议 16:9，最大 12 MB"
             src={target.episode.coverUrl || undefined}
             custom={target.episode.stillCustom > 0}
             ratio="wide"
@@ -226,7 +223,7 @@ function ImageEditor({ target, onClose }: { target: MetadataTarget; onClose: () 
           <>
             <Slot
               label="海报"
-              hint="建议竖版 2:3，最大 12MB。"
+              hint="建议 2:3，最大 12 MB"
               src={img(target.work.coverUrl)}
               custom={target.work.coverCustom > 0}
               ratio="poster"
@@ -236,7 +233,7 @@ function ImageEditor({ target, onClose }: { target: MetadataTarget; onClose: () 
             />
             <Slot
               label="背景图"
-              hint="建议横版 16:9，最大 12MB；作品页顶部和剧集封面兜底用它。"
+              hint="建议 16:9，最大 12 MB"
               src={img(target.work.bannerUrl)}
               custom={target.work.bannerCustom > 0}
               ratio="wide"

@@ -13,7 +13,6 @@ export function SeriesListPage() {
       <header className="page__head">
         <div>
           <h1 className="page__title">系列</h1>
-          <p className="page__sub">按 bgm 关联条目（续集 + 前传）自动聚类，按首播时间排序。</p>
         </div>
       </header>
 
@@ -22,7 +21,6 @@ export function SeriesListPage() {
       {data && data.series.length === 0 && (
         <div className="empty">
           <p className="empty__title">还没有系列</p>
-          <p>当库里出现有关联条目的作品时，这里会自动聚出系列。</p>
         </div>
       )}
 

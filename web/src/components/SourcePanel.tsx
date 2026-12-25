@@ -194,7 +194,7 @@ export function SourcePanel({ work, compact = false }: Props) {
           </div>
           <div className="sources__row" style={{ marginTop: 18 }}>
             <span className="dim">
-              {data.releasesAt ? `上次拉取 ${relativeTime(data.releasesAt)}` : '还没拉取过字幕组发布'}
+              {data.releasesAt ? `上次拉取 ${relativeTime(data.releasesAt)}` : '还没拉取过'}
             </span>
             <button
               type="button"
@@ -202,7 +202,7 @@ export function SourcePanel({ work, compact = false }: Props) {
               disabled={refresh.isPending}
               onClick={() => refresh.mutate()}
             >
-              {refresh.isPending ? '拉取中…（蜜柑较慢）' : '立即拉取'}
+              {refresh.isPending ? '拉取中…' : '立即拉取'}
             </button>
           </div>
         </>
