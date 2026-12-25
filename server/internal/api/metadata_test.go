@@ -23,6 +23,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
 )
@@ -51,6 +52,28 @@ func newEnv(t *testing.T) *env {
 			_, _ = w.Write([]byte(`{"id":500,"name":"Original","name_cn":"bgm 中文名","summary":"bgm 简介","date":"2026-01-11","total_episodes":1}`))
 		case "/v0/episodes":
 			_, _ = w.Write([]byte(`{"total":1,"limit":200,"offset":0,"data":[{"id":9001,"type":0,"ep":1,"sort":1,"name":"日文","name_cn":"bgm 第一集","desc":"简介","airdate":"2026-01-11","duration_seconds":1440}]}`))
+		case "/v0/subjects/500/persons":
+			_, _ = w.Write([]byte(`[
+				{"id":2,"name":"吉田","relation":"脚本","images":{"grid":"https://lain.bgm.tv/g/2.jpg","medium":"https://lain.bgm.tv/m/2.jpg"}},
+				{"id":3,"name":"某人","relation":"原画","images":{}},
+				{"id":2,"name":"吉田","relation":"系列构成","images":{"grid":"https://lain.bgm.tv/g/2.jpg","medium":"https://lain.bgm.tv/m/2.jpg"}},
+				{"id":1,"name":"斎藤","relation":"导演","type":1,"images":{}},
+				{"id":4,"name":"工作室","relation":"动画制作","type":2,"images":{"medium":"https://lain.bgm.tv/m/4.jpg"}}]`))
+		case "/v0/subjects/500/characters":
+			_, _ = w.Write([]byte(`[
+				{"id":11,"name":"配角甲","relation":"配角","images":{},"actors":[]},
+				{"id":10,"name":"主角甲","relation":"主角","images":{"grid":"https://lain.bgm.tv/g/10.jpg","medium":"https://lain.bgm.tv/m/10.jpg"},"actors":[{"id":20,"name":"青山","type":1}]}]`))
+		case "/v0/persons/20":
+			_, _ = w.Write([]byte(`{"id":20,"name":"青山","type":1,"stat":{"collects":7},"images":{},"infobox":[{"key":"简体中文名","value":"青山吉能"}]}`))
+		case "/v0/persons/20/characters":
+			_, _ = w.Write([]byte(`[
+				{"id":30,"name":"库外主角","staff":"主角","subject_id":501,"subject_type":2,"subject_name":"库外的番","images":{}},
+				{"id":10,"name":"主角甲","staff":"配角","subject_id":500,"subject_type":2,"subject_name":"原名","images":{}}]`))
+		case "/v0/persons/20/subjects":
+			_, _ = w.Write([]byte(`[{"id":501,"type":2,"name":"库外的番","staff":"脚本","image":"https://lain.bgm.tv/pic/cover/l/501.jpg"}]`))
+		case "/v0/subjects/501":
+			_, _ = w.Write([]byte(`{"id":501,"type":2,"name":"Original","name_cn":"库外的番","summary":"简介<br>第二行","date":"2024-04-01","platform":"TV","total_episodes":12,
+				"images":{"large":"https://lain.bgm.tv/pic/cover/l/501.jpg"},"rating":{"score":7.5}}`))
 		case "/bd.json":
 			_, _ = w.Write([]byte(`{"items":[]}`))
 		default:
@@ -75,11 +98,17 @@ func newEnv(t *testing.T) *env {
 	slog.SetDefault(slog.New(logs.Handler()))
 	t.Cleanup(func() { slog.SetDefault(old); logs.Close() })
 
+	ppl, err := people.New(filepath.Join(dir, "people.db"), bc, hub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ppl.Close() })
+
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	s := New(Deps{
 		Config: config.Config{DataDir: dir, SessionTTL: time.Hour}, Store: st,
 		Reg: reg, Tasks: tasks.New(st, reg, func() (string, error) { return dir, nil }), Hub: hub, Status: status,
-		Syncer: catalog.NewSyncer(st, bc, bd, nil), Media: ms, Logs: logs,
+		Syncer: catalog.NewSyncer(st, bc, bd, nil), Bgm: bc, Media: ms, People: ppl, Logs: logs,
 		Account: account.New(st, bc, nil, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())
@@ -252,3 +281,46 @@ func TestMetadataEndpoint(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// 横排卡片一人一张：同一个人担任几个职位时并成一张，头像用够大的那档。
+func TestCreditsMergeRolesAndCarryImages(t *testing.T) {
+	e := newEnv(t)
+	wid, err := e.st.UpsertWork(&store.Work{BgmSubjectID: 500, TitleCN: "作品"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw := e.do(t, "GET", "/api/v1/works/"+itoa(wid)+"/credits", nil, "")
+	var got struct {
+		Staff []struct {
+			ID          int64
+			Name, Image string
+			Jobs        []string
+			Company     bool
+		}
+		Cast []struct {
+			Name, Role, Image string
+			Voices            []struct {
+				ID   int64
+				Name string
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("%v：%s", err, raw)
+	}
+	if len(got.Staff) != 3 || got.Staff[0].Name != "斎藤" || strings.Join(got.Staff[1].Jobs, "、") != "系列构成、脚本" {
+		t.Fatalf("制作人员应按职位排序并合并同一个人：%s", raw)
+	}
+	if got.Staff[1].ID != 2 || got.Staff[1].Image != "https://lain.bgm.tv/m/2.jpg" {
+		t.Fatalf("制作人员应带编号和头像：%s", raw)
+	}
+	if got.Staff[0].Company || !got.Staff[2].Company {
+		t.Fatalf("公司要标出来，标志不能按头像裁：%s", raw)
+	}
+	if len(got.Cast) != 2 || got.Cast[0].Name != "主角甲" || got.Cast[0].Role != "主角" || got.Cast[0].Image != "https://lain.bgm.tv/m/10.jpg" {
+		t.Fatalf("主角应排在前面并带 400 宽的图：%s", raw)
+	}
+	if v := got.Cast[0].Voices; len(v) != 1 || v[0].ID != 20 {
+		t.Fatalf("声优应带编号，才能点进人物页：%s", raw)
+	}
+}

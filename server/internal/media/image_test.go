@@ -63,3 +63,32 @@ func TestCardImage(t *testing.T) {
 		})
 	}
 }
+
+// 提前下载：已有的跳过，图床没有的那张不影响后面的，连不上就整轮停下。
+func TestPrefetchCards(t *testing.T) {
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked[r.URL.Path]++
+		if strings.HasSuffix(r.URL.Path, "/gone.jpg") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("x"))
+	}))
+	defer srv.Close()
+	m := New(nil, netx.NewHub(), netx.NewStatusBoard(), t.TempDir(), func() string { return "" })
+	m.bgmImg = srv.URL
+	m.ExtraImage = func(u string) bool { return u != "" }
+	cover := func(name string) string { return srv.URL + "/pic/cover/l/" + name }
+	urls := []string{"", cover("a.jpg"), cover("gone.jpg"), cover("b.jpg")}
+	if n := m.PrefetchCards(context.Background(), urls); n != 2 {
+		t.Errorf("下了 %d 张，应为 2", n)
+	}
+	if n := m.PrefetchCards(context.Background(), urls); n != 0 || asked["/r/400/pic/cover/l/a.jpg"] != 1 {
+		t.Errorf("已有的不该再下：%d %v", n, asked)
+	}
+	srv.Close()
+	if n := m.PrefetchCards(context.Background(), []string{cover("c.jpg"), cover("d.jpg")}); n != 0 {
+		t.Errorf("连不上时应停下，实际 %d", n)
+	}
+}

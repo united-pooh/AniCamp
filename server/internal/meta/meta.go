@@ -80,6 +80,33 @@ func (s *Subject) InfoboxValue(key string) string {
 	return ""
 }
 
+// InfoboxNames 从人物或角色的信息框里取简体中文名和别名。
+func InfoboxNames(items []InfoboxItem) (nameCN string, aliases []string) {
+	for _, it := range items {
+		var one string
+		var many []struct {
+			V string `json:"v"`
+		}
+		if json.Unmarshal(it.Value, &one) != nil {
+			_ = json.Unmarshal(it.Value, &many)
+		}
+		switch it.Key {
+		case "简体中文名":
+			nameCN = strings.TrimSpace(one)
+		case "别名":
+			if one = strings.TrimSpace(one); one != "" {
+				aliases = append(aliases, one)
+			}
+			for _, a := range many {
+				if v := strings.TrimSpace(a.V); v != "" {
+					aliases = append(aliases, v)
+				}
+			}
+		}
+	}
+	return nameCN, aliases
+}
+
 // Episode 是章节表条目。type 沿用 bgm EpType：0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV。
 type Episode struct {
 	ID              int64   `json:"id"`
