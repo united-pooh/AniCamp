@@ -11,7 +11,7 @@ import { PlayerButton } from '../components/PlayerButton'
 import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
-import { fileQuery } from '../lib/pageQueries'
+import { fileQuery, probeQuery } from '../lib/pageQueries'
 import {
   AUTO,
   ORIGINAL,
@@ -101,10 +101,8 @@ export function PlayPage() {
   })
   // E1 播放协商：探测失败（本机没 ffmpeg）时只能直放
   const { data: probe, isFetched: probed } = useQuery({
-    queryKey: ['probe', id],
-    queryFn: () => api.probe(id),
+    ...probeQuery(id),
     enabled: Number.isFinite(id) && id > 0,
-    retry: false,
   })
 
   // 换集时页面不重建，用文件 id 区分这一路是不是给当前文件定的
