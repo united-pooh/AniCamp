@@ -199,13 +199,15 @@ type PlaybackOptions struct {
 	Qualities      []QualityOption `json:"qualities"`
 	// CopyVideo：视频能原样装进 MP4，浏览器解得了的话不用重新编码，只换封装（快、无损）
 	CopyVideo bool `json:"copyVideo"`
+	// PreviewStep：进度条预览图每隔多少秒一张；0 = 没有
+	PreviewStep float64 `json:"previewStep"`
 }
 
 func (m *Service) PlaybackOptions(info *ProbeInfo) PlaybackOptions {
 	c := m.TranscodeConfig()
 	return PlaybackOptions{
 		Rule: c.Rules[SourceFormat(info.VideoCodec)], Target: c.Target, DefaultQuality: c.DefaultQuality,
-		Qualities: c.optionsFor(info), CopyVideo: canCopyVideo(info, info.VideoCodec),
+		Qualities: c.optionsFor(info), CopyVideo: canCopyVideo(info, info.VideoCodec), PreviewStep: previewStep(info),
 	}
 }
 

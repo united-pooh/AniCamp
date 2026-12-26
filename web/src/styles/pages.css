@@ -1022,6 +1022,8 @@ a.credit__link:hover {
   display: flex;
   align-items: center;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
 }
 
 .player__scrub-track {
@@ -1034,14 +1036,35 @@ a.credit__link:hover {
   transition: height var(--dur) var(--ease);
 }
 
-.player__scrub:hover .player__scrub-track {
+.player__scrub:hover .player__scrub-track,
+.player__scrub--drag .player__scrub-track {
   height: 7px;
+}
+
+.player__scrub-thumb {
+  position: absolute;
+  left: var(--shown);
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  transform: scale(0);
+  transition: transform var(--dur) var(--ease);
+  pointer-events: none;
+}
+
+.player__scrub:hover .player__scrub-thumb,
+.player__scrub:focus-visible .player__scrub-thumb,
+.player__scrub--drag .player__scrub-thumb {
+  transform: scale(1);
 }
 
 .player__scrub-fill {
   position: relative;
   z-index: 1;
   display: block;
+  width: var(--shown);
   height: 100%;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
 }
@@ -2479,9 +2502,34 @@ body:has(.bulkbar) .toasts {
   cursor: pointer;
 }
 
+/* 时间跟着指针走；图更宽，到两头时停在进度条以内 */
+.player__preview {
+  --w: min(240px, 44vw);
+  position: absolute;
+  bottom: 52px;
+  left: clamp(var(--w) / 2, var(--at), 100% - var(--w) / 2);
+  width: var(--w);
+  aspect-ratio: 16 / 9;
+  transform: translateX(-50%);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.player__preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--black);
+}
+
 .player__scrub-tip {
   position: absolute;
   bottom: 22px;
+  left: var(--at);
   transform: translateX(-50%);
   padding: 3px 8px;
   border-radius: var(--radius-xs);

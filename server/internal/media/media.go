@@ -72,6 +72,9 @@ type Service struct {
 	keyCache map[string][]float64
 
 	pgsRuns singleflight.Group // 同一段图形字幕同时只取一次
+
+	previews     singleflight.Group // 同一张预览图同时只截一次
+	previewSlots chan struct{}
 }
 
 func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir string, tmdbKey func() string) *Service {
@@ -79,8 +82,8 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		st: st, hub: hub, status: status, cacheDir: cacheDir, tmdbKey: tmdbKey,
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
 		probes: map[string]*ProbeInfo{}, hls: map[string]*hlsStream{}, coverLocks: map[int64]*sync.Mutex{},
-		keyCache: map[string][]float64{}, hwFailed: map[string]bool{},
-		tmdbAPI:  "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
+		keyCache: map[string][]float64{}, hwFailed: map[string]bool{}, previewSlots: make(chan struct{}, previewRuns),
+		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
 	}
 	m.ffmpeg, m.ffprobe, m.fpcalc = findTool("ffmpeg"), findTool("ffprobe"), findTool("fpcalc")
 	return m

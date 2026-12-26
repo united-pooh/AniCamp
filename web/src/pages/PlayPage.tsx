@@ -9,6 +9,7 @@ import type { SkipSegment } from '../api/types'
 import { MediaSpec, codecName } from '../components/MediaSpec'
 import { PgsLayer } from '../components/PgsLayer'
 import { PlayerButton } from '../components/PlayerButton'
+import { ScrubBar } from '../components/ScrubBar'
 import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
@@ -129,7 +130,8 @@ export function PlayPage() {
   const [volume, setVolume] = useState(1)
   const [muted, setMuted] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
-  const [hoverAt, setHoverAt] = useState<{ x: number; t: number } | null>(null)
+  // 指针在进度条上：正看着预览图，控制条不能自己收起来
+  const [scrubbing, setScrubbing] = useState(false)
   const [panel, setPanel] = useState<'' | 'versions' | 'quality' | 'tracks' | 'mark'>('')
   const [info, setInfo] = useState(false)
   const [live, setLive] = useState<LiveStats | null>(null)
@@ -373,7 +375,7 @@ export function PlayPage() {
       return
     }
     if (mode === 'hls' && v.videoWidth === 0 && fallbackToReencode()) return
-    if (resumeAt.current) v.currentTime = resumeAt.current
+    if (resumeAt.current !== null) v.currentTime = resumeAt.current
     resumeAt.current = null
   }
 
@@ -455,11 +457,18 @@ export function PlayPage() {
     else v.pause()
   }, [])
 
-  const seekBy = useCallback((delta: number) => {
+  const seekTo = useCallback((t: number) => {
     const v = videoRef.current
     if (!v) return
-    v.currentTime = Math.max(0, position() + delta)
-  }, [position])
+    startedAt.current = t
+    setPos(t)
+    // 还没载入时先记下来，载入后再跳，不然会回到原来打算开始放的位置。
+    // 别用 hls.startLoad 提前换位置：它取消旧请求时会把新请求也掐掉，之后一直停在载入中
+    if (v.readyState === 0) resumeAt.current = t
+    else v.currentTime = t
+  }, [])
+
+  const seekBy = useCallback((delta: number) => seekTo(Math.max(0, position() + delta)), [position, seekTo])
 
   // 音量 / 静音 / 全屏
   const applyVolume = useCallback((next: number) => {
@@ -566,14 +575,6 @@ export function PlayPage() {
     }
   }, [activeSub, subs, source])
 
-  const scrub = (e: React.MouseEvent<HTMLDivElement>) => {
-    const v = videoRef.current
-    if (!v || !dur) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-    v.currentTime = ratio * dur
-  }
-
   const saveMark = async (kind: 'op' | 'ed') => {
     const start = kind === 'op' ? mark.opStart : mark.edStart
     const end = kind === 'op' ? mark.opEnd : mark.edEnd
@@ -626,7 +627,7 @@ export function PlayPage() {
 
   return (
     <div
-      className={`player ${idle && !panel ? 'player--idle' : ''}`}
+      className={`player ${idle && !panel && !scrubbing ? 'player--idle' : ''}`}
       data-zoom-hero={episode ? `ep-${episode.id}` : undefined}
       onMouseMove={wake}
       ref={playerRef}
@@ -930,43 +931,15 @@ export function PlayPage() {
             </div>
           )}
 
-          <div
-            className="player__scrub"
-            onClick={scrub}
-            onMouseMove={(e) => {
-              if (!dur) return
-              const rect = e.currentTarget.getBoundingClientRect()
-              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-              setHoverAt({ x: ratio * rect.width, t: ratio * dur })
-            }}
-            onMouseLeave={() => setHoverAt(null)}
-            role="slider"
-            aria-label="播放进度"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(dur)}
-            aria-valuenow={Math.round(pos)}
-            tabIndex={0}
-          >
-            {hoverAt && (
-              <span className="player__scrub-tip mono" style={{ left: hoverAt.x }} aria-hidden>
-                {formatDuration(hoverAt.t)}
-              </span>
-            )}
-            <div className="player__scrub-track">
-              {segments.map((s) => (
-                <span
-                  key={`${s.kind}-${s.source}`}
-                  className="player__scrub-seg"
-                  style={{
-                    left: `${dur > 0 ? (s.startSec / dur) * 100 : 0}%`,
-                    width: `${dur > 0 ? ((s.endSec - s.startSec) / dur) * 100 : 0}%`,
-                  }}
-                  aria-hidden
-                />
-              ))}
-              <span className="player__scrub-fill" style={{ width: `${dur > 0 ? (pos / dur) * 100 : 0}%` }} />
-            </div>
-          </div>
+          <ScrubBar
+            fileId={id}
+            pos={pos}
+            dur={dur}
+            segments={segments}
+            previewStep={probe?.playback.previewStep ?? 0}
+            onSeek={seekTo}
+            onActive={setScrubbing}
+          />
 
           <div className="player__row">
             <PlayerButton
