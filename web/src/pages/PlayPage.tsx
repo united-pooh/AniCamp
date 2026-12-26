@@ -15,6 +15,8 @@ import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
 import { fileQuery, probeQuery } from '../lib/pageQueries'
+import { endsFile, skipPrompt } from '../lib/skip'
+import type { SkipKind, SkipPrompt } from '../lib/skip'
 import {
   AUTO,
   ORIGINAL,
@@ -38,6 +40,8 @@ const REPORT_INTERVAL = 5000
 // 能转成 WebVTT 的字幕编码。PGS 是图，由 PgsLayer 画；VobSub 还放不了
 const TEXT_SUBS = new Set(['ass', 'ssa', 'subrip', 'srt', 'webvtt', 'mov_text', 'text'])
 const PGS = 'hdmv_pgs_subtitle'
+const NO_SEGMENTS: SkipSegment[] = []
+const SEGMENT_NAME: Record<SkipKind, string> = { op: '片头', ed: '片尾' }
 
 type LiveStats = {
   width: number
@@ -95,7 +99,12 @@ export function PlayPage() {
   const keepPaused = useRef(false)
   // 当前这一路从几秒开始放：画面出来之前 currentTime 还是 0，不能当成真实进度
   const startedAt = useRef(0)
-  const skipped = useRef<Set<string>>(new Set())
+  // 这一集里点过「不跳过」的
+  const kept = useRef<Set<SkipKind>>(new Set())
+  // 片尾是跳过去的：放完接着放下一集
+  const edSkipped = useRef(false)
+  // 正在自动换到下一集：这一集按看完记，不按停下的位置算
+  const finishing = useRef(false)
   const hlsRef = useRef<Hls | null>(null)
   // 这一路解码出错后，已经让 hls.js 原地恢复过一次
   const recovered = useRef(false)
@@ -138,19 +147,26 @@ export function PlayPage() {
   // 正在放的这一路在服务端的缓存键：播放途中改了转码设置，看到的仍是这一路的规格
   const [streamKey, setStreamKey] = useState('')
   const [sub, setSub] = useState<string | null>(null)
-  const [segments, setSegments] = useState<SkipSegment[]>([])
+  // 换集后、新的区间取回来之前，不能拿上一集的来用
+  const [found, setFound] = useState<{ fileId: number; segments: SkipSegment[] } | null>(null)
+  const segments = found?.fileId === id ? found.segments : NO_SEGMENTS
+  const [prompt, setPrompt] = useState<SkipPrompt | null>(null)
   const [mark, setMark] = useState<{ opStart?: number; opEnd?: number; edStart?: number; edEnd?: number; apply: boolean }>({
     apply: true,
   })
 
   const dur = probe?.duration && probe.duration > 0 ? probe.duration : mediaDur
 
-  // 换集：上一集留下的位置、暂停状态、已跳过的区间都作废
+  // 换集：上一集留下的位置、片长、暂停状态、跳过的选择都作废
   useEffect(() => {
     resumeAt.current = null
     keepPaused.current = false
     startedAt.current = 0
-    skipped.current.clear()
+    kept.current.clear()
+    edSkipped.current = false
+    finishing.current = false
+    setPos(0)
+    setMediaDur(0)
   }, [id])
 
   // 探测完定下怎么放：设备上次选的画质 → 默认画质；原画按格式规则决定直放还是转换
@@ -180,6 +196,9 @@ export function PlayPage() {
         toast.push(`已从 ${formatDuration(at)} 继续`)
       }
     }
+    // 换集后 <video> 是新建的，音量要重新设上
+    v.volume = volume
+    v.muted = muted
     v.autoplay = !keepPaused.current
     keepPaused.current = false
     startedAt.current = at
@@ -311,7 +330,7 @@ export function PlayPage() {
           fileId: data.file.id,
           positionSec: at,
           durationSec: duration,
-          finished: finished ?? auto,
+          finished: finished ?? (finishing.current || auto),
         })
         if (r.autoCollection === 'doing') {
           toast.push(`已把「${data.work.titleCn}」设为在看`)
@@ -399,22 +418,12 @@ export function PlayPage() {
     let cancelled = false
     api
       .skips(id, dur)
-      .then((r) => !cancelled && setSegments(r.segments))
+      .then((r) => !cancelled && setFound({ fileId: id, segments: r.segments }))
       .catch(() => {})
     return () => {
       cancelled = true
     }
   }, [id, data, dur])
-
-  const activeSeg = segments.find((s) => pos >= s.startSec && pos < s.endSec - 1)
-  useEffect(() => {
-    if (!activeSeg || !data?.autoSkip) return
-    const key = `${activeSeg.kind}:${activeSeg.startSec}`
-    if (skipped.current.has(key)) return
-    skipped.current.add(key)
-    if (videoRef.current) videoRef.current.currentTime = activeSeg.endSec
-    toast.push(activeSeg.kind === 'op' ? '已跳过片头' : '已跳过片尾')
-  }, [activeSeg, data?.autoSkip, toast])
 
   // 播放中每 5 秒上报一次
   useEffect(() => {
@@ -462,13 +471,54 @@ export function PlayPage() {
     if (!v) return
     startedAt.current = t
     setPos(t)
+    // 自己挪到片头片尾里，多半就是想看：不倒计时，只给按钮
+    setPrompt(skipPrompt(null, segments, t, () => false))
+    if (segments.some((s) => s.kind === 'ed' && t < s.endSec)) edSkipped.current = false
     // 还没载入时先记下来，载入后再跳，不然会回到原来打算开始放的位置。
     // 别用 hls.startLoad 提前换位置：它取消旧请求时会把新请求也掐掉，之后一直停在载入中
     if (v.readyState === 0) resumeAt.current = t
     else v.currentTime = t
-  }, [])
+  }, [segments])
 
   const seekBy = useCallback((delta: number) => seekTo(Math.max(0, position() + delta)), [position, seekTo])
+
+  const autoSkip = data?.autoSkip ?? false
+  const nextFile = data?.next?.fileId
+
+  /** 自动接着放下一集。替换掉这一条历史：连放几集后，按一次 Esc 就回到原来的页面。 */
+  const playNext = useCallback(
+    (fileId: number) => {
+      finishing.current = true
+      void report(true) // 换集时 <video> 可能先被拆掉，等离开时再报就读不到位置了
+      navigate(`/play/${fileId}`, { replace: true })
+    },
+    [report, navigate],
+  )
+
+  const skip = useCallback(
+    (seg: SkipSegment) => {
+      const ed = autoSkip && seg.kind === 'ed'
+      if (ed && nextFile && endsFile(seg, dur)) {
+        playNext(nextFile)
+        return
+      }
+      seekTo(seg.endSec)
+      edSkipped.current = ed
+    },
+    [autoSkip, nextFile, dur, playNext, seekTo],
+  )
+
+  // 放进片头片尾：开着自动跳过就先倒计时，数完再跳
+  useEffect(() => {
+    const now = skipPrompt(prompt, segments, pos, (kind) => autoSkip && !kept.current.has(kind))
+    if (now && now.until !== null && pos >= now.until) skip(now.seg)
+    else setPrompt(now)
+  }, [prompt, segments, pos, autoSkip, skip])
+
+  const keepSegment = (seg: SkipSegment) => {
+    kept.current.add(seg.kind)
+    setPrompt({ seg, until: null })
+  }
 
   // 音量 / 静音 / 全屏
   const applyVolume = useCallback((next: number) => {
@@ -586,7 +636,7 @@ export function PlayPage() {
       const r = await api.setSkip(id, { kind, startSec: start, endSec: end, applyToSubgroup: mark.apply })
       toast.push(`已保存${kind === 'op' ? '片头' : '片尾'}区间${r.applied > 1 ? `，套用到 ${r.applied} 个文件` : ''}`, 'success')
       const fresh = await api.skips(id, dur)
-      setSegments(fresh.segments)
+      setFound({ fileId: id, segments: fresh.segments })
     } catch (e) {
       toast.push(e instanceof Error ? e.message : '保存失败', 'error')
     }
@@ -595,7 +645,7 @@ export function PlayPage() {
   const clearMark = async (kind: 'op' | 'ed') => {
     await api.deleteSkip(id, kind)
     const fresh = await api.skips(id, dur)
-    setSegments(fresh.segments)
+    setFound({ fileId: id, segments: fresh.segments })
     toast.push(`已删除手动标记的${kind === 'op' ? '片头' : '片尾'}`)
   }
 
@@ -662,7 +712,8 @@ export function PlayPage() {
           onSeeked={() => void report()}
           onEnded={() => {
             setPlaying(false)
-            void report(true)
+            if (edSkipped.current && nextFile) playNext(nextFile)
+            else void report(true)
           }}
           onClick={toggle}
         >
@@ -686,18 +737,6 @@ export function PlayPage() {
             <span className="spinner" aria-hidden />
             {mode === 'hls' && !remux ? '正在转码…' : '正在载入…'}
           </div>
-        )}
-
-        {activeSeg && !data.autoSkip && (
-          <button
-            type="button"
-            className="player__skip"
-            onClick={() => {
-              if (videoRef.current) videoRef.current.currentTime = activeSeg.endSec
-            }}
-          >
-            {activeSeg.kind === 'op' ? '跳过片头' : '跳过片尾'} →
-          </button>
         )}
 
         <div className="player__top">
@@ -831,237 +870,269 @@ export function PlayPage() {
           </aside>
         )}
 
-        <div className="player__controls">
-          {panel === 'versions' && versions.length > 1 && (
-            <div className="player__versions">
-              {versions.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  className={`player__version ${v.id === file.id ? 'player__version--active' : ''}`}
-                  onClick={() => {
-                    report()
-                    navigate(`/play/${v.id}?t=${Math.floor(pos)}`)
-                  }}
+        <div className="player__dock">
+          <div className="player__prompt">
+            {prompt?.until === null && (
+              <button type="button" className="player__skip" onClick={() => skip(prompt.seg)}>
+                跳过{SEGMENT_NAME[prompt.seg.kind]} →
+              </button>
+            )}
+            <AnimatePresence>
+              {prompt && prompt.until !== null && (
+                <motion.div
+                  className="player__notice"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, transition: EXIT.menu }}
+                  transition={SPRING.menu}
                 >
-                  {v.relPath.split(']')[0].replace('[', '') || `版本 ${v.id}`}
-                </button>
-              ))}
-            </div>
-          )}
+                  {/* 秒数一直在变，读屏只播报一次 */}
+                  <span className="sr-only" role="status">
+                    即将跳过{SEGMENT_NAME[prompt.seg.kind]}
+                  </span>
+                  <span aria-hidden>
+                    {Math.max(1, Math.ceil(prompt.until - pos))} 秒后跳过{SEGMENT_NAME[prompt.seg.kind]}
+                  </span>
+                  <button type="button" className="player__version" onClick={() => keepSegment(prompt.seg)}>
+                    不跳过
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
-          {panel === 'tracks' && (
-            <div className="player__panel">
-              <label className="player__field">
-                <span>字幕</span>
-                <Select
-                  value={activeSub}
-                  onChange={setSub}
-                  options={[{ value: '', label: '关闭' }, ...subs.map((s) => ({ value: s.key, label: s.label }))]}
-                  container={playerRef}
-                />
-              </label>
-              {audioTracks.length > 1 && (
+          <div className="player__controls">
+            {panel === 'versions' && versions.length > 1 && (
+              <div className="player__versions">
+                {versions.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    className={`player__version ${v.id === file.id ? 'player__version--active' : ''}`}
+                    onClick={() => {
+                      report()
+                      navigate(`/play/${v.id}?t=${Math.floor(pos)}`)
+                    }}
+                  >
+                    {v.relPath.split(']')[0].replace('[', '') || `版本 ${v.id}`}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {panel === 'tracks' && (
+              <div className="player__panel">
                 <label className="player__field">
-                  <span>音轨</span>
+                  <span>字幕</span>
                   <Select
-                    value={audio}
-                    onChange={(index) => switchSource({ audio: index })}
-                    options={audioTracks.map((t) => ({
-                      value: t.index,
-                      label: `${t.title || t.language || `音轨 ${t.index + 1}`} · ${t.codec}`,
-                    }))}
+                    value={activeSub}
+                    onChange={setSub}
+                    options={[{ value: '', label: '关闭' }, ...subs.map((s) => ({ value: s.key, label: s.label }))]}
                     container={playerRef}
                   />
                 </label>
-              )}
-              {subs.length === 0 && <span className="player__hint">没有可用的字幕</span>}
-            </div>
-          )}
-
-          {panel === 'mark' && (
-            <div className="player__panel player__panel--mark">
-              <div className="player__markrow">
-                <span>片头</span>
-                <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, opStart: pos }))}>
-                  开始 = {fmt(mark.opStart)}
-                </button>
-                <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, opEnd: pos }))}>
-                  结束 = {fmt(mark.opEnd)}
-                </button>
-                <button type="button" className="player__version player__version--active" onClick={() => saveMark('op')}>
-                  保存
-                </button>
-                <button type="button" className="player__version" onClick={() => clearMark('op')}>
-                  删除手动标记
-                </button>
-              </div>
-              <div className="player__markrow">
-                <span>片尾</span>
-                <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, edStart: pos }))}>
-                  开始 = {fmt(mark.edStart)}
-                </button>
-                <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, edEnd: pos }))}>
-                  结束 = {fmt(mark.edEnd)}
-                </button>
-                <button type="button" className="player__version player__version--active" onClick={() => saveMark('ed')}>
-                  保存
-                </button>
-                <button type="button" className="player__version" onClick={() => clearMark('ed')}>
-                  删除手动标记
-                </button>
-              </div>
-              <label className="player__check">
-                <input type="checkbox" checked={mark.apply} onChange={(e) => setMark((m) => ({ ...m, apply: e.target.checked }))} />
-                套用到这部番同一字幕组的其它集
-              </label>
-              <span className="player__hint">
-                当前区间：
-                {segments.length === 0
-                  ? '没有'
-                  : segments
-                      .map(
-                        (s) =>
-                          `${s.kind === 'op' ? '片头' : '片尾'} ${formatDuration(s.startSec)}–${formatDuration(s.endSec)}（${
-                            s.source === 'manual' ? '手动' : s.source === 'fingerprint' ? '指纹' : 'AniSkip'
-                          }）`,
-                      )
-                      .join('；')}
-              </span>
-            </div>
-          )}
-
-          <ScrubBar
-            fileId={id}
-            pos={pos}
-            dur={dur}
-            segments={segments}
-            previewStep={probe?.playback.previewStep ?? 0}
-            onSeek={seekTo}
-            onActive={setScrubbing}
-          />
-
-          <div className="player__row">
-            <PlayerButton
-              icon={playing ? 'pause' : 'play'}
-              label={playing ? '暂停（空格）' : '播放（空格）'}
-              onClick={toggle}
-              size={26}
-              className="player__btn--play"
-              tipAlign="start"
-            />
-            <PlayerButton icon="back-10" label="后退 10 秒" onClick={() => seekBy(-10)} size={28} />
-            <PlayerButton icon="forward-10" label="前进 10 秒" onClick={() => seekBy(10)} size={28} />
-            <span className="player__time mono">
-              {formatDuration(pos)} / {formatDuration(dur)}
-            </span>
-            <span className="player__spacer" />
-            <div className="player__menuwrap" ref={qualityRef}>
-              <button
-                type="button"
-                className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
-                onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
-                aria-expanded={panel === 'quality'}
-              >
-                画质 · {qualityName}
-              </button>
-              <AnimatePresence>
-                {panel === 'quality' && (
-                  <motion.div
-                    className="player__menu"
-                    role="group"
-                    aria-label="画质"
-                    initial={{ opacity: 0, scale: 0.94, y: 6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.97, transition: EXIT.menu }}
-                    transition={SPRING.menu}
-                  >
-                    {choices.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`player__menuitem ${c.id === quality ? 'player__menuitem--active' : ''}`}
-                        aria-pressed={c.id === quality}
-                        onClick={() => pickQuality(c.id)}
-                      >
-                        {c.label}
-                        {c.tag && <span className="player__menutag">{c.tag}</span>}
-                      </button>
-                    ))}
-                    {!probe && <span className="player__hint">服务器上没有 ffmpeg，不能转码</span>}
-                  </motion.div>
+                {audioTracks.length > 1 && (
+                  <label className="player__field">
+                    <span>音轨</span>
+                    <Select
+                      value={audio}
+                      onChange={(index) => switchSource({ audio: index })}
+                      options={audioTracks.map((t) => ({
+                        value: t.index,
+                        label: `${t.title || t.language || `音轨 ${t.index + 1}`} · ${t.codec}`,
+                      }))}
+                      container={playerRef}
+                    />
+                  </label>
                 )}
-              </AnimatePresence>
-            </div>
-            <button
-              type="button"
-              className={`player__version ${panel === 'tracks' ? 'player__version--active' : ''}`}
-              onClick={() => setPanel((p) => (p === 'tracks' ? '' : 'tracks'))}
-              aria-expanded={panel === 'tracks'}
-            >
-              字幕 / 音轨
-            </button>
-            <button
-              type="button"
-              className={`player__version ${info ? 'player__version--active' : ''}`}
-              onClick={() => setInfo((v) => !v)}
-              aria-expanded={info}
-              title="播放信息（I）"
-            >
-              播放信息
-            </button>
-            <button
-              type="button"
-              className={`player__version ${panel === 'mark' ? 'player__version--active' : ''}`}
-              onClick={() => setPanel((p) => (p === 'mark' ? '' : 'mark'))}
-              aria-expanded={panel === 'mark'}
-            >
-              标记片头片尾
-            </button>
-            {versions.length > 1 && (
-              <button
-                type="button"
-                className={`player__version ${panel === 'versions' ? 'player__version--active' : ''}`}
-                onClick={() => setPanel((p) => (p === 'versions' ? '' : 'versions'))}
-              >
-                版本 ×{versions.length}
-              </button>
+                {subs.length === 0 && <span className="player__hint">没有可用的字幕</span>}
+              </div>
             )}
-            {next && (
-              <button
-                type="button"
-                className="player__version player__version--active"
-                onClick={() => {
-                  void report()
-                  navigate(`/play/${next.fileId}`)
-                }}
-              >
-                下一集 {next.label} →
-              </button>
+
+            {panel === 'mark' && (
+              <div className="player__panel player__panel--mark">
+                <div className="player__markrow">
+                  <span>片头</span>
+                  <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, opStart: pos }))}>
+                    开始 = {fmt(mark.opStart)}
+                  </button>
+                  <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, opEnd: pos }))}>
+                    结束 = {fmt(mark.opEnd)}
+                  </button>
+                  <button type="button" className="player__version player__version--active" onClick={() => saveMark('op')}>
+                    保存
+                  </button>
+                  <button type="button" className="player__version" onClick={() => clearMark('op')}>
+                    删除手动标记
+                  </button>
+                </div>
+                <div className="player__markrow">
+                  <span>片尾</span>
+                  <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, edStart: pos }))}>
+                    开始 = {fmt(mark.edStart)}
+                  </button>
+                  <button type="button" className="player__version" onClick={() => setMark((m) => ({ ...m, edEnd: pos }))}>
+                    结束 = {fmt(mark.edEnd)}
+                  </button>
+                  <button type="button" className="player__version player__version--active" onClick={() => saveMark('ed')}>
+                    保存
+                  </button>
+                  <button type="button" className="player__version" onClick={() => clearMark('ed')}>
+                    删除手动标记
+                  </button>
+                </div>
+                <label className="player__check">
+                  <input type="checkbox" checked={mark.apply} onChange={(e) => setMark((m) => ({ ...m, apply: e.target.checked }))} />
+                  套用到这部番同一字幕组的其它集
+                </label>
+                <span className="player__hint">
+                  当前区间：
+                  {segments.length === 0
+                    ? '没有'
+                    : segments
+                        .map(
+                          (s) =>
+                            `${s.kind === 'op' ? '片头' : '片尾'} ${formatDuration(s.startSec)}–${formatDuration(s.endSec)}（${
+                              s.source === 'manual' ? '手动' : s.source === 'fingerprint' ? '指纹' : 'AniSkip'
+                            }）`,
+                        )
+                        .join('；')}
+                </span>
+              </div>
             )}
-            <span className="player__vol">
-              <PlayerButton
-                icon={muted || volume === 0 ? 'mute' : 'volume'}
-                label={muted || volume === 0 ? '取消静音（M）' : '静音（M）'}
-                onClick={toggleMute}
-              />
-              <input
-                className="player__volrange"
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                onChange={(e) => applyVolume(Number(e.target.value))}
-                aria-label="音量"
-              />
-            </span>
-            <PlayerButton
-              icon={fullscreen ? 'fullscreen-exit' : 'fullscreen'}
-              label={fullscreen ? '退出全屏（F）' : '全屏（F）'}
-              onClick={toggleFullscreen}
-              tipAlign="end"
+
+            <ScrubBar
+              fileId={id}
+              pos={pos}
+              dur={dur}
+              segments={segments}
+              previewStep={probe?.playback.previewStep ?? 0}
+              onSeek={seekTo}
+              onActive={setScrubbing}
             />
+
+            <div className="player__row">
+              <PlayerButton
+                icon={playing ? 'pause' : 'play'}
+                label={playing ? '暂停（空格）' : '播放（空格）'}
+                onClick={toggle}
+                size={26}
+                className="player__btn--play"
+                tipAlign="start"
+              />
+              <PlayerButton icon="back-10" label="后退 10 秒" onClick={() => seekBy(-10)} size={28} />
+              <PlayerButton icon="forward-10" label="前进 10 秒" onClick={() => seekBy(10)} size={28} />
+              <span className="player__time mono">
+                {formatDuration(pos)} / {formatDuration(dur)}
+              </span>
+              <span className="player__spacer" />
+              <div className="player__menuwrap" ref={qualityRef}>
+                <button
+                  type="button"
+                  className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
+                  onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
+                  aria-expanded={panel === 'quality'}
+                >
+                  画质 · {qualityName}
+                </button>
+                <AnimatePresence>
+                  {panel === 'quality' && (
+                    <motion.div
+                      className="player__menu"
+                      role="group"
+                      aria-label="画质"
+                      initial={{ opacity: 0, scale: 0.94, y: 6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.97, transition: EXIT.menu }}
+                      transition={SPRING.menu}
+                    >
+                      {choices.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`player__menuitem ${c.id === quality ? 'player__menuitem--active' : ''}`}
+                          aria-pressed={c.id === quality}
+                          onClick={() => pickQuality(c.id)}
+                        >
+                          {c.label}
+                          {c.tag && <span className="player__menutag">{c.tag}</span>}
+                        </button>
+                      ))}
+                      {!probe && <span className="player__hint">服务器上没有 ffmpeg，不能转码</span>}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+              <button
+                type="button"
+                className={`player__version ${panel === 'tracks' ? 'player__version--active' : ''}`}
+                onClick={() => setPanel((p) => (p === 'tracks' ? '' : 'tracks'))}
+                aria-expanded={panel === 'tracks'}
+              >
+                字幕 / 音轨
+              </button>
+              <button
+                type="button"
+                className={`player__version ${info ? 'player__version--active' : ''}`}
+                onClick={() => setInfo((v) => !v)}
+                aria-expanded={info}
+                title="播放信息（I）"
+              >
+                播放信息
+              </button>
+              <button
+                type="button"
+                className={`player__version ${panel === 'mark' ? 'player__version--active' : ''}`}
+                onClick={() => setPanel((p) => (p === 'mark' ? '' : 'mark'))}
+                aria-expanded={panel === 'mark'}
+              >
+                标记片头片尾
+              </button>
+              {versions.length > 1 && (
+                <button
+                  type="button"
+                  className={`player__version ${panel === 'versions' ? 'player__version--active' : ''}`}
+                  onClick={() => setPanel((p) => (p === 'versions' ? '' : 'versions'))}
+                >
+                  版本 ×{versions.length}
+                </button>
+              )}
+              {next && (
+                <button
+                  type="button"
+                  className="player__version player__version--active"
+                  onClick={() => {
+                    void report()
+                    navigate(`/play/${next.fileId}`)
+                  }}
+                >
+                  下一集 {next.label} →
+                </button>
+              )}
+              <span className="player__vol">
+                <PlayerButton
+                  icon={muted || volume === 0 ? 'mute' : 'volume'}
+                  label={muted || volume === 0 ? '取消静音（M）' : '静音（M）'}
+                  onClick={toggleMute}
+                />
+                <input
+                  className="player__volrange"
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => applyVolume(Number(e.target.value))}
+                  aria-label="音量"
+                />
+              </span>
+              <PlayerButton
+                icon={fullscreen ? 'fullscreen-exit' : 'fullscreen'}
+                label={fullscreen ? '退出全屏（F）' : '全屏（F）'}
+                onClick={toggleFullscreen}
+                tipAlign="end"
+              />
+            </div>
           </div>
         </div>
       </div>
