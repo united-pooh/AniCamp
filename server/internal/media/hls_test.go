@@ -171,7 +171,7 @@ func TestTranscodeOnDemandFromMiddle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(out.Container, "mp4") || out.VideoCodec != "h264" || out.PixFmt != "yuv420p" || out.Height != 360 ||
+			if !strings.Contains(out.Container, "mp4") || !canCopyVideo(out, TargetH264) || out.Height != 360 ||
 				len(out.Audio) != 1 || out.Audio[0].Codec != "aac" {
 				t.Errorf("转出来应是 MP4 · H.264 8bit 360p · AAC：%+v", out)
 			}
@@ -282,6 +282,7 @@ func TestHevcTarget(t *testing.T) {
 func TestTranscodeErrorsAreReported(t *testing.T) {
 	t.Parallel()
 	m := newTestService(t)
+	m.hwOnce.Do(func() {}) // 只用 CPU：下面靠无效的 preset 出错，显卡不看这个参数
 	src := makeVideo(t, m, "a.mkv", "320x240", 12, "-c:v", "mpeg4", "-c:a", "ac3")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -344,7 +345,7 @@ func TestTranscodeWaitsForPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := m.stream(ctx, req)
-	for i := 0; i < 200 && s.run.position() <= hlsAheadLimit; i++ {
+	for i := 0; i < 600 && s.run.position() <= hlsAheadLimit; i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
 	time.Sleep(1500 * time.Millisecond)

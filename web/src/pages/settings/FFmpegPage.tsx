@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
-import type { ConvertRule, TranscodeTarget } from '../../api/types'
+import type { ConvertRule, Hwaccel, TranscodeTarget } from '../../api/types'
 import { Select } from '../../components/Select'
 import { useToast } from '../../components/Toast'
 import { formatBytes } from '../../lib/format'
@@ -35,6 +35,11 @@ const PRESETS: { value: string; label: string }[] = [
   { value: 'medium', label: '画质优先（最慢）' },
 ]
 
+const HWACCELS: { value: Hwaccel; label: string }[] = [
+  { value: 'auto', label: '自动（有显卡就用）' },
+  { value: 'off', label: '关闭（只用 CPU）' },
+]
+
 /** 一集按 24 分钟算，最多多大。 */
 const perEpisode = (videoKbps: number, audioKbps: number) => formatBytes(((videoKbps + audioKbps) * 1000 * 24 * 60) / 8)
 
@@ -59,6 +64,16 @@ export function FFmpegPage() {
   }
 
   const { ffmpeg, cache } = data
+  const gpu = ffmpeg.hardware
+  const onGpu = form.hwaccel === 'auto' && gpu.encoders[form.target]
+  const gpuNote =
+    form.hwaccel === 'off'
+      ? '解码和编码都用 CPU。'
+      : !gpu.device
+        ? `现在用 CPU 转码：${gpu.reason}`
+        : onGpu
+          ? `显卡 ${gpu.device} 可用，转码更快、更省电；某个文件显卡转不了时自动改用 CPU。`
+          : `显卡 ${gpu.device} 编不了 ${form.target === 'hevc' ? 'HEVC' : 'H.264'}，这个格式用 CPU 转。`
   const setQuality = (id: string, patch: { enabled?: boolean; videoKbps?: number }) => {
     const qualities = form.qualities.map((q) => (q.id === id ? { ...q, ...patch } : q))
     // 关掉的档位不能再当默认画质
@@ -176,10 +191,17 @@ export function FFmpegPage() {
 
       <section className="card">
         <h2 className="card__title">编码</h2>
-        <div className="formgrid">
+        <div className="field">
+          <label className="field__label" htmlFor="tc-hwaccel">
+            硬件加速
+          </label>
+          <Select id="tc-hwaccel" value={form.hwaccel} onChange={(hwaccel) => set({ hwaccel })} options={HWACCELS} />
+          <p className="note">{gpuNote}</p>
+        </div>
+        <div className="formgrid settings__gap">
           <div className="field">
             <label className="field__label" htmlFor="tc-preset">
-              编码速度
+              编码速度{onGpu ? '（CPU 转码时）' : ''}
             </label>
             <Select id="tc-preset" value={form.preset} onChange={(preset) => set({ preset })} options={PRESETS} />
           </div>

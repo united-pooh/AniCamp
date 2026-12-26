@@ -733,7 +733,9 @@ export function PlayPage() {
                       <dd>
                         {hlsState.plan.video.action === 'copy'
                           ? `${codecName(probe?.videoCodec ?? '')} · 只换封装，不重新编码`
-                          : `重新编码：${hlsState.plan.video.encoder} · preset ${hlsState.plan.video.preset} · CRF ${hlsState.plan.video.crf} · ${hlsState.plan.video.pixFmt}`}
+                          : hlsState.plan.video.hardware
+                            ? `重新编码（显卡）：${hlsState.plan.video.encoder} · 画质值 ${hlsState.plan.video.crf} · ${hlsState.plan.video.pixFmt}`
+                            : `重新编码（CPU）：${hlsState.plan.video.encoder} · preset ${hlsState.plan.video.preset} · CRF ${hlsState.plan.video.crf} · ${hlsState.plan.video.pixFmt}`}
                         {hlsState.plan.video.height > 0 && ` · ${hlsState.plan.video.height}p，最高 ${formatKbps(hlsState.plan.video.maxKbps)}`}
                       </dd>
                     </div>

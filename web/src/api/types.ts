@@ -417,6 +417,8 @@ export type TranscodePlan = {
     /** 0 = 分辨率不变 */
     height: number
     maxKbps: number
+    /** 由显卡编码；这时 preset 为空，crf 是显卡的画质值 */
+    hardware: boolean
   }
   audio: { codec: string; channels: number; bitRate: number; sourceTrack: number; sourceCodec: string }
   command: string
@@ -449,6 +451,7 @@ export type MediaProbe = {
 
 export type TranscodeTarget = 'h264' | 'hevc'
 export type ConvertRule = 'auto' | 'always' | 'never'
+export type Hwaccel = 'auto' | 'off'
 
 export type TranscodeConfig = {
   target: TranscodeTarget
@@ -457,6 +460,7 @@ export type TranscodeConfig = {
   qualities: { id: string; height: number; videoKbps: number; enabled: boolean }[]
   preset: string
   threads: number
+  hwaccel: Hwaccel
   audioKbps: number
   cacheLimitGB: number
 }
@@ -464,7 +468,14 @@ export type TranscodeConfig = {
 export type TranscodeInfo = {
   config: TranscodeConfig
   defaults: TranscodeConfig
-  ffmpeg: { path: string; probe: string; version: string; encoders: Record<TranscodeTarget, boolean> }
+  ffmpeg: {
+    path: string
+    probe: string
+    version: string
+    encoders: Record<TranscodeTarget, boolean>
+    /** device 为空 = 没有能用的显卡，reason 是原因 */
+    hardware: { device: string; encoders: Record<TranscodeTarget, boolean>; reason: string }
+  }
   cache: { bytes: number; entries: number }
 }
 

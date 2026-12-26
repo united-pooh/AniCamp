@@ -263,6 +263,7 @@ func transcodeChanges(a, b media.TranscodeConfig) changes {
 			c.add("画质 "+b.Qualities[i].ID, tierText(a.Qualities[i]), tierText(b.Qualities[i]))
 		}
 	}
+	c.add("硬件加速", a.Hwaccel, b.Hwaccel)
 	c.add("编码速度", a.Preset, b.Preset)
 	c.add("线程数", a.Threads, b.Threads)
 	c.add("音频码率", a.AudioKbps, b.AudioKbps)

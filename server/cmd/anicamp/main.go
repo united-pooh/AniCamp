@@ -148,6 +148,7 @@ func main() {
 	}
 	syncer.OnImport, ppl.OnImported = library, library
 	go keepLibraryFilled(ctx, changed, st, mediaSvc, ppl)
+	go mediaSvc.WarmHardware()
 	svc.Start(ctx)
 	syncer.Start(ctx)
 	trk.Start(ctx)

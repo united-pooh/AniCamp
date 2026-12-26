@@ -40,9 +40,12 @@ cd web && npm install && npm run build
 
 转码直接调用现成编译好的 `ffmpeg` / `ffprobe`（4.2 及以上，需带 libx264；目标格式选 HEVC 还需 libx265）。
 查找顺序：`ANICAMP_FFMPEG_DIR` 指定的目录 → AniCamp 程序所在目录 → 系统 PATH。
-画质档位、目标格式、各种来源格式的转换规则、编码速度、缓存上限都在「设置 → FFmpeg」里调。
+画质档位、目标格式、各种来源格式的转换规则、硬件加速、编码速度、缓存上限都在「设置 → FFmpeg」里调。
 播放器的「画质」：自动（能直接放原画就放，浏览器放不了才转码，不测速）、原画，以及 100 / 50 / 25 / 10 Mbps（保持分辨率）和 5 Mbps · 1080p 到 600 kbps · 360p。
 每一档的意思是「不超过这个码率」，原片本来就没超时直接放原画。
+
+硬件转码：Linux 上用 VAAPI 让显卡解码、缩放和编码，镜像自带 Intel 核显驱动（N100 / N150 等）。在 `compose.yaml` 里把 `/dev/dri` 映射进容器就会自动用上，不用改设置。
+启动时会真的编几帧来判断能不能用；没有显卡、或某个文件显卡转不了时用 CPU 转。10bit H.264 显卡解不了，由 CPU 解码、显卡编码。Windows / macOS 上只用 CPU。
 
 环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_FFMPEG_DIR`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
 
