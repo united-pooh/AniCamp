@@ -188,7 +188,7 @@ func TestInitSegmentStableAcrossRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := DefaultTranscodeConfig().spec(info, "", "", 0)
+	spec, err := DefaultTranscodeConfig().spec(info, "", "", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +253,64 @@ func TestRemuxH264(t *testing.T) {
 	}
 	if lo, hi := span(packets(t, m, "a:0", init, segs...)); !near(lo, 0, 0.1) || !near(hi, 60, 0.2) {
 		t.Errorf("音频是 %.3f–%.3f，应为 0–60", lo, hi)
+	}
+}
+
+// 目标是 H.264，浏览器解得了原片的 HEVC / AV1 / VP9：只换封装，帧一个不少，画面数据不动。
+func TestRemuxOtherCodecs(t *testing.T) {
+	t.Parallel()
+	for codec, extra := range map[string][]string{
+		"hevc": {"-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=48"},
+		"av1":  {"-c:v", "libsvtav1", "-pix_fmt", "yuv420p10le", "-preset", "12", "-g", "48"},
+		"vp9":  {"-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-deadline", "realtime", "-cpu-used", "8", "-g", "48"},
+	} {
+		t.Run(codec, func(t *testing.T) {
+			t.Parallel()
+			m := newTestService(t)
+			src := makeVideo(t, m, "a.mkv", "320x240", 12, append(extra, "-c:a", "ac3")...)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			req := HLSRequest{FileID: 9, Src: src, Target: TargetH264, Copy: true}
+			s, err := m.stream(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !s.spec.copyVideo || s.spec.target != codec || len(s.bounds) < 3 {
+				t.Fatalf("应只换封装：%+v %v", s.spec, s.bounds)
+			}
+			init, err := m.HLSInit(ctx, req, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			segs := make([]string, len(s.bounds))
+			for i := range segs {
+				if segs[i], err = m.HLSSegment(ctx, req, i); err != nil {
+					t.Fatalf("分片 %d：%v", i, err)
+				}
+			}
+			want := 12 * 24000 / 1001
+			if got := len(packets(t, m, "v:0", init, segs...)); got < want || got > want+1 {
+				t.Errorf("总帧数 %d，应为 %d", got, want)
+			}
+			tag := map[string]string{"hevc": "hvc1", "av1": "av01", "vp9": "vp09"}[codec]
+			if raw, _ := os.ReadFile(init); !strings.Contains(string(raw), tag) {
+				t.Errorf("初始化段里没有 %s 标记", tag)
+			}
+		})
+	}
+}
+
+// 关键帧太稀切不开时要重新编码，而且编成浏览器要的目标格式，不是原片的编码。
+func TestKeepFallsBackToTarget(t *testing.T) {
+	t.Parallel()
+	m := newTestService(t)
+	src := makeVideo(t, m, "a.mkv", "160x120", 40, "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:keyint=-1:scenecut=0", "-c:a", "ac3")
+	s, err := m.stream(context.Background(), HLSRequest{FileID: 10, Src: src, Target: TargetH264, Copy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.spec.copyVideo || s.spec.target != TargetH264 {
+		t.Errorf("应重新编码成 H.264：%+v", s.spec)
 	}
 }
 

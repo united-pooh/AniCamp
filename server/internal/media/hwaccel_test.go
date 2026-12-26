@@ -24,7 +24,7 @@ func pretendHardware(m *Service) *hwEncoder {
 func TestHardwareArgs(t *testing.T) {
 	info := &ProbeInfo{VideoCodec: "hevc", PixFmt: "yuv420p10le", Width: 1920, Height: 1080, BitrateKbps: 40000, Audio: []Track{{Codec: "flac"}}}
 	c := DefaultTranscodeConfig()
-	soft, err := c.spec(info, "720p", TargetH264, 0)
+	soft, err := c.spec(info, "720p", TargetH264, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func checkHardware(t *testing.T, m *Service, file, target, quality string, wantL
 	}
 	info := *probed
 	info.BitrateKbps = 0 // 不让它因为码率够低就直接复制
-	spec, err := DefaultTranscodeConfig().spec(&info, quality, target, 0)
+	spec, err := DefaultTranscodeConfig().spec(&info, quality, target, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

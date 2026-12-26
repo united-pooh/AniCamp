@@ -190,12 +190,12 @@ export const api = {
 
   fileInfo: (id: number) => req<FileInfo>(`/files/${id}`),
   probe: (id: number) => req<MediaProbe>(`/files/${id}/probe`),
-  hlsStatus: (id: number, o: { audio: number; quality: string; target: string; key: string }) =>
+  hlsStatus: (id: number, o: HLSParams & { key: string }) =>
     req<HLSState>(
-      `/files/${id}/hls-status?${new URLSearchParams({ audio: String(o.audio), q: o.quality, target: o.target, k: o.key })}`,
+      `/files/${id}/hls-status?${new URLSearchParams({ ...hlsQuery(o), k: o.key })}`,
     ),
   /** 只用来记操作日志：画面真正出来时报一次 */
-  played: (id: number, b: { event: 'start' | 'quality' | 'audio'; mode: 'direct' | 'hls'; quality: string; audio: number }) =>
+  played: (id: number, b: { event: 'start' | 'quality' | 'audio'; mode: 'direct' | 'remux' | 'hls'; quality: string; audio: number }) =>
     post<{ ok: boolean }>(`/files/${id}/played`, b),
   episode: (id: number) => req<EpisodeDetail>(`/episodes/${id}`),
   skips: (id: number, duration: number) =>
@@ -232,12 +232,10 @@ export const api = {
 export const personImageUrl = (id: number) => `/api/v1/people/${id}/image`
 export const streamUrl = (fileId: number) => `/api/v1/files/${fileId}/stream`
 /** at 是起播秒数：服务端从那附近开始转，不白转片头。 */
-export const hlsUrl = (fileId: number, o: { audio: number; quality: string; target: string; at: number }) =>
-  `/api/v1/files/${fileId}/hls/index.m3u8?${new URLSearchParams({
-    audio: String(o.audio),
-    q: o.quality,
-    target: o.target,
-    t: o.at.toFixed(1),
-  })}`
+/** copy：这个浏览器解得了原片，画质不用降时只换封装；否则编码成 target。 */
+export type HLSParams = { audio: number; quality: string; target: string; copy: boolean }
+const hlsQuery = (o: HLSParams) => ({ audio: String(o.audio), q: o.quality, target: o.target, copy: o.copy ? '1' : '0' })
+export const hlsUrl = (fileId: number, o: HLSParams & { at: number }) =>
+  `/api/v1/files/${fileId}/hls/index.m3u8?${new URLSearchParams({ ...hlsQuery(o), t: o.at.toFixed(1) })}`
 export const subtitleUrl = (fileId: number, track: string) => `/api/v1/files/${fileId}/subtitles/${track}`
 export const backupUrl = (name: string) => `/api/v1/backups/${encodeURIComponent(name)}`

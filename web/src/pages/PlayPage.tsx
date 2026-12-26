@@ -17,10 +17,13 @@ import {
   AUTO,
   ORIGINAL,
   formatKbps,
+  canReencode,
+  hlsParams,
   initialSource,
   isOriginal,
+  isRemux,
+  keepsVideo,
   modeFor,
-  pickTarget,
   qualityLabel,
   saveQuality,
   streamOf,
@@ -90,6 +93,8 @@ export function PlayPage() {
   const startedAt = useRef(0)
   const skipped = useRef<Set<string>>(new Set())
   const hlsRef = useRef<Hls | null>(null)
+  // 这一路解码出错后，已经让 hls.js 原地恢复过一次
+  const recovered = useRef(false)
   const qualityRef = useRef<HTMLDivElement>(null)
   // 直放已经失败过的文件：之后不管选哪一档都不再试直放
   const directFailed = useRef(0)
@@ -112,6 +117,7 @@ export function PlayPage() {
   const stream = source ? streamOf(source) : ''
   const mode = source?.mode ?? 'direct'
   const audio = source?.audio ?? 0
+  const remux = Boolean(probe && source && isRemux(probe, source))
   const [loading, setLoading] = useState(true)
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState(0)
@@ -180,7 +186,7 @@ export function PlayPage() {
       v.src = streamUrl(id)
       return
     }
-    const url = hlsUrl(id, { audio: source.audio, quality: source.quality, target: pickTarget(probe), at })
+    const url = hlsUrl(id, { ...hlsParams(probe, source), at })
     if (!Hls.isSupported()) {
       v.src = url
       return
@@ -194,14 +200,9 @@ export function PlayPage() {
     })
     hlsRef.current = hls
     hls.on(Hls.Events.LEVEL_LOADED, (_, d) => setStreamKey(new URL(d.details.fragments[0].url).searchParams.get('k') ?? ''))
-    let recovered = false
+    recovered.current = false
     hls.on(Hls.Events.ERROR, (_, err) => {
-      if (!err.fatal) return
-      if (err.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
-        recovered = true
-        hls.recoverMediaError()
-        return
-      }
+      if (!err.fatal || (err.type === Hls.ErrorTypes.MEDIA_ERROR && recoverRef.current())) return
       hls.stopLoad()
       setLoading(false)
       void serverReason(err.frag?.url ?? err.url).then((why) => toast.push(why || `转码播放出错：${err.details}`, 'error'))
@@ -217,9 +218,9 @@ export function PlayPage() {
 
   // 播放信息面板：打开着、而且正在转码播放时才轮询规格与进度
   const { data: hlsState, error: hlsError } = useQuery({
-    queryKey: ['hls-status', id, source?.quality, audio, streamKey],
-    queryFn: () => api.hlsStatus(id, { audio, quality: source?.quality ?? ORIGINAL, target: probe ? pickTarget(probe) : '', key: streamKey }),
-    enabled: info && mode === 'hls' && Boolean(probe),
+    queryKey: ['hls-status', id, stream, streamKey],
+    queryFn: () => api.hlsStatus(id, { ...hlsParams(probe!, source!), key: streamKey }),
+    enabled: info && mode === 'hls' && Boolean(probe && source),
     refetchInterval: 2000,
     retry: false,
   })
@@ -256,13 +257,13 @@ export function PlayPage() {
     playedAs.current = now
     const event = was?.fileId !== now.fileId ? 'start' : was.audio !== now.audio ? 'audio' : 'quality'
     void api
-      .played(now.fileId, { event, mode: now.mode, quality: qualityLabel(probe, now.quality), audio: now.audio })
+      .played(now.fileId, { event, mode: probe && isRemux(probe, now) ? 'remux' : now.mode, quality: qualityLabel(probe, now.quality), audio: now.audio })
       .catch(() => {
         /* 只是日志，记不上不影响播放 */
       })
   }
 
-  const switchSource = (next: Partial<Pick<PlaySource, 'quality' | 'audio'>>) => {
+  const switchSource = (next: Partial<Omit<PlaySource, 'mode'>>) => {
     if (!source) return
     const to = { ...source, ...next }
     to.mode = directFailed.current === id ? 'hls' : modeFor(probe, to.quality, to.audio)
@@ -332,10 +333,32 @@ export function PlayPage() {
   }, [report])
 
   const fallbackToTranscode = () => {
-    toast.push('浏览器不能直接播放这个格式，改用转码播放')
+    toast.push(
+      probe && keepsVideo(probe)
+        ? '浏览器不能直接打开这个文件，改由服务器换个封装再放'
+        : '浏览器不能直接播放这个格式，改用转码播放',
+    )
     directFailed.current = id
     switchSource({})
   }
+
+  /** 浏览器说解得了、实际放不出来：改让服务端重新编码。没有别的办法时返回 false。 */
+  const fallbackToReencode = () => {
+    if (!probe || !source || !canReencode(probe, source)) return false
+    toast.push('原片的画面这个浏览器放不出来，改为重新编码')
+    switchSource({ reencode: true })
+    return true
+  }
+
+  /** HLS 画面解码出错：先让 hls.js 原地恢复一次，再出错就改为重新编码。没有办法时返回 false。 */
+  const recoverMedia = () => {
+    if (!hlsRef.current || recovered.current) return fallbackToReencode()
+    recovered.current = true
+    hlsRef.current.recoverMediaError()
+    return true
+  }
+  const recoverRef = useRef(recoverMedia)
+  recoverRef.current = recoverMedia
 
   const onLoadedMetadata = () => {
     const v = videoRef.current
@@ -346,6 +369,7 @@ export function PlayPage() {
       fallbackToTranscode()
       return
     }
+    if (mode === 'hls' && v.videoWidth === 0 && fallbackToReencode()) return
     if (resumeAt.current) v.currentTime = resumeAt.current
     resumeAt.current = null
   }
@@ -353,7 +377,12 @@ export function PlayPage() {
   const onError = () => {
     if (!videoRef.current?.error) return
     if (mode === 'direct' && probe) fallbackToTranscode()
-    else if (mode === 'direct') {
+    else if (mode === 'hls') {
+      // <video> 自己报的解码错误 hls.js 不会上报，不处理的话画面会一直停着
+      if (recoverMedia()) return
+      setLoading(false)
+      toast.push('画面解码出错，放不下去了：文件可能有损坏', 'error')
+    } else {
       setLoading(false)
       toast.push('浏览器不能直接播放这个格式；服务器上没有 ffmpeg，无法转码', 'error')
     }
@@ -640,7 +669,7 @@ export function PlayPage() {
         {loading && (
           <div className="player__loading" role="status">
             <span className="spinner" aria-hidden />
-            {mode === 'hls' ? '正在转码…' : '正在载入…'}
+            {mode === 'hls' && !remux ? '正在转码…' : '正在载入…'}
           </div>
         )}
 
@@ -671,7 +700,7 @@ export function PlayPage() {
             </div>
             <div className="player__sub">
               {episode ? episodeTitle(episode) : file.logicalName} · {formatBytes(file.sizeBytes)}
-              {mode === 'hls' ? ` · ${qualityName}（转码播放）` : ''}
+              {mode === 'hls' ? ` · ${qualityName}（${remux ? '换封装' : '转码'}播放）` : ''}
             </div>
           </div>
         </div>
@@ -687,7 +716,7 @@ export function PlayPage() {
             <dl className="spec">
               <div className="spec__row">
                 <dt>当前</dt>
-                <dd>{`${qualityName} · ${mode === 'hls' ? '转码播放' : '直接播放原文件'}`}</dd>
+                <dd>{`${qualityName} · ${mode === 'direct' ? '直接播放原文件' : (hlsState ? hlsState.plan.video.action === 'copy' : remux) ? '换封装播放' : '转码播放'}`}</dd>
               </div>
             </dl>
 

@@ -63,7 +63,7 @@ func TestTierKeepsOriginalWhenItFits(t *testing.T) {
 		{"自动", QualityAuto, src("h264", 40000), true, 0, 0},
 	}
 	for _, tc := range cases {
-		s, err := c.spec(tc.info, tc.quality, TargetH264, 0)
+		s, err := c.spec(tc.info, tc.quality, TargetH264, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,8 +74,42 @@ func TestTierKeepsOriginalWhenItFits(t *testing.T) {
 			t.Errorf("%s：保持分辨率的档位不该压低音频：%d", tc.name, s.audioKbps)
 		}
 	}
-	if _, err := c.spec(src("h264", 3000), "8k", TargetH264, 0); err == nil {
+	if _, err := c.spec(src("h264", 3000), "8k", TargetH264, 0, false); err == nil {
 		t.Error("没有的档位应该报错")
+	}
+}
+
+// 浏览器解得了原片时只换封装，不管设置里的目标格式；要降画质、或装不进 MP4 时照旧按目标格式转。
+func TestKeepOriginalVideo(t *testing.T) {
+	src := func(codec, pix string, kbps int) *ProbeInfo {
+		return &ProbeInfo{VideoCodec: codec, PixFmt: pix, Width: 1920, Height: 1080, BitrateKbps: kbps}
+	}
+	cases := []struct {
+		name, quality, target string
+		info                  *ProbeInfo
+		copy                  bool
+		want                  string
+	}{
+		{"HEVC 原画，目标 H.264", QualityOriginal, TargetH264, src("hevc", "yuv420p10le", 3000), true, TargetHEVC},
+		{"H.264 自动，目标 HEVC", QualityAuto, TargetHEVC, src("h264", "yuv420p", 3000), true, TargetH264},
+		{"AV1 原画", "", TargetH264, src("av1", "yuv420p10le", 3000), true, "av1"},
+		{"HEVC 1 Mbps 选 720p：码率没超", "720p", TargetH264, src("hevc", "yuv420p10le", 1000), true, TargetHEVC},
+		{"HEVC 3 Mbps 选 720p：要降", "720p", TargetH264, src("hevc", "yuv420p10le", 3000), false, TargetH264},
+		{"Hi10P 装进去也放不了", QualityOriginal, TargetH264, src("h264", "yuv420p10le", 3000), false, TargetH264},
+		{"MPEG-2", QualityOriginal, TargetHEVC, src("mpeg2video", "yuv420p", 3000), false, TargetHEVC},
+	}
+	c := DefaultTranscodeConfig()
+	for _, tc := range cases {
+		s, err := c.spec(tc.info, tc.quality, tc.target, 0, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.copyVideo != tc.copy || s.target != tc.want {
+			t.Errorf("%s：copy=%v target=%s", tc.name, s.copyVideo, s.target)
+		}
+		if tc.copy && s.audioKbps != c.AudioKbps {
+			t.Errorf("%s：看的是原画，不该压低音频：%d", tc.name, s.audioKbps)
+		}
 	}
 }
 
@@ -89,6 +123,9 @@ func TestCopyOnlyWhenBrowserCanDecode(t *testing.T) {
 		{"hevc", "yuv420p10le", TargetH264, false},
 		{"hevc", "yuv420p10le", TargetHEVC, true},
 		{"av1", "yuv420p", TargetH264, false},
+		{"av1", "yuv420p10le", "av1", true},
+		{"vp9", "yuv444p", "vp9", false},
+		{"mpeg2video", "yuv420p", "mpeg2video", false},
 	}
 	for _, c := range cases {
 		if got := canCopyVideo(&ProbeInfo{VideoCodec: c.codec, PixFmt: c.pix}, c.target); got != c.want {
@@ -215,7 +252,7 @@ func TestPlanMatchesArgs(t *testing.T) {
 		{"480p 转 HEVC", "480p", TargetHEVC, "transcode", "libx265", 480, 1200, 96},
 	}
 	for _, tc := range cases {
-		s, err := c.spec(hevc, tc.quality, tc.target, 1)
+		s, err := c.spec(hevc, tc.quality, tc.target, 1, false)
 		if err != nil {
 			t.Fatal(err)
 		}

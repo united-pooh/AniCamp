@@ -6,6 +6,8 @@ export type PlaySource = {
   /** auto、original 或画质档 id（25m、720p…） */
   quality: string
   audio: number
+  /** 只换封装放不出来，这次要重新编码 */
+  reencode?: boolean
 }
 
 export const AUTO = 'auto'
@@ -24,6 +26,11 @@ const QUALITY_KEY = 'anicamp.quality'
 let testEl: HTMLVideoElement | undefined
 const plays = (mime: string) => (testEl ??= document.createElement('video')).canPlayType(mime) !== ''
 const playsVideo = (codec: string) => plays(`video/${codec === 'vp8' ? 'webm' : 'mp4'}; codecs="${codec}"`)
+/** HLS 分片大多经 MSE 播放，它认的编码可能比 <video> 直接放文件少。 */
+const streamsVideo = (codec: string) => {
+  const mse = (globalThis as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource ?? globalThis.MediaSource
+  return playsVideo(codec) && (!mse || mse.isTypeSupported(`video/mp4; codecs="${codec}"`))
+}
 
 /**
  * 原文件的画面和声音这个浏览器都解得了。声音解不了时浏览器不报错、只是没声，所以认不出的音频也算解不了。
@@ -35,12 +42,35 @@ function canDecode(p: MediaProbe): boolean {
   return !audio || (audio in AUDIO_MIME && plays(AUDIO_MIME[audio]))
 }
 
-/** 设置里选了 HEVC、但这个浏览器解不了时退回 H.264。 */
+/** 要重新编码时编成什么。设置里选了 HEVC、但这个浏览器解不了时退回 H.264。 */
 export function pickTarget(p: MediaProbe): TranscodeTarget {
   if (p.playback.target !== 'hevc') return p.playback.target
-  const codec = p.playback.copyVideo && p.codecString ? p.codecString : 'hvc1.1.6.L120.B0'
-  return playsVideo(codec) ? 'hevc' : 'h264'
+  // 原片就是 HEVC 时服务端会原样发来，得看这一种 HEVC 解不解得了
+  const codec = p.videoCodec === 'hevc' && p.playback.copyVideo && p.codecString ? p.codecString : 'hvc1.1.6.L120.B0'
+  return streamsVideo(codec) ? 'hevc' : 'h264'
 }
+
+/**
+ * 服务端只换封装、视频原样发来就能放：不占服务端的编码能力，画质也没有损失。
+ * 设置里选了「总是转」的格式照旧转成目标格式。
+ */
+export const keepsVideo = (p: MediaProbe) =>
+  p.playback.copyVideo && streamsVideo(p.codecString) && (p.playback.rule !== 'always' || p.videoCodec === pickTarget(p))
+
+/** 走 HLS 时向服务端要哪一种。要降画质的档位，服务端会自己改为重新编码。 */
+export const hlsParams = (p: MediaProbe, s: PlaySource) => ({
+  audio: s.audio,
+  quality: s.quality,
+  target: s.reencode ? ('h264' as const) : pickTarget(p),
+  copy: !s.reencode && keepsVideo(p),
+})
+
+/** 这一路服务端只换封装，不重新编码。 */
+export const isRemux = (p: MediaProbe, s: PlaySource) =>
+  s.mode === 'hls' && hlsParams(p, s).copy && (tierOf(p, s.quality)?.sameAsOriginal ?? true)
+
+/** 原样发来的画面放不出来时，还能不能改成重新编码。原片是 H.264 时服务端仍会原样发，改了也没用。 */
+export const canReencode = (p: MediaProbe, s: PlaySource) => isRemux(p, s) && p.videoCodec !== 'h264'
 
 /** 不挑画质时怎么放：按「设置 → FFmpeg」里这种编码的规则来。 */
 function autoMode(p: MediaProbe): PlaySource['mode'] {
@@ -56,7 +86,7 @@ export const tierOf = (p: MediaProbe | undefined, quality: string): Tier | undef
 
 /** 选这一档看到的就是原画：码率没超，而且不用重新编码。 */
 export const isOriginal = (p: MediaProbe, tier: Tier) =>
-  tier.sameAsOriginal && (p.playback.copyVideo || autoMode(p) === 'direct')
+  tier.sameAsOriginal && (keepsVideo(p) || autoMode(p) === 'direct')
 
 /** 选了某个画质后是直放还是转码。直放只能出第一条音轨，换了音轨就得转。 */
 export function modeFor(p: MediaProbe | undefined, quality: string, audio: number): PlaySource['mode'] {
@@ -76,7 +106,7 @@ export function initialSource(p: MediaProbe | undefined): PlaySource {
 
 /** 两个选择实际放的是不是同一路：是的话换画质不用重新载入。 */
 export const streamOf = (s: PlaySource) =>
-  s.mode === 'direct' ? 'direct' : `hls:${s.quality === AUTO ? ORIGINAL : s.quality}:${s.audio}`
+  s.mode === 'direct' ? 'direct' : `hls:${s.quality === AUTO ? ORIGINAL : s.quality}:${s.audio}${s.reencode ? ':reencode' : ''}`
 
 export function qualityLabel(p: MediaProbe | undefined, quality: string): string {
   const tier = tierOf(p, quality)
