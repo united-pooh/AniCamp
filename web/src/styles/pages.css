@@ -996,12 +996,33 @@ a.credit__link:hover {
   color: var(--on-image-dim);
 }
 
-.player__controls {
+/* 贴在底部：上面是跳过片头片尾的提示，下面是控制条 */
+.player__dock {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  pointer-events: none;
+}
+
+/* 倒计时换成按钮时，两个叠在同一格里交接 */
+.player__prompt {
+  position: relative;
+  z-index: 4; /* 播放信息开着也要点得到「不跳过」 */
+  display: grid;
+  justify-items: end;
+  padding: 0 24px;
+}
+
+.player__prompt > * {
+  grid-area: 1 / 1;
+  pointer-events: auto;
+}
+
+.player__controls {
+  position: relative;
   z-index: 3;
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1141,11 +1162,8 @@ a.credit__link:hover {
   pointer-events: none;
 }
 
-.player__skip {
-  position: absolute;
-  right: 24px;
-  bottom: 132px;
-  z-index: 3;
+.player__skip,
+.player__notice {
   padding: var(--space-3) var(--space-5);
   border-radius: var(--radius-pill);
   background: var(--glass-strong);
@@ -1153,7 +1171,20 @@ a.credit__link:hover {
   color: var(--on-image);
   font-weight: 650;
   backdrop-filter: blur(var(--blur-md));
+}
+
+.player__skip {
   transition: background var(--dur) var(--ease);
+}
+
+/* 自动跳过前的倒计时，和「跳过」按钮在同一个位置 */
+.player__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  padding-right: var(--space-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .player__skip:hover,
