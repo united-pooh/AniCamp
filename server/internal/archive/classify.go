@@ -111,7 +111,7 @@ func Classify(relPath string) Classified {
 	if hasIgnoreDir(clean) || ignoreExt[ext] {
 		return c
 	}
-	// 外挂字幕（E5）：按集号绑到正片，播放时作为字幕轨道；图形字幕（sub/idx/sup）浏览器放不了，仍忽略。
+	// 外挂字幕（E5）：按集号绑到正片，播放时作为字幕轨道；外挂的图形字幕（sub/idx/sup）播放器还不认，仍忽略。
 	if subtitleExt[ext] {
 		switch ext {
 		case ".ass", ".ssa", ".srt", ".vtt":

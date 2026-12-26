@@ -962,6 +962,12 @@ a.credit__link:hover {
   background: var(--black);
 }
 
+.player__pgs {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .player__top {
   position: absolute;
   top: 0;

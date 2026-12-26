@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { api, hlsUrl, streamUrl, subtitleUrl } from '../api/client'
 import type { SkipSegment } from '../api/types'
 import { MediaSpec, codecName } from '../components/MediaSpec'
+import { PgsLayer } from '../components/PgsLayer'
 import { PlayerButton } from '../components/PlayerButton'
 import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
@@ -33,8 +34,9 @@ import type { PlaySource } from '../lib/playback'
 
 const REPORT_INTERVAL = 5000
 
-// 浏览器能转成 WebVTT 的字幕编码；图形字幕（PGS / VobSub）不行
+// 能转成 WebVTT 的字幕编码。PGS 是图，由 PgsLayer 画；VobSub 还放不了
 const TEXT_SUBS = new Set(['ass', 'ssa', 'subrip', 'srt', 'webvtt', 'mov_text', 'text'])
+const PGS = 'hdmv_pgs_subtitle'
 
 type LiveStats = {
   width: number
@@ -47,7 +49,8 @@ type LiveStats = {
   waiting: boolean
 }
 
-type SubOption = { key: string; label: string; src: string }
+/** src：给 `<track>` 的 WebVTT 地址；pgs：内封字幕里的序号，由 PgsLayer 画 */
+type SubOption = { key: string; label: string; src?: string; pgs?: number }
 
 // 分片是现转的，第一个字节可能要等一会儿；服务端自己最多等 60 秒。
 const slowLoad = {
@@ -535,15 +538,15 @@ export function PlayPage() {
     return () => document.removeEventListener('keydown', onKey)
   }, [toggle, seekBy, navigate, panel, info, applyVolume, toggleMute, toggleFullscreen])
 
-  // 字幕：内封（转成 WebVTT）+ 同一版本带的外挂字幕文件（E5）
+  // 字幕：内封（文字的转成 WebVTT，PGS 原样取来画）+ 同一版本带的外挂字幕文件（E5）
   const subs: SubOption[] = useMemo(() => {
     const out: SubOption[] = []
     for (const t of probe?.subtitles ?? []) {
-      if (!TEXT_SUBS.has(t.codec)) continue
+      if (!TEXT_SUBS.has(t.codec) && t.codec !== PGS) continue
       out.push({
         key: `e${t.index}`,
         label: t.title || t.language || `内封字幕 ${t.index + 1}`,
-        src: subtitleUrl(id, `e${t.index}`),
+        ...(t.codec === PGS ? { pgs: t.index } : { src: subtitleUrl(id, `e${t.index}`) }),
       })
     }
     for (const f of data?.subFiles ?? []) {
@@ -553,6 +556,7 @@ export function PlayPage() {
   }, [probe, data, id])
 
   const activeSub = sub ?? pickDefaultSub(subs)
+  const pgsTrack = subs.find((s) => s.key === activeSub)?.pgs
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
@@ -661,10 +665,20 @@ export function PlayPage() {
           }}
           onClick={toggle}
         >
-          {subs.map((s) => (
+          {subs.filter((s) => s.src).map((s) => (
             <track key={`${mode}-${source?.quality}-${audio}-${s.key}`} id={s.key} kind="subtitles" label={s.label} src={s.src} />
           ))}
         </video>
+        {pgsTrack !== undefined && (
+          <PgsLayer
+            fileId={id}
+            track={pgsTrack}
+            pq={probe?.video?.colorTransfer === 'smpte2084'}
+            videoRef={videoRef}
+            position={position}
+            onError={(message) => toast.push(`字幕载入失败：${message}`, 'error')}
+          />
+        )}
 
         {loading && (
           <div className="player__loading" role="status">

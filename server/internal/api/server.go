@@ -187,6 +187,7 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/files/{id}/hls-status", s.auth(http.HandlerFunc(s.handleHLSStatus)))
 	m.Handle("GET /api/v1/files/{id}/hls/{name}", s.auth(http.HandlerFunc(s.handleHLS)))
 	m.Handle("GET /api/v1/files/{id}/subtitles/{track}", s.auth(http.HandlerFunc(s.handleSubtitle)))
+	m.Handle("GET /api/v1/files/{id}/subtitles/{track}/pgs", s.auth(http.HandlerFunc(s.handlePGS)))
 	m.Handle("GET /api/v1/files/{id}/skips", s.auth(http.HandlerFunc(s.handleGetSkips)))
 	s.op("POST /api/v1/files/{id}/played", "开始播放", s.handlePlayed)
 	s.op("POST /api/v1/files/{id}/skips", "标记片头片尾", s.handleSetSkip)

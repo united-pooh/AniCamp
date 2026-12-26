@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -69,6 +70,8 @@ type Service struct {
 
 	keyMu    sync.Mutex
 	keyCache map[string][]float64
+
+	pgsRuns singleflight.Group // 同一段图形字幕同时只取一次
 }
 
 func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir string, tmdbKey func() string) *Service {

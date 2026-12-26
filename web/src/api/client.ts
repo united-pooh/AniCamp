@@ -36,6 +36,9 @@ import type {
   WorkSources,
 } from './types'
 
+import { parsePgs } from '../lib/pgs'
+import type { PgsPart } from '../lib/pgs'
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -238,4 +241,11 @@ const hlsQuery = (o: HLSParams) => ({ audio: String(o.audio), q: o.quality, targ
 export const hlsUrl = (fileId: number, o: HLSParams & { at: number }) =>
   `/api/v1/files/${fileId}/hls/index.m3u8?${new URLSearchParams({ ...hlsQuery(o), t: o.at.toFixed(1) })}`
 export const subtitleUrl = (fileId: number, track: string) => `/api/v1/files/${fileId}/subtitles/${track}`
+/** 内封 PGS 图形字幕在 at 秒附近的一段；能用在哪几秒由服务端定。 */
+export async function loadPgs(fileId: number, track: number, at: number, signal: AbortSignal): Promise<PgsPart> {
+  const res = await fetch(`${subtitleUrl(fileId, `e${track}`)}/pgs?at=${at.toFixed(2)}`, { credentials: 'same-origin', signal })
+  if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`)
+  const frames = parsePgs(await res.arrayBuffer())
+  return { start: Number(res.headers.get('X-Part-Start')), end: Number(res.headers.get('X-Part-End')), frames }
+}
 export const backupUrl = (name: string) => `/api/v1/backups/${encodeURIComponent(name)}`
