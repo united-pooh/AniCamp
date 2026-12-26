@@ -129,6 +129,36 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	}{info, s.media.PlaybackOptions(info)})
 }
 
+// handlePreview 返回进度条预览图：第 n 张对应片子里的哪一段，由探测结果里的 previewStep 决定。
+func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 0 {
+		writeErr(w, http.StatusBadRequest, "预览图序号无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	p, err := s.media.Preview(r.Context(), full, n)
+	if err != nil {
+		code := http.StatusUnprocessableEntity
+		if errors.Is(err, media.ErrNoPreview) {
+			code = http.StatusNotFound
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeFile(w, r, p)
+}
+
 func hlsRequest(r *http.Request, id int64, full string) media.HLSRequest {
 	q := r.URL.Query()
 	audio, _ := strconv.Atoi(q.Get("audio"))

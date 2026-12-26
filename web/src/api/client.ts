@@ -240,6 +240,8 @@ export type HLSParams = { audio: number; quality: string; target: string; copy: 
 const hlsQuery = (o: HLSParams) => ({ audio: String(o.audio), q: o.quality, target: o.target, copy: o.copy ? '1' : '0' })
 export const hlsUrl = (fileId: number, o: HLSParams & { at: number }) =>
   `/api/v1/files/${fileId}/hls/index.m3u8?${new URLSearchParams({ ...hlsQuery(o), t: o.at.toFixed(1) })}`
+/** 进度条预览图：第 n 张，每张管多少秒见探测结果的 previewStep */
+export const previewUrl = (fileId: number, n: number) => `/api/v1/files/${fileId}/previews/${n}`
 export const subtitleUrl = (fileId: number, track: string) => `/api/v1/files/${fileId}/subtitles/${track}`
 /** 内封 PGS 图形字幕在 at 秒附近的一段；能用在哪几秒由服务端定。 */
 export async function loadPgs(fileId: number, track: number, at: number, signal: AbortSignal): Promise<PgsPart> {

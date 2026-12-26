@@ -447,6 +447,8 @@ export type MediaProbe = {
     qualities: { id: string; height: number; videoKbps: number; sameAsOriginal: boolean }[]
     /** 视频能原样装进 MP4：浏览器解得了的话只换封装，不重新编码 */
     copyVideo: boolean
+    /** 进度条预览图每隔多少秒一张；0 = 没有 */
+    previewStep: number
   }
 }
 

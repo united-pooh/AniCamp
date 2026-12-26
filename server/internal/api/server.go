@@ -184,6 +184,7 @@ func (s *Server) routes() {
 	s.op("DELETE /api/v1/files/{id}", "删除文件版本", s.handleDeleteFile)
 	m.Handle("GET /api/v1/files/{id}/stream", s.auth(http.HandlerFunc(s.handleStream)))
 	m.Handle("GET /api/v1/files/{id}/probe", s.auth(http.HandlerFunc(s.handleProbe)))
+	m.Handle("GET /api/v1/files/{id}/previews/{n}", s.auth(http.HandlerFunc(s.handlePreview)))
 	m.Handle("GET /api/v1/files/{id}/hls-status", s.auth(http.HandlerFunc(s.handleHLSStatus)))
 	m.Handle("GET /api/v1/files/{id}/hls/{name}", s.auth(http.HandlerFunc(s.handleHLS)))
 	m.Handle("GET /api/v1/files/{id}/subtitles/{track}", s.auth(http.HandlerFunc(s.handleSubtitle)))
