@@ -68,7 +68,7 @@ func (m *Service) SkipsFor(ctx context.Context, f *store.File, path string, work
 			all, _ = m.st.ListSkips(f.ID)
 		}
 	}
-	if !has[store.SkipFingerprint] && m.fpcalc != "" && m.ffmpeg != "" {
+	if m.fpcalc != "" && m.ffmpeg != "" && (fingerprintLen(all, "op") < fpFullLen || fingerprintLen(all, "ed") < fpFullLen) {
 		m.startFingerprint(f.ID)
 	}
 	return ResolveSkips(all), nil
@@ -121,13 +121,43 @@ func (m *Service) fetchAniSkip(ctx context.Context, malID int64, ep int, duratio
 	return out, nil
 }
 
-// ---- 本地音频指纹检测：同作品同字幕组两集比对重复片段 ----
+// ---- 本地音频指纹检测：和同作品的其它集比对，找重复片段 ----
 
 const (
-	fpWindow  = 360.0 // 片头在前 6 分钟、片尾在后 6 分钟里找
-	fpItemSec = 0.1238
-	fpMinLen  = 15.0 // 至少 15 秒的重复才算 OP / ED
+	fpWindow   = 360.0 // 片头在前 6 分钟、片尾在后 6 分钟里找
+	fpItemSec  = 0.1238
+	fpMinLen   = 15.0  // 泡面番的 OP / ED 至少 15 秒
+	fpLongEp   = 900.0 // 超过 15 分钟算正常长度的一集
+	fpMinLong  = 40.0  // 正常长度的一集至少 40 秒：预告、转场的配乐也会重复，但一般不超过 30 秒
+	fpFullLen  = 80.0  // 完整的 OP / ED 约 90 秒，找到这么长的就不再往下比
+	fpMaxLen   = 180.0 // 重复得太长，多半是同一集的另一个版本或回顾，不是 OP / ED
+	fpMaxPeers = 12    // 最多和最近的 12 集比（约一季）；没有片头的集不会把长篇全比一遍
 )
+
+// fpTrack 是一集开头或结尾那段音频的指纹；start 是这段从第几秒开始，dur 是整集片长。
+type fpTrack struct {
+	start, dur float64
+	items      []uint32
+}
+
+// fpRange 返回去哪一段找片头 / 片尾。短片只看各自那一半，不然两段重叠，片头会同时被当成片尾。
+func fpRange(kind string, dur float64) (start, length float64) {
+	length = math.Min(fpWindow, dur/2)
+	if kind == "ed" {
+		start = dur - length
+	}
+	return start, length
+}
+
+// fingerprintLen 返回指纹检测已经找到的片头 / 片尾有多长，没有就是 0。
+func fingerprintLen(all []store.SkipSegment, kind string) float64 {
+	for _, sg := range all {
+		if sg.Source == store.SkipFingerprint && sg.Kind == kind {
+			return sg.EndSec - sg.StartSec
+		}
+	}
+	return 0
+}
 
 func (m *Service) startFingerprint(fileID int64) {
 	m.mu.Lock()
@@ -152,46 +182,105 @@ func (m *Service) startFingerprint(fileID int64) {
 }
 
 func (m *Service) fingerprintFile(ctx context.Context, fileID int64) error {
-	sibs, err := m.st.SiblingFiles(fileID)
-	if err != nil || len(sibs) == 0 {
-		return err
-	}
-	pathA, durA, err := m.fileInfo(ctx, fileID)
+	return m.comparePeers(ctx, fileID, func(id int64, kind string) (fpTrack, error) {
+		path, dur, err := m.fileInfo(ctx, id)
+		if err != nil {
+			return fpTrack{}, err
+		}
+		if dur <= 0 {
+			return fpTrack{}, fmt.Errorf("读不出片长")
+		}
+		start, length := fpRange(kind, dur)
+		items, err := m.fingerprint(ctx, path, start, length)
+		return fpTrack{start: start, dur: dur, items: items}, err
+	})
+}
+
+// comparePeers 片头、片尾分开找：哪个还没找全，就继续和下一集比，直到找到完整的一段或者比完。
+// 只比对一集不够：那一集可能没放片头，或者碰巧只有一小段配乐相同。
+func (m *Service) comparePeers(ctx context.Context, fileID int64, load func(id int64, kind string) (fpTrack, error)) error {
+	peers, err := m.st.PeerFiles(fileID)
 	if err != nil {
 		return err
 	}
-	for _, sib := range sibs {
-		pathB, durB, err := m.fileInfo(ctx, sib.ID)
-		if err != nil {
-			continue
-		}
-		found := false
-		for _, kind := range []string{"op", "ed"} {
-			startA, startB := 0.0, 0.0
-			if kind == "ed" {
-				startA, startB = math.Max(0, durA-fpWindow), math.Max(0, durB-fpWindow)
-			}
-			fa, err := m.fingerprint(ctx, pathA, startA)
-			if err != nil {
-				return err
-			}
-			fb, err := m.fingerprint(ctx, pathB, startB)
-			if err != nil {
-				continue
-			}
-			segA, segB, ok := CommonSegment(fa, fb)
-			if !ok {
-				continue
-			}
-			found = true
-			_ = m.st.UpsertSkip(store.SkipSegment{FileID: fileID, Kind: kind, StartSec: startA + segA[0], EndSec: startA + segA[1], Source: store.SkipFingerprint})
-			_ = m.st.UpsertSkip(store.SkipSegment{FileID: sib.ID, Kind: kind, StartSec: startB + segB[0], EndSec: startB + segB[1], Source: store.SkipFingerprint})
-		}
-		if found {
-			return nil
+	for _, kind := range []string{"op", "ed"} {
+		if err := m.compareKind(ctx, fileID, kind, peers, load); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (m *Service) compareKind(ctx context.Context, fileID int64, kind string, peers []store.File, load func(id int64, kind string) (fpTrack, error)) error {
+	all, err := m.st.ListSkips(fileID)
+	if err != nil {
+		return err
+	}
+	compared, err := m.st.ComparedPeers(fileID, kind)
+	if err != nil {
+		return err
+	}
+	best := fingerprintLen(all, kind)
+	var own *fpTrack
+	n := 0
+	for _, peer := range peers {
+		if best >= fpFullLen || n >= fpMaxPeers {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if compared[peer.ID] {
+			n++
+			continue
+		}
+		other, err := load(peer.ID, kind)
+		if err != nil {
+			continue // 文件不在或读不出来：不算比过，下次再试
+		}
+		if own == nil {
+			t, err := load(fileID, kind)
+			if err != nil {
+				return err
+			}
+			own = &t
+		}
+		n++
+		segA, segB, ok := CommonSegment(own.items, other.items)
+		if length := segA[1] - segA[0]; ok && isSkipLen(length, math.Max(own.dur, other.dur)) {
+			best = math.Max(best, length)
+			if err := m.saveFingerprint(fileID, kind, own.start, segA); err != nil {
+				return err
+			}
+			if err := m.saveFingerprint(peer.ID, kind, other.start, segB); err != nil {
+				return err
+			}
+		}
+		if err := m.st.MarkCompared(fileID, peer.ID, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isSkipLen 判断重复片段的长度像不像 OP / ED；dur 是片长。
+func isSkipLen(length, dur float64) bool {
+	if dur > fpLongEp {
+		return length >= fpMinLong && length <= fpMaxLen
+	}
+	return length >= fpMinLen && length <= fpMaxLen
+}
+
+// saveFingerprint 存下找到的区间；已经有差不多长或更长的就不动。
+func (m *Service) saveFingerprint(fileID int64, kind string, start float64, seg [2]float64) error {
+	all, err := m.st.ListSkips(fileID)
+	if err != nil {
+		return err
+	}
+	if seg[1]-seg[0] <= fingerprintLen(all, kind)+5 {
+		return nil
+	}
+	return m.st.UpsertSkip(store.SkipSegment{FileID: fileID, Kind: kind, StartSec: start + seg[0], EndSec: start + seg[1], Source: store.SkipFingerprint})
 }
 
 func (m *Service) fileInfo(ctx context.Context, fileID int64) (string, float64, error) {
@@ -208,7 +297,7 @@ func (m *Service) fileInfo(ctx context.Context, fileID int64) (string, float64, 
 }
 
 // fingerprint 截一段音频算 chromaprint 原始指纹（fpcalc -raw）。
-func (m *Service) fingerprint(ctx context.Context, src string, start float64) ([]uint32, error) {
+func (m *Service) fingerprint(ctx context.Context, src string, start, length float64) ([]uint32, error) {
 	tmp, err := os.CreateTemp("", "anicamp-fp-*.wav")
 	if err != nil {
 		return nil, err
@@ -216,7 +305,7 @@ func (m *Service) fingerprint(ctx context.Context, src string, start float64) ([
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 	cut := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-ss", strconv.FormatFloat(start, 'f', 2, 64), "-i", src,
-		"-t", strconv.FormatFloat(fpWindow, 'f', 0, 64), "-vn", "-ac", "1", "-ar", "11025", "-y", tmp.Name())
+		"-t", strconv.FormatFloat(length, 'f', 2, 64), "-vn", "-ac", "1", "-ar", "11025", "-y", tmp.Name())
 	if out, err := cut.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("截取音频失败：%v %s", err, out)
 	}

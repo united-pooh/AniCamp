@@ -206,6 +206,16 @@ var migrations = [][]string{
 	{
 		`ALTER TABLE tasks ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0`,
 	},
+	// 哪两个文件比对过片头 / 片尾指纹（D23）：没有片头的集不用每次打开都重算，有新集入库时只比新的。
+	{
+		`CREATE TABLE IF NOT EXISTS skip_compares (
+		   file_a INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+		   file_b INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+		   kind   TEXT NOT NULL,
+		   PRIMARY KEY (file_a, file_b, kind)
+		 )`,
+		`CREATE INDEX IF NOT EXISTS idx_skip_compares_b ON skip_compares(file_b)`,
+	},
 }
 
 const schema = `
