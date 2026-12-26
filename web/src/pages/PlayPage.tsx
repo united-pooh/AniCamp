@@ -180,6 +180,9 @@ export function PlayPage() {
         toast.push(`已从 ${formatDuration(at)} 继续`)
       }
     }
+    // 换集后 <video> 是新建的，音量要重新设上
+    v.volume = volume
+    v.muted = muted
     v.autoplay = !keepPaused.current
     keepPaused.current = false
     startedAt.current = at
