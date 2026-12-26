@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
@@ -37,6 +38,8 @@ var (
 	ErrNoSegment = errors.New("转码没有产出这一段（源文件可能不完整）")
 	// ErrStaleStream 表示播放列表是旧的（服务端重启过，且文件或转码设置变了）。
 	ErrStaleStream = errors.New("文件或转码设置变了，请重新载入")
+	// ErrHardwareBroke 表示显卡转到一半出错：已经交出去的分片和 CPU 转的拼不上，只能重新载入。
+	ErrHardwareBroke = errors.New("显卡转码中途出错，这个文件已改用 CPU 转码，请重新载入")
 	// ErrTranscodeSlow 表示等太久。
 	ErrTranscodeSlow = errors.New("转码太慢，等不到这一段：换低一档画质，或在「设置 → FFmpeg」里把编码速度调快")
 )
@@ -54,6 +57,7 @@ type HLSRequest struct {
 
 type hlsStream struct {
 	key      string
+	softKey  string // 显卡转不了时，换成 CPU 转的那一路的键
 	fileID   int64
 	src, dir string
 	spec     encodeSpec
@@ -186,8 +190,14 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 		bounds = evenBounds(duration)
 	}
 
-	hash := shortHash(fmt.Sprintf("%s|%d|%d|%s", req.Src, st.Size(), st.ModTime().UnixNano(), spec.signature()))
-	key := fmt.Sprintf("%d-%s", req.FileID, hash)
+	if !spec.copyVideo {
+		spec.hw = m.hardwareFor(cfg, info, spec.target, req.Src)
+	}
+
+	keyFor := func(spec encodeSpec) string {
+		return fmt.Sprintf("%d-%s", req.FileID, shortHash(fmt.Sprintf("%s|%d|%d|%s", req.Src, st.Size(), st.ModTime().UnixNano(), spec.signature())))
+	}
+	key := keyFor(spec)
 
 	if req.Key != "" && req.Key != key {
 		return nil, ErrStaleStream
@@ -199,8 +209,39 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 		return s, nil
 	}
 	s := &hlsStream{key: key, fileID: req.FileID, src: req.Src, dir: filepath.Join(m.hlsRoot(), key), spec: spec, bounds: bounds, keys: keys, duration: duration}
+	if spec.hw != nil {
+		soft := spec
+		soft.hw = nil
+		s.softKey = keyFor(soft)
+	}
 	m.hls[key] = s
 	return s, nil
+}
+
+// useSoftware 在显卡转 s 失败后换成 CPU 转的那一路。播放器手里的地址不变：旧的键也指到新的一路上。
+// 已经交出过初始化段的不能换，两种编码器写的参数不一样，拼起来放不了。
+func (m *Service) useSoftware(s *hlsStream, cause error) (*hlsStream, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if now := m.hls[s.key]; now != nil && now != s {
+		return now, nil // 同时在等的另一个请求已经换好了
+	}
+	if !m.hwFailed[s.src] {
+		m.hwFailed[s.src] = true
+		logx.L("media").Warn("显卡转码失败，改用 CPU", "fileId", s.fileID, "encoder", s.spec.hw.name, "err", cause)
+	}
+	if fileExists(filepath.Join(s.dir, hlsInitName)) {
+		return nil, ErrHardwareBroke
+	}
+	soft := m.hls[s.softKey]
+	if soft == nil {
+		spec := s.spec
+		spec.hw = nil
+		soft = &hlsStream{key: s.softKey, fileID: s.fileID, src: s.src, dir: filepath.Join(m.hlsRoot(), s.softKey), spec: spec, bounds: s.bounds, keys: s.keys, duration: s.duration}
+		m.hls[s.softKey] = soft
+	}
+	m.hls[s.key] = soft
+	return soft, nil
 }
 
 // HLSPlaylist 生成覆盖整片的播放列表。at 是打算从第几秒开始放：初始化段会从那附近转起，不白转片头。
@@ -248,7 +289,7 @@ func (m *Service) HLSInit(ctx context.Context, req HLSRequest, at int) (string, 
 	if err != nil {
 		return "", err
 	}
-	return m.waitFor(ctx, s, min(max(at, 0), len(s.bounds)-1), filepath.Join(s.dir, hlsInitName))
+	return m.waitFor(ctx, s, min(max(at, 0), len(s.bounds)-1), hlsInitName)
 }
 
 // HLSSegment 返回第 n 个分片，没有就现转。
@@ -260,10 +301,10 @@ func (m *Service) HLSSegment(ctx context.Context, req HLSRequest, n int) (string
 	if n < 0 || n >= len(s.bounds) {
 		return "", ErrNoSegment
 	}
-	return m.waitFor(ctx, s, n, filepath.Join(s.dir, segName(n)))
+	return m.waitFor(ctx, s, n, segName(n))
 }
 
-func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target string) (string, error) {
+func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, hlsWait)
 	defer cancel()
 	ctx, span := trace.Start(ctx, "等 ffmpeg 转出分片", "segment", n)
@@ -273,6 +314,7 @@ func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target strin
 	s.mu.Unlock()
 
 	var mine *hlsRun // 负责转 n 的那次 ffmpeg
+	target := filepath.Join(s.dir, name)
 	for {
 		var moved <-chan struct{}
 		if mine != nil {
@@ -286,6 +328,13 @@ func (m *Service) waitFor(ctx context.Context, s *hlsStream, n int, target strin
 		if mine != nil && !mine.active() {
 			if fileExists(target) {
 				continue
+			}
+			if mine.err != nil && s.spec.hw != nil {
+				soft, err := m.useSoftware(s, mine.err)
+				if err != nil {
+					return "", err
+				}
+				return m.waitFor(ctx, soft, n, name)
 			}
 			if mine.err != nil {
 				return "", mine.err
@@ -349,14 +398,14 @@ func (m *Service) stopOtherRuns(keep *hlsStream) {
 	}
 	var others []live
 	m.mu.Lock()
-	streams := make([]*hlsStream, 0, len(m.hls))
+	streams := make(map[*hlsStream]bool, len(m.hls)) // 改用 CPU 的那一路有两个键，只能算一次
 	for _, s := range m.hls {
 		if s != keep {
-			streams = append(streams, s)
+			streams[s] = true
 		}
 	}
 	m.mu.Unlock()
-	for _, s := range streams {
+	for s := range streams {
 		s.mu.Lock()
 		if s.run != nil && s.run.active() {
 			if s.fileID == keep.fileID {

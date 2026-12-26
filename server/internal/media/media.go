@@ -62,6 +62,11 @@ type Service struct {
 	runMu   sync.Mutex // 启动 / 停掉 ffmpeg 时持有
 	pruneMu sync.Mutex
 
+	hwOnce     sync.Once // 试一次显卡能不能用
+	hwEncoders map[string]*hwEncoder
+	hwReason   string
+	hwFailed   map[string]bool // 硬件转失败过的文件，之后用 CPU 转（mu 保护）
+
 	keyMu    sync.Mutex
 	keyCache map[string][]float64
 }
@@ -71,7 +76,7 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		st: st, hub: hub, status: status, cacheDir: cacheDir, tmdbKey: tmdbKey,
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
 		probes: map[string]*ProbeInfo{}, hls: map[string]*hlsStream{}, coverLocks: map[int64]*sync.Mutex{},
-		keyCache: map[string][]float64{},
+		keyCache: map[string][]float64{}, hwFailed: map[string]bool{},
 		tmdbAPI:  "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
 	}
 	m.ffmpeg, m.ffprobe, m.fpcalc = findTool("ffmpeg"), findTool("ffprobe"), findTool("fpcalc")

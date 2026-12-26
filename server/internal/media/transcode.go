@@ -49,6 +49,7 @@ type TranscodeConfig struct {
 	Qualities      []Quality         `json:"qualities"`
 	Preset         string            `json:"preset"`
 	Threads        int               `json:"threads"` // 0 = 由 ffmpeg 决定
+	Hwaccel        string            `json:"hwaccel"` // auto = 有能用的显卡就用；off = 只用 CPU
 	AudioKbps      int               `json:"audioKbps"`
 	CacheLimitGB   int               `json:"cacheLimitGB"`
 }
@@ -70,7 +71,7 @@ func DefaultTranscodeConfig() TranscodeConfig {
 			{ID: "480p", Height: 480, VideoKbps: 1200, Enabled: true},
 			{ID: "360p", Height: 360, VideoKbps: 600, Enabled: true},
 		},
-		Preset: "veryfast", AudioKbps: 192, CacheLimitGB: 20,
+		Preset: "veryfast", Hwaccel: HwaccelAuto, AudioKbps: 192, CacheLimitGB: 20,
 	}
 }
 
@@ -85,6 +86,9 @@ func (c TranscodeConfig) WithDefaults() TranscodeConfig {
 	}
 	if c.Preset == "" {
 		c.Preset = d.Preset
+	}
+	if c.Hwaccel == "" {
+		c.Hwaccel = d.Hwaccel
 	}
 	if c.AudioKbps == 0 {
 		c.AudioKbps = d.AudioKbps
@@ -140,6 +144,9 @@ func (c TranscodeConfig) Validate() error {
 	}
 	if !okPreset {
 		return errors.New("编码速度无效")
+	}
+	if c.Hwaccel != HwaccelAuto && c.Hwaccel != HwaccelOff {
+		return errors.New("硬件加速只能选自动或关闭")
 	}
 	if c.Threads < 0 || c.Threads > 128 {
 		return errors.New("CPU 线程数要在 0–128 之间")
@@ -248,6 +255,7 @@ type encodeSpec struct {
 	audio     int
 	preset    string
 	threads   int
+	hw        *hwEncoder // nil = 用 CPU
 }
 
 // spec 由画质和配置得出编码参数；没有这一档时报错。
@@ -284,6 +292,9 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 }
 
 func (s encodeSpec) encoder() string {
+	if s.hw != nil {
+		return s.hw.name
+	}
 	if s.target == TargetHEVC {
 		return "libx265"
 	}
@@ -318,14 +329,24 @@ func (s encodeSpec) args(src string, start float64) []string {
 		}
 		args = append(args, "-ss", sec(seek))
 	}
+	if s.hw != nil {
+		args = append(args, s.hw.decodeArgs()...)
+	}
 	args = append(args, "-i", src, "-map", "0:v:0", "-map", fmt.Sprintf("0:a:%d?", s.audio), "-sn", "-dn",
 		"-map_metadata", "-1", "-map_chapters", "-1")
-	if s.copyVideo {
+	keyframes := fmt.Sprintf("expr:gte(t,n_forced*%g)", segmentSeconds)
+	switch {
+	case s.copyVideo:
 		args = append(args, "-c:v", "copy")
-	} else {
+	case s.hw != nil:
+		args = append(args, "-vf", hwUpload+","+s.filter(), "-force_key_frames", keyframes)
+		args = append(args, s.hw.encodeArgs(s.crf(), s.videoKbps)...)
+		if s.target == TargetH264 {
+			args = append(args, "-profile:v", "high")
+		}
+	default:
 		args = append(args, "-vf", s.filter(), "-preset", s.preset, "-pix_fmt", encodePixFmt,
-			"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", segmentSeconds), "-forced-idr", "1",
-			"-c:v", s.encoder())
+			"-force_key_frames", keyframes, "-forced-idr", "1", "-c:v", s.encoder())
 		if s.target == TargetHEVC {
 			x265 := "log-level=error:open-gop=0"
 			if s.threads > 0 {
@@ -357,17 +378,24 @@ func (s encodeSpec) args(src string, start float64) []string {
 
 // filter 把画面等比缩进画框里，宽高取偶数（H.264 要求）；只用老版本 ffmpeg 也认的写法。
 func (s encodeSpec) filter() string {
+	scale, format := "scale", ""
+	if s.hw != nil {
+		scale, format = "scale_vaapi", ":format=nv12" // 10bit 在这一步转成 8bit。别加 out_range：Intel 驱动只改标签不换算像素，全范围的片子颜色会错
+	}
 	if s.height == 0 {
-		return "scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2"
+		return scale + "=w=trunc(iw/2)*2:h=trunc(ih/2)*2" + format
 	}
 	ratio := fmt.Sprintf("min(1,min(%d/iw,%d/ih))", boxWidth(s.height), s.height)
-	return fmt.Sprintf("scale=w='round(iw*%s/2)*2':h='round(ih*%s/2)*2'", ratio, ratio)
+	return fmt.Sprintf("%s=w='round(iw*%s/2)*2':h='round(ih*%s/2)*2'%s", scale, ratio, ratio, format)
 }
 
 // signature 进缓存目录名：参数或分片长度变了就用新目录，不会放出旧参数的分片。
 func (s encodeSpec) signature() string {
 	if s.copyVideo {
 		return fmt.Sprintf("copy-%s-a%d-%d-s%g", s.target, s.audio, s.audioKbps, segmentSeconds)
+	}
+	if s.hw != nil {
+		return fmt.Sprintf("%s-h%d-v%d-a%d-%d-%s-%s-s%g", s.target, s.height, s.videoKbps, s.audio, s.audioKbps, s.hw.name, s.hw.capped, segmentSeconds)
 	}
 	return fmt.Sprintf("%s-h%d-v%d-a%d-%d-%s-s%g", s.target, s.height, s.videoKbps, s.audio, s.audioKbps, s.preset, segmentSeconds)
 }
@@ -379,7 +407,9 @@ type TranscodePlan struct {
 		Action  string `json:"action"` // copy = 只换封装；transcode = 重新编码
 		Encoder string `json:"encoder"`
 		Preset  string `json:"preset"`
-		CRF     int    `json:"crf"`
+		CRF     int    `json:"crf"`     // 硬件编码时是 QP / 画质值，数值意义相近
+		// Hardware：由显卡编码（解码也尽量用显卡）
+		Hardware bool `json:"hardware"`
 		PixFmt  string `json:"pixFmt"`
 		Height  int    `json:"height"`  // 0 = 分辨率不变
 		MaxKbps int    `json:"maxKbps"` // 0 = 不设上限
@@ -400,6 +430,9 @@ func (s encodeSpec) plan(info *ProbeInfo) TranscodePlan {
 	if !s.copyVideo {
 		p.Video.Action, p.Video.Encoder, p.Video.Preset, p.Video.CRF = "transcode", s.encoder(), s.preset, s.crf()
 		p.Video.PixFmt, p.Video.Height, p.Video.MaxKbps = encodePixFmt, s.height, s.videoKbps
+		if s.hw != nil {
+			p.Video.Hardware, p.Video.Preset = true, "" // 编码速度只对 CPU 编码有意义
+		}
 	}
 	p.Audio.Codec, p.Audio.Channels, p.Audio.BitRate, p.Audio.SourceTrack = "aac", 2, s.audioKbps*1000, s.audio
 	if s.audio < len(info.Audio) {
@@ -479,11 +512,12 @@ type FFmpegStatus struct {
 	Probe    string          `json:"probe"`
 	Version  string          `json:"version"`
 	Encoders map[string]bool `json:"encoders"`
+	Hardware HardwareStatus  `json:"hardware"`
 }
 
 // FFmpegStatus 报告 ffmpeg 版本和两种目标格式需要的编码器在不在。
 func (m *Service) FFmpegStatus(ctx context.Context) FFmpegStatus {
-	st := FFmpegStatus{Path: m.ffmpeg, Probe: m.ffprobe, Encoders: map[string]bool{TargetH264: false, TargetHEVC: false}}
+	st := FFmpegStatus{Path: m.ffmpeg, Probe: m.ffprobe, Encoders: map[string]bool{TargetH264: false, TargetHEVC: false}, Hardware: m.HardwareStatus()}
 	if m.ffmpeg == "" {
 		return st
 	}
