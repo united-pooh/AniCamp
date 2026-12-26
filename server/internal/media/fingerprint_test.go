@@ -33,6 +33,15 @@ func makeEpisode(t *testing.T, dir string, n int) string {
 	return out
 }
 
+// waitFingerprint 等这个文件的后台指纹检测跑完。
+func waitFingerprint(m *Service, fileID int64, deadline time.Time) {
+	for running := true; running && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		m.mu.Lock()
+		running = m.fpRunning[fileID]
+		m.mu.Unlock()
+	}
+}
+
 // D23 端到端：同作品同字幕组的两集 → 播放时查跳过区间 → 后台用真实 fpcalc 做指纹比对 → 两集都写回片头区间。
 func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("fpcalc"); err != nil {
@@ -88,6 +97,13 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+	// 等后台把片尾也比完：两集没有相同的片尾，片头不能又被当成片尾
+	waitFingerprint(m, files[0], deadline)
+	for _, fid := range files {
+		if all, _ := st.ListSkips(fid); fingerprintLen(all, "ed") > 0 {
+			t.Errorf("不该有片尾：%+v", all)
+		}
+	}
 	if opA == nil || opB == nil {
 		t.Fatalf("指纹检测没写回片头区间：A=%v B=%v", opA, opB)
 	}
@@ -102,4 +118,5 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 	if err != nil || len(segs) == 0 || segs[0].Source != store.SkipFingerprint {
 		t.Fatalf("resolved = %+v %v", segs, err)
 	}
+	waitFingerprint(m, files[0], deadline) // 关库之前等后台收尾
 }
