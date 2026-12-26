@@ -333,6 +333,41 @@ func (s *Server) handleSubtitle(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, p)
 }
 
+// handlePGS 取内封 PGS 图形字幕在 at 秒附近的一段（.sup 原始数据），由网页解码。
+// 这一段能用在哪几秒写在响应头里，网页据此决定什么时候取下一段。
+func (s *Server) handlePGS(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	num, embedded := strings.CutPrefix(r.PathValue("track"), "e")
+	index, err := strconv.Atoi(num)
+	if !embedded || err != nil || index < 0 {
+		writeErr(w, http.StatusBadRequest, "字幕轨道无效")
+		return
+	}
+	at, err := strconv.ParseFloat(r.URL.Query().Get("at"), 64)
+	if err != nil || !(at >= 0 && at < 1e6) {
+		writeErr(w, http.StatusBadRequest, "播放位置无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	part, err := s.media.PGS(r.Context(), full, index, at)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Part-Start", strconv.FormatFloat(part.Start, 'f', -1, 64))
+	w.Header().Set("X-Part-End", strconv.FormatFloat(part.End, 'f', -1, 64))
+	http.ServeFile(w, r, part.File)
+}
+
 // ---- D23 / E4 跳过片头片尾 ----
 
 func (s *Server) handleGetSkips(w http.ResponseWriter, r *http.Request) {
