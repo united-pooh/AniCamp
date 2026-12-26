@@ -445,6 +445,7 @@ export type MediaProbe = {
     defaultQuality: string
     /** 每一档的意思是「不超过这个码率」；height 0 = 保持原分辨率 */
     qualities: { id: string; height: number; videoKbps: number; sameAsOriginal: boolean }[]
+    /** 视频能原样装进 MP4：浏览器解得了的话只换封装，不重新编码 */
     copyVideo: boolean
   }
 }

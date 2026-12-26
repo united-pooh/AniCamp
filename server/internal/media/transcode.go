@@ -197,7 +197,7 @@ type PlaybackOptions struct {
 	Target         string          `json:"target"`
 	DefaultQuality string          `json:"defaultQuality"`
 	Qualities      []QualityOption `json:"qualities"`
-	// CopyVideo：转成目标格式时视频不用重新编码，只换封装（快、无损）
+	// CopyVideo：视频能原样装进 MP4，浏览器解得了的话不用重新编码，只换封装（快、无损）
 	CopyVideo bool `json:"copyVideo"`
 }
 
@@ -205,7 +205,7 @@ func (m *Service) PlaybackOptions(info *ProbeInfo) PlaybackOptions {
 	c := m.TranscodeConfig()
 	return PlaybackOptions{
 		Rule: c.Rules[SourceFormat(info.VideoCodec)], Target: c.Target, DefaultQuality: c.DefaultQuality,
-		Qualities: c.optionsFor(info), CopyVideo: canCopyVideo(info, c.Target),
+		Qualities: c.optionsFor(info), CopyVideo: canCopyVideo(info, info.VideoCodec),
 	}
 }
 
@@ -223,13 +223,14 @@ func (c TranscodeConfig) optionsFor(info *ProbeInfo) []QualityOption {
 // boxWidth 是某一档 16:9 画框的宽（1920x800 这种宽幅片按画框缩，不按高度缩）。
 func boxWidth(height int) int { return (height*16/9 + 1) / 2 * 2 }
 
-// canCopyVideo：视频已经是目标编码且浏览器能解（H.264 必须是 8bit 4:2:0，Hi10P 浏览器放不了）。
+// canCopyVideo：视频已经是 target 这种编码，能原样装进 MP4，而且有浏览器解得了（H.264 必须是 8bit 4:2:0，Hi10P 浏览器放不了）。
+// AV1 / VP9 不是转码目标，只会原样装进去。
 func canCopyVideo(info *ProbeInfo, target string) bool {
 	switch target {
 	case TargetH264:
 		return info.VideoCodec == "h264" && (info.PixFmt == "yuv420p" || info.PixFmt == "yuvj420p")
-	case TargetHEVC:
-		return info.VideoCodec == "hevc" && (info.PixFmt == "yuv420p" || info.PixFmt == "yuv420p10le")
+	case TargetHEVC, "av1", "vp9":
+		return info.VideoCodec == target && (info.PixFmt == "yuv420p" || info.PixFmt == "yuv420p10le")
 	}
 	return false
 }
@@ -259,7 +260,8 @@ type encodeSpec struct {
 }
 
 // spec 由画质和配置得出编码参数；没有这一档时报错。
-func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int) (encodeSpec, error) {
+// keep = 浏览器解得了原片的编码：画质不用降时只换封装，不管 target 是什么。
+func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int, keep bool) (encodeSpec, error) {
 	if target != TargetH264 && target != TargetHEVC {
 		target = c.Target
 	}
@@ -268,6 +270,9 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 	}
 	s := encodeSpec{target: target, audioKbps: c.AudioKbps, audio: audio, preset: c.Preset, threads: c.Threads}
 	s.copyVideo = canCopyVideo(info, target)
+	if keep && canCopyVideo(info, info.VideoCodec) && c.keepsOriginal(info, quality) {
+		s.copyVideo, s.target = true, info.VideoCodec
+	}
 	if quality == "" || quality == QualityAuto || quality == QualityOriginal {
 		return s, nil
 	}
@@ -289,6 +294,19 @@ func (c TranscodeConfig) spec(info *ProbeInfo, quality, target string, audio int
 		return s, nil
 	}
 	return s, fmt.Errorf("没有 %s 这一档画质，可能在设置里关掉了", quality)
+}
+
+// keepsOriginal：选这一档看到的就是原片的画质，不用降码率。
+func (c TranscodeConfig) keepsOriginal(info *ProbeInfo, quality string) bool {
+	if quality == "" || quality == QualityAuto || quality == QualityOriginal {
+		return true
+	}
+	for _, q := range c.optionsFor(info) {
+		if q.ID == quality {
+			return q.SameAsOriginal
+		}
+	}
+	return false
 }
 
 func (s encodeSpec) encoder() string {
@@ -407,12 +425,12 @@ type TranscodePlan struct {
 		Action  string `json:"action"` // copy = 只换封装；transcode = 重新编码
 		Encoder string `json:"encoder"`
 		Preset  string `json:"preset"`
-		CRF     int    `json:"crf"`     // 硬件编码时是 QP / 画质值，数值意义相近
+		CRF     int    `json:"crf"` // 硬件编码时是 QP / 画质值，数值意义相近
 		// Hardware：由显卡编码（解码也尽量用显卡）
-		Hardware bool `json:"hardware"`
-		PixFmt  string `json:"pixFmt"`
-		Height  int    `json:"height"`  // 0 = 分辨率不变
-		MaxKbps int    `json:"maxKbps"` // 0 = 不设上限
+		Hardware bool   `json:"hardware"`
+		PixFmt   string `json:"pixFmt"`
+		Height   int    `json:"height"`  // 0 = 分辨率不变
+		MaxKbps  int    `json:"maxKbps"` // 0 = 不设上限
 	} `json:"video"`
 	Audio struct {
 		Codec       string `json:"codec"`

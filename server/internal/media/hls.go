@@ -51,6 +51,8 @@ type HLSRequest struct {
 	Audio   int
 	Quality string
 	Target  string
+	// Copy：浏览器解得了原片的编码，画质不用降时只换封装，不重新编码成 Target
+	Copy bool
 	// Key 是播放列表里带的缓存键：播放途中改了转码设置，也继续用开播时的参数，不会前后拼不上。
 	Key string
 }
@@ -160,7 +162,7 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 		return nil, errors.New("探测不到片长，无法转码")
 	}
 	cfg := m.TranscodeConfig()
-	spec, err := cfg.spec(info, req.Quality, req.Target, req.Audio)
+	spec, err := cfg.spec(info, req.Quality, req.Target, req.Audio, req.Copy)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +185,9 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 			bounds = keyframeBounds(keys, duration)
 		}
 		if bounds == nil {
+			if spec, err = cfg.spec(info, req.Quality, req.Target, req.Audio, false); err != nil {
+				return nil, err
+			}
 			spec.copyVideo = false
 		}
 	}

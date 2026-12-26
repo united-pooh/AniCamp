@@ -132,7 +132,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 func hlsRequest(r *http.Request, id int64, full string) media.HLSRequest {
 	q := r.URL.Query()
 	audio, _ := strconv.Atoi(q.Get("audio"))
-	return media.HLSRequest{FileID: id, Src: full, Audio: audio, Quality: q.Get("q"), Target: q.Get("target"), Key: q.Get("k")}
+	return media.HLSRequest{FileID: id, Src: full, Audio: audio, Quality: q.Get("q"), Target: q.Get("target"), Copy: q.Get("copy") == "1", Key: q.Get("k")}
 }
 
 // handleHLSStatus 报告这一路转码的规格与进度（播放信息面板用），参数和 handleHLS 一样。只读，不会触发转码。
@@ -156,7 +156,7 @@ func (s *Server) handleHLSStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleHLS 按需转码：index.m3u8 播放列表、init.mp4 初始化段、segNNNNN.m4s 分片。
-// 查询参数：audio 音轨、q 画质、target 目标编码、t 起播秒数（只用于播放列表）、k 缓存键。
+// 查询参数：audio 音轨、q 画质、target 目标编码、copy=1 能只换封装就不重新编码、t 起播秒数（只用于播放列表）、k 缓存键。
 func (s *Server) handleHLS(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -265,7 +265,7 @@ func (s *Server) handlePlayed(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
-	mode := map[string]string{"direct": "直接播放", "hls": "转码播放"}[req.Mode]
+	mode := map[string]string{"direct": "直接播放", "remux": "换封装播放", "hls": "转码播放"}[req.Mode]
 	name := map[string]string{"start": "开始播放", "quality": "切换画质", "audio": "切换音轨"}[req.Event]
 	if mode == "" || name == "" {
 		writeErr(w, http.StatusBadRequest, "播放事件无效")

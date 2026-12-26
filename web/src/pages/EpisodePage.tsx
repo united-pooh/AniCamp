@@ -13,6 +13,7 @@ import { useToast } from '../components/Toast'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { wideArt } from '../lib/art'
 import { episodeQuery, workQuery } from '../lib/pageQueries'
+import { keepsVideo } from '../lib/playback'
 import {
   epLabel,
   episodeSubtitle,
@@ -48,9 +49,7 @@ function FileProbe({ fileId }: { fileId: number }) {
     <>
       <MediaSpec info={data} />
       <p className="note epfile__verdict">
-        {data.directLikely
-          ? '可以直接播放'
-          : '需要转码播放'}
+        {data.directLikely ? '可以直接播放' : keepsVideo(data) ? '服务器换个封装就能放，不用重新编码' : '需要转码播放'}
       </p>
     </>
   )
