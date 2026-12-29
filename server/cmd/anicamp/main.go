@@ -169,6 +169,7 @@ func main() {
 	})
 
 	backups := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
+	backups.Offsite = func() (string, error) { return library.BackupDir(st) }
 	backups.Start(ctx)
 	root := library.NewWatcher(st)
 	root.Start(ctx)

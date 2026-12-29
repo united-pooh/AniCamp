@@ -36,6 +36,7 @@ const (
 	checkEvery  = time.Hour
 	dbName      = "anicamp.db" // 和数据目录里的文件名一致，恢复时直接替换
 	customName  = "custom"
+	stampLayout = "20060102-150405"
 )
 
 // 旧版本的备份是单独的 .db 文件，照样列出、能下载。
@@ -54,9 +55,13 @@ type Service struct {
 	customDir string
 	now       func() time.Time
 
-	mu      sync.Mutex // 同一时间只做一份
-	errMu   sync.Mutex
-	lastErr string
+	// Offsite 给出番剧盘上放备份的目录；盘不在时返回错误。nil = 不往番剧盘存。
+	Offsite func() (string, error)
+
+	mu       sync.Mutex // 同一时间只做一份
+	stateMu  sync.Mutex // 下面几项给页面看
+	lastErr  string
+	lastCopy *Copy
 }
 
 func New(db *sql.DB, dir, customDir string) *Service {
@@ -67,8 +72,8 @@ func (s *Service) Dir() string { return s.dir }
 
 // LastError 是最近一次自动备份失败的原因，成功后清空。
 func (s *Service) LastError() string {
-	s.errMu.Lock()
-	defer s.errMu.Unlock()
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 	return s.lastErr
 }
 
@@ -93,11 +98,11 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
-// RunDue 离上一份自动备份满一天就再做一份。
+// RunDue 离上一份自动备份满一天就再做一份；番剧盘上的那份各算各的，盘不在就等它回来。
 func (s *Service) RunDue() (did bool, err error) {
 	defer func() {
-		s.errMu.Lock()
-		defer s.errMu.Unlock()
+		s.stateMu.Lock()
+		defer s.stateMu.Unlock()
 		if s.lastErr = ""; err != nil {
 			s.lastErr = err.Error()
 		}
@@ -106,15 +111,17 @@ func (s *Service) RunDue() (did bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	for _, b := range list {
-		if b.Kind == Auto && s.now().Sub(b.ModTime) < autoEvery {
-			return false, nil
+	if !slices.ContainsFunc(list, func(b Backup) bool { return b.Kind == Auto && s.now().Sub(b.ModTime) < autoEvery }) {
+		if _, err := s.Create(Auto); err != nil {
+			return false, err
 		}
+		did = true
 	}
-	if _, err := s.Create(Auto); err != nil {
-		return false, err
+	copied, err := s.copyOffsite()
+	if err != nil {
+		return did, fmt.Errorf("存到番剧盘时出错：%w", err)
 	}
-	return true, nil
+	return did || copied, nil
 }
 
 // Create 立刻备份一份，写完整、验过能打开才算数；失败时已有的备份不动。
@@ -122,12 +129,12 @@ func (s *Service) Create(kind Kind) (*Backup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at := s.now()
-	name := "anicamp-" + at.Format("20060102-150405")
+	name := "anicamp-" + at.Format(stampLayout)
 	if kind != Manual {
 		name += "-" + string(kind)
 	}
 	name += ".zip"
-	size, err := s.write(filepath.Join(s.dir, name), at)
+	size, err := s.write(filepath.Join(s.dir, name), at, nil)
 	if err != nil {
 		return nil, fmt.Errorf("备份失败：%w", err)
 	}
@@ -181,7 +188,9 @@ func (s *Service) prune(kind Kind, keep int) {
 	}
 }
 
-func (s *Service) write(dst string, at time.Time) (int64, error) {
+// write 做一份备份放到 dst。edit 不为 nil 时，打包前先用它改一遍存下来的库。
+func (s *Service) write(dst string, at time.Time, edit func(snap string) error) (int64, error) {
+	// 临时文件都放在本机：没去掉密钥的库不能在番剧盘上出现，哪怕只是一会儿
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return 0, err
 	}
@@ -199,6 +208,11 @@ func (s *Service) write(dst string, at time.Time) (int64, error) {
 	if err := snapshot(s.db, snap); err != nil {
 		return 0, err
 	}
+	if edit != nil {
+		if err := edit(snap); err != nil {
+			return 0, err
+		}
+	}
 	packed := filepath.Join(tmp, "backup.zip")
 	if err := pack(packed, snap, s.customDir); err != nil {
 		return 0, err
@@ -210,7 +224,10 @@ func (s *Service) write(dst string, at time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return info.Size(), os.Rename(packed, dst)
+	if filepath.Dir(dst) == s.dir {
+		return info.Size(), os.Rename(packed, dst)
+	}
+	return info.Size(), moveAcross(packed, dst)
 }
 
 // snapshot 把正在用的库完整地存一份到 dst，并确认这一份没有坏。
@@ -223,8 +240,12 @@ func snapshot(db *sql.DB, dst string) error {
 		return err
 	}
 	defer copied.Close()
+	return verify(copied)
+}
+
+func verify(db *sql.DB) error {
 	var result string
-	if err := copied.QueryRow(`PRAGMA quick_check`).Scan(&result); err != nil {
+	if err := db.QueryRow(`PRAGMA quick_check`).Scan(&result); err != nil {
 		return err
 	}
 	if result != "ok" {

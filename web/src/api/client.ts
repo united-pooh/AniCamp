@@ -117,7 +117,7 @@ export const api = {
       missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
     }>('/library/verify'),
   backup: () => post<Backup>('/backup'),
-  backups: () => req<{ backups: Backup[]; dir: string; error: string }>('/backups'),
+  backups: () => req<{ backups: Backup[]; dir: string; error: string; copy: { dir: string; modTime: string } | null }>('/backups'),
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),
   saveAssistantConfig: (form: AssistantForm) => put<AssistantConfig>('/assistant/config', form),
   testAssistant: (form: AssistantForm) => post<{ ok: boolean; error?: string }>('/assistant/test', form),

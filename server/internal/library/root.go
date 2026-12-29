@@ -41,6 +41,15 @@ func MetaDir(root string) string { return filepath.Join(root, metaDir) }
 
 var adopting sync.Mutex // 两处同时第一次用时，只能有一个去写标记
 
+// BackupDir 是归档目录里放备份的地方；归档目录不在时返回 ErrOffline。
+func BackupDir(st *store.Store) (string, error) {
+	root, err := Check(st)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(MetaDir(root), "backups"), nil
+}
+
 // Check 确认归档目录在、并且就是原来那个，返回它的路径；不在时返回 ErrOffline。
 // 往里写、从里面删、把文件算成丢失之前都要先过这一关。
 func Check(st *store.Store) (string, error) {

@@ -196,7 +196,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"backups": list, "dir": s.backups.Dir(), "error": s.backups.LastError()})
+	writeJSON(w, http.StatusOK, map[string]any{"backups": list, "dir": s.backups.Dir(), "error": s.backups.LastError(), "copy": s.backups.LastCopy()})
 }
 
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {

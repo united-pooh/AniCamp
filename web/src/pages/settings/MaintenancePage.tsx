@@ -103,6 +103,11 @@ export function MaintenancePage() {
           </button>
           {backups && <span className="note mono probe__path">{backups.dir}</span>}
         </div>
+        {backups?.copy && (
+          <p className="note">
+            番剧盘上也有一份 · {relativeTime(backups.copy.modTime)} <span className="mono probe__path">{backups.copy.dir}</span>
+          </p>
+        )}
         {backups?.error && (
           <p className="note">
             <span className="probe__dot" aria-hidden /> 自动备份失败：{backups.error}
