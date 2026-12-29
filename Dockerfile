@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# AniCamp 单机镜像（G1）：前端构建产物 + Go 服务端 + ffmpeg（转码 / 截帧 / 字幕）+ fpcalc（片头片尾指纹检测）。
+# AniCamp 单机镜像（G1）：前端构建产物 + Go 服务端 + ffmpeg（转码 / 截帧 / 字幕）+ fpcalc（片头片尾指纹检测）+ 思源字体（字幕缺字体时代替）。
 
 FROM node:24-alpine AS web
 WORKDIR /src/web
@@ -33,7 +33,7 @@ RUN if [ -n "$APT_MIRROR" ]; then \
       gpu=intel-media-va-driver-non-free; \
     fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools ca-certificates tzdata $gpu \
+ && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools fonts-noto-cjk ca-certificates tzdata $gpu \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=server /out/anicamp /usr/local/bin/anicamp
 COPY --from=web /src/web/dist /app/web
