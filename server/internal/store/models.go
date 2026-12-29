@@ -102,6 +102,8 @@ type Work struct {
 	// 按用户装饰（D26）
 	Collection string `json:"collection"` // wish / doing / collect / on_hold / dropped / ''
 	Favorite   bool   `json:"favorite"`
+
+	Removed bool `json:"removed"` // 已经移出媒体库
 }
 
 // Name 是日志和记录里用的作品名。

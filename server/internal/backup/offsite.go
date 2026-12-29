@@ -27,7 +27,7 @@ const (
 var (
 	offsiteTables = []string{
 		"users", // 密码是加盐哈希；不带上的话，恢复以后谁都登录不了
-		"settings", "series", "works", "work_relations", "follows", "collections", "episodes",
+		"settings", "series", "works", "merged_works", "work_relations", "follows", "collections", "episodes",
 		"files", "progress", "board_marks", "subscriptions", "skip_segments", "skip_compares",
 	}
 	offsiteSettings = []string{

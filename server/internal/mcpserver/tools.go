@@ -321,7 +321,7 @@ func (s *Server) searchBgm(ctx context.Context, c *call, in nameIn) (any, error)
 	for i, x := range subs {
 		rows[i] = bgmRow{BgmID: x.ID, Title: cmp.Or(x.NameCN, x.Name), TitleOrig: x.Name, AirDate: x.Date, Format: x.Platform,
 			Episodes: x.MainEpisodes(), Score: x.Rating.Score, Summary: ops.Clip(meta.PlainText(x.Summary))}
-		if w, err := s.Store.WorkByBgm(x.ID); err == nil {
+		if w, err := s.Store.WorkByBgm(x.ID); err == nil && !w.Removed {
 			rows[i].WorkID = w.ID
 		}
 	}
@@ -343,7 +343,7 @@ func (s *Server) searchMikan(ctx context.Context, c *call, in nameIn) (any, erro
 	rows := make([]mikanCandidate, len(cands))
 	for i, x := range cands {
 		rows[i] = mikanCandidate{MikanID: x.MikanID, Title: x.Title}
-		if w, err := s.Store.WorkByMikan(x.MikanID); err == nil {
+		if w, err := s.Store.WorkByMikan(x.MikanID); err == nil && !w.Removed {
 			rows[i].WorkID = w.ID
 		}
 	}

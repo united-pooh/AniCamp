@@ -357,7 +357,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 			_ = s.syncer.EnsureEpisodes(ctx, &wk)
 		}(*work)
 	}
-	refreshing := s.maybeRefreshReleases(work)
+	refreshing := !work.Removed && s.maybeRefreshReleases(work)
 	s.media.EnsureStills(work)
 
 	decorated := s.decorate(u.ID, []store.Work{*work})
@@ -418,9 +418,11 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 		series = []seriesDTO{}
 	}
 	rss, _ := s.st.ListWorkRSS(id)
+	merged, _ := s.st.MergedInto(id)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"work":       d,
+		"merged":     merged,
 		"episodes":   eps,
 		"packs":      packs,
 		"series":     series,
@@ -608,24 +610,64 @@ func (s *Server) handleWorkPrefs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, work)
 }
 
-func (s *Server) handleDeleteWork(w http.ResponseWriter, r *http.Request) {
+// handleRemoveWork 把作品移出媒体库：记录都留着，重新加入就和以前一样。files=true 时视频也删掉。
+func (s *Server) handleRemoveWork(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	all, _ := s.st.ListTasks("")
-	for _, t := range all {
-		if t.WorkID == id {
-			_ = s.tasks.Remove(r.Context(), t.ID, false)
-		}
+	if _, err := s.st.GetWork(id); err != nil {
+		writeErr(w, http.StatusNotFound, "作品不存在")
+		return
 	}
-	if err := s.st.DeleteWork(id); err != nil {
+	files := r.URL.Query().Get("files") == "true"
+	note(r, "deleteFiles", files)
+	if err := s.tasks.RemoveWork(r.Context(), id, files); err != nil {
+		s.writeLibraryErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleRestoreWork(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	if _, err := s.st.GetWork(id); err != nil {
+		writeErr(w, http.StatusNotFound, "作品不存在")
+		return
+	}
+	if err := s.st.RestoreWork(id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = s.st.DeleteEmptySeries()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleUnmerge 把并错的番拆出来，重新作为单独一部加入；合并时搬过去的下载和进度不动。
+func (s *Server) handleUnmerge(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	bgmID, err2 := strconv.ParseInt(r.PathValue("bgmId"), 10, 64)
+	if err != nil || err2 != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	note(r, "bgmId", bgmID)
+	if err := s.st.Unmerge(id, bgmID); err != nil {
+		writeErr(w, http.StatusNotFound, "这部番没有并到这里")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	newID, err := s.syncer.ImportSubject(ctx, bgmID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "已经拆开，但没能重新加入："+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workId": newID})
 }
 
 // ---- D25 下载源对应 ----
@@ -762,7 +804,7 @@ func (s *Server) handleMikanSearch(w http.ResponseWriter, r *http.Request) {
 	out := make([]hit, 0, len(cands))
 	for _, c := range cands {
 		h := hit{Candidate: c}
-		if wk, err := s.st.WorkByMikan(c.MikanID); err == nil {
+		if wk, err := s.st.WorkByMikan(c.MikanID); err == nil && !wk.Removed {
 			h.WorkID = wk.ID
 		}
 		out = append(out, h)
@@ -782,6 +824,13 @@ func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
 	}
 	note(r, "mikanId", req.MikanID)
 	if wk, err := s.st.WorkByMikan(req.MikanID); err == nil {
+		if wk.Removed {
+			err = s.st.RestoreWork(wk.ID)
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 		note(r, "work", s.workName(wk.ID), "result", "已经在库里")
 		writeJSON(w, http.StatusOK, map[string]any{"workId": wk.ID})
 		return

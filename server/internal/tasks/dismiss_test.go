@@ -2,9 +2,13 @@ package tasks
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -118,6 +122,57 @@ func TestRemoveStillDropsTorrentWhenFilesExist(t *testing.T) {
 	svc, adapter, st, req := newSlowService(t)
 	task, _ := submitted(t, svc, req, downloader.StatusCompleted, 1)
 	if err := svc.Remove(context.Background(), task.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := st.ListTasks(""); len(all) != 0 || adapter.removes.Load() != 1 {
+		t.Fatalf("任务还剩 %d 条、通知下载器 %d 次，want 0、1", len(all), adapter.removes.Load())
+	}
+}
+
+// 移出媒体库：没下完的停掉并清理，下好的视频默认留在盘上、记录也在；说了要删才删。
+func TestRemoveWork(t *testing.T) {
+	ctx := context.Background()
+	svc, _, st, task := newDone(t, "[某组] 某番 - 01.mkv")
+	if err := svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(task.SavePath, "[某组] 某番 - 01.mkv")
+	if err := svc.RemoveWork(ctx, task.WorkID, false); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := st.ListTasks("")
+	files, _ := st.ListFilesByWork(task.WorkID)
+	if w, _ := st.GetWork(task.WorkID); !w.Removed || len(left) != 0 || len(files) != 1 {
+		t.Fatalf("移出 = %v，任务 %d，文件 %d", w.Removed, len(left), len(files))
+	}
+	if _, err := os.Stat(video); err != nil {
+		t.Fatalf("视频应当还在：%v", err)
+	}
+
+	plug := unplug(t, st)
+	_ = st.RestoreWork(task.WorkID)
+	if err := svc.RemoveWork(ctx, task.WorkID, true); !errors.Is(err, library.ErrOffline) {
+		t.Fatalf("盘不在时：%v", err)
+	}
+	if w, _ := st.GetWork(task.WorkID); w.Removed {
+		t.Fatal("视频没删成，作品不该先移出去")
+	}
+	plug()
+	if err := svc.RemoveWork(ctx, task.WorkID, true); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ = st.ListFilesByWork(task.WorkID); len(files) != 0 {
+		t.Fatalf("还剩 %d 个文件", len(files))
+	}
+	if _, err := os.Stat(video); !os.IsNotExist(err) {
+		t.Fatalf("视频还在原处：%v", err)
+	}
+}
+
+func TestRemoveWorkStopsDownloads(t *testing.T) {
+	svc, adapter, st, req := newSlowService(t)
+	task, _ := submitted(t, svc, req, downloader.StatusDownloading, 0)
+	if err := svc.RemoveWork(context.Background(), task.WorkID, false); err != nil {
 		t.Fatal(err)
 	}
 	if all, _ := st.ListTasks(""); len(all) != 0 || adapter.removes.Load() != 1 {

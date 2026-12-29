@@ -5,10 +5,11 @@ import { api } from '../api/client'
 import type { Episode, MetadataMode, MetadataResult, Work } from '../api/types'
 import { img } from '../lib/art'
 import { epLabel, episodeTitle } from '../lib/format'
+import { RemoveWorkSheet } from './RemoveWorkSheet'
 import { Sheet } from './Sheet'
 import { useToast } from './Toast'
 
-export type MetadataAction = 'refresh' | 'images'
+export type MetadataAction = 'refresh' | 'images' | 'remove'
 export type MetadataTarget = { scope: 'work'; work: Work } | { scope: 'episode'; work: Work; episode: Episode }
 
 const targetTitle = (t: MetadataTarget) =>
@@ -262,6 +263,7 @@ export function MetadataDialogs({
     <AnimatePresence>
       {dialog === 'refresh' && <MetadataDialog key="refresh" target={target} onClose={onClose} />}
       {dialog === 'images' && <ImageEditor key="images" target={target} onClose={onClose} />}
+      {dialog === 'remove' && <RemoveWorkSheet key="remove" work={target.work} onClose={onClose} />}
     </AnimatePresence>
   )
 }

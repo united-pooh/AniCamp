@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import type { WorkDetail } from '../api/types'
 import { Select } from './Select'
 import { useToast } from './Toast'
 
@@ -15,6 +16,7 @@ type Props = {
   autoEpTo: number
   excludes: string[]
   subgroups: string[]
+  merged: WorkDetail['merged']
   onSaved: () => void
 }
 
@@ -129,8 +131,39 @@ export function WorkPrefsForm(p: Props) {
           {save.isPending ? '保存中…' : '保存'}
         </button>
       </div>
+      {p.merged.length > 0 && <MergedList workId={p.workId} merged={p.merged} />}
       <MergeWork workId={p.workId} />
     </form>
+  )
+}
+
+/** 以前并到这部上的番；并错了可以拆开。 */
+function MergedList({ workId, merged }: Pick<Props, 'workId' | 'merged'>) {
+  const toast = useToast()
+  const navigate = useNavigate()
+  const split = useMutation({
+    mutationFn: (bgmId: number) => api.unmergeWork(workId, bgmId),
+    onSuccess: (r) => navigate(`/works/${r.workId}`),
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  return (
+    <div className="field">
+      <span className="field__label">已并进来的番</span>
+      <span className="field__hint">拆开后，下载和进度留在这部。</span>
+      {merged.map((m) => (
+        <div key={m.bgmSubjectId} className="settings__row">
+          <span>{m.title}</span>
+          <button
+            type="button"
+            className="btn btn--subtle btn--sm"
+            disabled={split.isPending}
+            onClick={() => split.mutate(m.bgmSubjectId)}
+          >
+            {split.isPending && split.variables === m.bgmSubjectId ? '拆开中…' : '拆开'}
+          </button>
+        </div>
+      ))}
+    </div>
   )
 }
 

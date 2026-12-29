@@ -17,6 +17,7 @@ type WorkFilter struct {
 	Favorite   bool
 	UserID     int64
 	Limit      int
+	Removed    bool   // 移出媒体库的也要
 	OrderBy    string // "" 热度 / "air" 放送时间
 }
 
@@ -27,7 +28,7 @@ const workColumns = `w.id, COALESCE(w.series_id,0), COALESCE(s.name,''), w.sort_
  w.studio, w.format, w.status, w.subgroup_pref,
  w.title_override, w.mikan_id, w.tmdb_id, w.mal_id, w.air_end, w.auto_download, w.exclude_json,
  w.source_state, w.source_candidates, w.source_error, w.releases_at, w.synced_at, w.episodes_at,
- w.auto_ep_from, w.auto_ep_to`
+ w.auto_ep_from, w.auto_ep_to, w.removed_at <> ''`
 
 const workFrom = `FROM works w LEFT JOIN series s ON s.id = w.series_id`
 
@@ -45,7 +46,7 @@ func scanWork(sc rowScanner) (*Work, error) {
 		&w.Studio, &w.Format, &w.Status, &w.SubgroupPref,
 		&w.TitleOverride, &w.MikanID, &w.TmdbID, &w.MalID, &w.AirEnd, &auto, &excludes,
 		&w.SourceState, &candidates, &w.SourceError, &w.ReleasesAt, &w.SyncedAt, &w.EpisodesAt,
-		&w.AutoEpFrom, &w.AutoEpTo,
+		&w.AutoEpFrom, &w.AutoEpTo, &w.Removed,
 	)
 	if err != nil {
 		return nil, err
@@ -82,6 +83,10 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 	var existing int64
 	switch {
 	case w.BgmSubjectID > 0:
+		into, err := s.mergedWork(w.BgmSubjectID)
+		if err != nil || into > 0 { // 已经并到别的作品上，那部有自己的资料
+			return into, err
+		}
 		err = s.db.QueryRow(`SELECT id FROM works WHERE bgm_subject_id = ?`, w.BgmSubjectID).Scan(&existing)
 	case w.AnilistID > 0:
 		err = s.db.QueryRow(`SELECT id FROM works WHERE anilist_id = ?`, w.AnilistID).Scan(&existing)
@@ -149,7 +154,15 @@ func (s *Store) GetWork(id int64) (*Work, error) {
 	return w, err
 }
 
+// WorkByBgm 按 bgm 条目找作品：合并掉的找到并入的那部，移出媒体库的也找得到（Removed）。
 func (s *Store) WorkByBgm(bgmID int64) (*Work, error) {
+	into, err := s.mergedWork(bgmID)
+	if err != nil {
+		return nil, err
+	}
+	if into > 0 {
+		return s.GetWork(into)
+	}
 	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.bgm_subject_id = ?`, bgmID)
 	w, err := scanWork(row)
 	if err == sqlErrNoRows {
@@ -160,7 +173,7 @@ func (s *Store) WorkByBgm(bgmID int64) (*Work, error) {
 
 // WorkByMikan 找已经对应到这个蜜柑番剧的作品。
 func (s *Store) WorkByMikan(mikanID int64) (*Work, error) {
-	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.mikan_id = ? ORDER BY w.id LIMIT 1`, mikanID)
+	row := s.db.QueryRow(`SELECT `+workColumns+` `+workFrom+` WHERE w.mikan_id = ? ORDER BY w.removed_at <> '', w.id LIMIT 1`, mikanID)
 	w, err := scanWork(row)
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
@@ -171,6 +184,9 @@ func (s *Store) WorkByMikan(mikanID int64) (*Work, error) {
 func (s *Store) ListWorks(f WorkFilter) ([]Work, error) {
 	var where []string
 	var args []any
+	if !f.Removed {
+		where = append(where, `w.removed_at = ''`)
+	}
 	if f.Season != "" {
 		where = append(where, `w.season = ?`)
 		args = append(args, f.Season)
@@ -328,7 +344,18 @@ func (s *Store) SetBanner(workID int64, banner string) error {
 	return err
 }
 
-// DeleteWork 删除作品及其章节、版本、任务、索引、进度（外键级联）。
+// RemoveWork 把作品移出媒体库：哪里都不再出现，进度、收藏和视频的记录都留着。
+func (s *Store) RemoveWork(id int64) error {
+	_, err := s.db.Exec(`UPDATE works SET removed_at = ? WHERE id = ?`, now(), id)
+	return err
+}
+
+func (s *Store) RestoreWork(id int64) error {
+	_, err := s.db.Exec(`UPDATE works SET removed_at = '' WHERE id = ?`, id)
+	return err
+}
+
+// DeleteWork 彻底删掉作品及其章节、版本、任务、索引、进度（外键级联）。
 func (s *Store) DeleteWork(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM works WHERE id = ?`, id)
 	return err
@@ -394,7 +421,8 @@ func (s *Store) SetFavorite(userID, workID int64, fav bool) error {
 
 // DoingWorkIDs 返回所有用户里状态为「在看」的作品（更新检测的轮询范围，D27）。
 func (s *Store) DoingWorkIDs() ([]int64, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT work_id FROM collections WHERE status = 'doing'`)
+	rows, err := s.db.Query(`SELECT DISTINCT work_id FROM collections WHERE status = 'doing'
+		AND work_id IN (SELECT id FROM works WHERE removed_at = '')`)
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +526,7 @@ func (s *Store) MergeSeries(from, into int64) error {
 
 func (s *Store) WorksInSeries(seriesID int64) ([]Work, error) {
 	rows, err := s.db.Query(
-		`SELECT `+workColumns+` `+workFrom+` WHERE w.series_id = ? ORDER BY w.sort_order, w.year, w.id`, seriesID)
+		`SELECT `+workColumns+` `+workFrom+` WHERE w.series_id = ? AND w.removed_at = '' ORDER BY w.sort_order, w.year, w.id`, seriesID)
 	if err != nil {
 		return nil, err
 	}

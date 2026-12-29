@@ -96,6 +96,8 @@ export type Work = {
   episodesAt: string
   collection: CollectionStatus
   favorite: boolean
+  /** 已经移出媒体库 */
+  removed: boolean
   stat: WorkStat
   lights: Lights
 }
@@ -333,6 +335,8 @@ export type WorkDetail = {
   work: Work
   episodes: Episode[]
   packs: Release[]
+  /** 并到这部上的条目 */
+  merged: { bgmSubjectId: number; title: string }[]
   series: Series[]
   rss: WorkRSS[]
   refreshing: boolean

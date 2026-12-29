@@ -69,7 +69,7 @@ type shelf struct {
 }
 
 func newShelf(st *store.Store, files []store.File) (*shelf, error) {
-	works, err := st.ListWorks(store.WorkFilter{})
+	works, err := st.ListWorks(store.WorkFilter{Removed: true})
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,9 @@ func newShelf(st *store.Store, files []store.File) (*shelf, error) {
 	s := &shelf{st: st, works: map[int64]*store.Work{}, names: archive.NameIndex{}, dirs: dirs, episodes: map[int64][]store.Episode{}}
 	for i := range works {
 		s.works[works[i].ID] = &works[i]
-		s.names.Add(works[i].ID, works[i].Names())
+		if !works[i].Removed {
+			s.names.Add(works[i].ID, works[i].Names())
+		}
 	}
 	for _, f := range files {
 		dir := path.Dir(f.Path)
@@ -131,7 +133,7 @@ func (s *shelf) describe(file string, size, workID int64) (Extra, error) {
 		x.WorkID = s.workOf(file)
 	}
 	w := s.works[x.WorkID]
-	if w == nil {
+	if w == nil || w.Removed {
 		x.WorkID = 0
 		return x, nil
 	}
@@ -299,7 +301,7 @@ func findMoved(root string, f store.File, extra []Extra) int {
 // 对不上任何一集的（跨季的绝对集数）不算，用户确认过的不再问。
 func (s *shelf) doubt(f store.File) (*Doubt, error) {
 	w := s.works[f.WorkID]
-	if w == nil || f.EpConfirmed || (f.Role != store.RoleMain && f.Role != store.RoleSub) {
+	if w == nil || w.Removed || f.EpConfirmed || (f.Role != store.RoleMain && f.Role != store.RoleSub) {
 		return nil, nil
 	}
 	eps, err := s.list(f.WorkID)

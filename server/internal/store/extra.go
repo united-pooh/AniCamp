@@ -4,7 +4,7 @@ package store
 
 func (s *Store) CountWorks() (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM works`).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM works WHERE removed_at = ''`).Scan(&n)
 	return n, err
 }
 

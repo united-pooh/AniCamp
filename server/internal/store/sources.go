@@ -45,7 +45,7 @@ func (s *Store) DeleteWorkRSS(workID, id int64) error {
 // PendingSourceWorks 返回「在看」但在蜜柑上找不到发布、也没有自定义 RSS 的作品（D25 待确认）。
 func (s *Store) PendingSourceWorks() ([]Work, error) {
 	rows, err := s.db.Query(`SELECT ` + workColumns + ` ` + workFrom + `
-		WHERE w.id IN (SELECT work_id FROM collections WHERE status = 'doing')
+		WHERE w.removed_at = '' AND w.id IN (SELECT work_id FROM collections WHERE status = 'doing')
 		  AND w.source_state NOT IN ('ok', '` + SourceByName + `')
 		  AND NOT EXISTS (SELECT 1 FROM work_rss r WHERE r.work_id = w.id)
 		ORDER BY w.popularity DESC`)

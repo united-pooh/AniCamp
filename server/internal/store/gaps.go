@@ -40,7 +40,7 @@ func (s *Store) ListGaps(kind string, workID int64, offset, limit int) (items []
 		where += fmt.Sprintf(` AND e.type IN (%d, %d)`, EpMain, EpSP)
 		order = `w.id, e.type, e.sort`
 	}
-	where = ` FROM ` + from + ` WHERE ` + where + ` AND (? = 0 OR w.id = ?)`
+	where = ` FROM ` + from + ` WHERE ` + where + ` AND w.removed_at = '' AND (? = 0 OR w.id = ?)`
 	if err := s.db.QueryRow(`SELECT COUNT(*)`+where, workID, workID).Scan(&total); err != nil {
 		return nil, 0, err
 	}

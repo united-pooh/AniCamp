@@ -699,6 +699,41 @@ func (s *Service) deleteFiles(files []store.File) error {
 // DeleteFile 删掉一个文件：从媒体库里去掉，磁盘上的也删。
 func (s *Service) DeleteFile(f *store.File) error { return s.deleteFiles([]store.File{*f}) }
 
+// RemoveWork 把作品移出媒体库，停掉它的下载。没下完的不留；下好的视频默认留在盘上，deleteFiles 为 true 时一起删掉。
+func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool) error {
+	files, err := s.st.ListFilesByWork(workID)
+	if err != nil {
+		return err
+	}
+	if deleteFiles && len(files) > 0 { // 目录不在就一样都不动
+		if _, err := library.Check(s.st); err != nil {
+			return err
+		}
+	}
+	all, err := s.st.ListTasks("")
+	if err != nil {
+		return err
+	}
+	for _, t := range all {
+		if t.WorkID != workID {
+			continue
+		}
+		partial := t.Status != store.TaskCompleted && t.Progress < 1 && !slices.ContainsFunc(files, func(f store.File) bool { return f.TaskID == t.ID })
+		if err := s.Remove(ctx, t.ID, deleteFiles || partial); err != nil {
+			return err
+		}
+	}
+	if deleteFiles {
+		if files, err = s.st.ListFilesByWork(workID); err != nil { // 不是从任务里来的
+			return err
+		}
+		if err := s.deleteFiles(files); err != nil {
+			return err
+		}
+	}
+	return s.st.RemoveWork(workID)
+}
+
 // Clear 删掉全部任务和下载的文件，返回删了几个任务。
 func (s *Service) Clear(ctx context.Context) (int, error) {
 	n, err := s.st.CountFiles()

@@ -306,6 +306,16 @@ var migrations = [][]string{
 	{
 		`ALTER TABLE files ADD COLUMN ep_confirmed INTEGER NOT NULL DEFAULT 0`,
 	},
+	// 移出媒体库的番留着记录；合并掉的番记住并到了哪部。同步再取到它们时不会又冒出来。
+	{
+		`ALTER TABLE works ADD COLUMN removed_at TEXT NOT NULL DEFAULT ''`,
+		`CREATE TABLE merged_works (
+		   bgm_subject_id INTEGER PRIMARY KEY,
+		   title          TEXT NOT NULL,
+		   work_id        INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   merged_at      TEXT NOT NULL
+		 )`,
+	},
 }
 
 const schema = `

@@ -183,7 +183,9 @@ export const api = {
   downloadMissing: (id: number, subgroup: string) =>
     post<{ created: number; noRelease: number }>(`/works/${id}/download-missing`, { subgroup }),
   mergeWork: (id: number, into: number) => post<{ workId: number }>(`/works/${id}/merge`, { into }),
-  deleteWork: (id: number) => del<{ ok: boolean }>(`/works/${id}`),
+  unmergeWork: (id: number, bgmId: number) => del<{ workId: number }>(`/works/${id}/merged/${bgmId}`),
+  removeWork: (id: number, files: boolean) => del<{ ok: boolean }>(`/works/${id}?files=${files}`),
+  restoreWork: (id: number) => post<{ ok: boolean }>(`/works/${id}/restore`),
   mikanSearch: (q: string) => req<{ candidates: MikanHit[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
   mikanImport: (mikanId: number) => post<{ workId: number }>('/mikan/import', { mikanId }),
 

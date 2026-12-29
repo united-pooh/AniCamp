@@ -147,7 +147,7 @@ func (s *Server) subjectOf(sub *meta.Subject) subjectDTO {
 		Date:  sub.Date, Score: sub.Rating.Score, Format: sub.Platform, Episodes: sub.MainEpisodes(),
 		Summary: meta.PlainText(sub.Summary),
 	}
-	if wk, err := s.st.WorkByBgm(sub.ID); err == nil {
+	if wk, err := s.st.WorkByBgm(sub.ID); err == nil && !wk.Removed {
 		out.WorkID = wk.ID
 	}
 	return out
@@ -201,7 +201,7 @@ func (s *Server) handleSubjectImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "bgmId", bgmID)
-	if wk, err := s.st.WorkByBgm(bgmID); err == nil {
+	if wk, err := s.st.WorkByBgm(bgmID); err == nil && !wk.Removed {
 		note(r, "work", s.workName(wk.ID), "result", "已经在库里")
 		writeJSON(w, http.StatusOK, map[string]any{"workId": wk.ID})
 		return
