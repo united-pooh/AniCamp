@@ -626,10 +626,16 @@ a.credit__link:hover {
   background: var(--black);
 }
 
-.player__pgs {
+.player__pgs,
+.player__ass canvas {
   position: absolute;
   z-index: 1;
   pointer-events: none;
+}
+
+/* 位置以画面所在的 .player__stage 为准 */
+.player__ass {
+  display: contents;
 }
 
 .player__top {

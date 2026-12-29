@@ -27,6 +27,16 @@ export const fileQuery = (id: number) =>
 export const probeQuery = (id: number) =>
   queryOptions({ queryKey: ['probe', id], queryFn: () => api.probe(id), staleTime, retry: false })
 
+/** 特效字幕的原文和字体清单。内封的要读一遍全片，取到就一直用；原文可能有几十 MB，不用了早点放掉。 */
+export const assQuery = (id: number, track: string) =>
+  queryOptions({
+    queryKey: ['ass', id, track],
+    queryFn: () => api.ass(id, track),
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+  })
+
 /** 取好目标页面首屏要用的数据和脚本，切过去就有内容。失败交给页面自己处理。 */
 export async function preloadPage(qc: QueryClient, pathname: string): Promise<void> {
   const [, page, rawId] = pathname.split('/')

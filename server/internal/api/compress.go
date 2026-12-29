@@ -16,7 +16,7 @@ var gzipPool = sync.Pool{New: func() any {
 	return z
 }}
 
-// compress 用 gzip 传文字类内容（接口的 JSON、网页脚本和样式）；视频、图片、日志流原样放行。
+// compress 用 gzip 传文字类内容（接口的 JSON、网页脚本和样式）和 wasm；视频、图片、日志流原样放行。
 func compress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" {
@@ -86,7 +86,7 @@ func text(contentType string) bool {
 	t, _, _ := strings.Cut(contentType, ";")
 	switch t {
 	case "application/json", "text/javascript", "application/javascript", "text/css", "text/html", "text/vtt",
-		"image/svg+xml", "application/vnd.apple.mpegurl":
+		"image/svg+xml", "application/vnd.apple.mpegurl", "application/wasm":
 		return true
 	}
 	return false

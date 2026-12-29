@@ -6,6 +6,7 @@ import Hls from 'hls.js'
 import { AnimatePresence, motion } from 'framer-motion'
 import { api, hlsUrl, streamUrl, subtitleUrl } from '../api/client'
 import type { SkipSegment } from '../api/types'
+import { AssLayer } from '../components/AssLayer'
 import { MediaSpec, codecName } from '../components/MediaSpec'
 import { PgsLayer } from '../components/PgsLayer'
 import { Icon } from '../components/Icon'
@@ -15,7 +16,7 @@ import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
 import { channelLabel, epLabel, episodeTitle, formatBitrate, formatBytes, formatDuration } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
-import { fileQuery, probeQuery } from '../lib/pageQueries'
+import { assQuery, fileQuery, probeQuery } from '../lib/pageQueries'
 import { endsFile, skipPrompt } from '../lib/skip'
 import type { SkipKind, SkipPrompt } from '../lib/skip'
 import {
@@ -38,8 +39,9 @@ import type { PlaySource } from '../lib/playback'
 
 const REPORT_INTERVAL = 5000
 
-// 能转成 WebVTT 的字幕编码。PGS 是图，由 PgsLayer 画；VobSub 还放不了
+// 能转成 WebVTT 的字幕编码。ASS / SSA 有特效，由 AssLayer 画；PGS 是图，由 PgsLayer 画；VobSub 还放不了
 const TEXT_SUBS = new Set(['ass', 'ssa', 'subrip', 'srt', 'webvtt', 'mov_text', 'text'])
+const ASS_SUBS = new Set(['ass', 'ssa'])
 const PGS = 'hdmv_pgs_subtitle'
 const NO_SEGMENTS: SkipSegment[] = []
 const SEGMENT_NAME: Record<SkipKind, string> = { op: '片头', ed: '片尾' }
@@ -55,8 +57,8 @@ type LiveStats = {
   waiting: boolean
 }
 
-/** src：给 `<track>` 的 WebVTT 地址；pgs：内封字幕里的序号，由 PgsLayer 画 */
-type SubOption = { key: string; label: string; src?: string; pgs?: number }
+/** src：给 `<track>` 的 WebVTT 地址；ass：特效字幕，由 AssLayer 画，画不了才用 src；pgs：内封字幕里的序号，由 PgsLayer 画 */
+type SubOption = { key: string; label: string; src?: string; ass?: boolean; pgs?: number }
 
 // 分片是现转的，第一个字节可能要等一会儿；服务端自己最多等 60 秒。
 const slowLoad = {
@@ -148,6 +150,8 @@ export function PlayPage() {
   // 正在放的这一路在服务端的缓存键：播放途中改了转码设置，看到的仍是这一路的规格
   const [streamKey, setStreamKey] = useState('')
   const [sub, setSub] = useState<string | null>(null)
+  // 特效画不出来、只能显示文字的字幕（文件 id:轨道）
+  const [plainSubs, setPlainSubs] = useState<string[]>([])
   // 换集后、新的区间取回来之前，不能拿上一集的来用
   const [found, setFound] = useState<{ fileId: number; segments: SkipSegment[] } | null>(null)
   const segments = found?.fileId === id ? found.segments : NO_SEGMENTS
@@ -598,7 +602,7 @@ export function PlayPage() {
     return () => document.removeEventListener('keydown', onKey)
   }, [toggle, seekBy, navigate, panel, info, applyVolume, toggleMute, toggleFullscreen])
 
-  // 字幕：内封（文字的转成 WebVTT，PGS 原样取来画）+ 同一版本带的外挂字幕文件（E5）
+  // 字幕：内封 + 同一版本带的外挂字幕文件（E5）。ASS / SSA 和 PGS 原样取来画，其余转成 WebVTT
   const subs: SubOption[] = useMemo(() => {
     const out: SubOption[] = []
     for (const t of probe?.subtitles ?? []) {
@@ -606,25 +610,47 @@ export function PlayPage() {
       out.push({
         key: `e${t.index}`,
         label: t.title || t.language || `内封字幕 ${t.index + 1}`,
-        ...(t.codec === PGS ? { pgs: t.index } : { src: subtitleUrl(id, `e${t.index}`) }),
+        ...(t.codec === PGS ? { pgs: t.index } : { src: subtitleUrl(id, `e${t.index}`), ass: ASS_SUBS.has(t.codec) }),
       })
     }
     for (const f of data?.subFiles ?? []) {
-      out.push({ key: `f${f.id}`, label: f.path.split('/').pop() ?? `外挂字幕 ${f.id}`, src: subtitleUrl(id, `f${f.id}`) })
+      out.push({
+        key: `f${f.id}`,
+        label: f.path.split('/').pop() ?? `外挂字幕 ${f.id}`,
+        src: subtitleUrl(id, `f${f.id}`),
+        ass: /\.(ass|ssa)$/i.test(f.path),
+      })
     }
     return out
   }, [probe, data, id])
 
-  const activeSub = sub ?? pickDefaultSub(subs)
-  const pgsTrack = subs.find((s) => s.key === activeSub)?.pgs
+  // 换集后选过的那条可能不在了，回到默认；选的是「关闭」就一直关着
+  const activeSub = sub === '' ? sub : (subs.find((s) => s.key === sub)?.key ?? pickDefaultSub(subs))
+  const active = subs.find((s) => s.key === activeSub)
+  const pgsTrack = active?.pgs
+  const styled = Boolean(active?.ass && !plainSubs.includes(`${id}:${activeSub}`))
+  const { data: ass, error: assError } = useQuery({ ...assQuery(id, activeSub), enabled: styled })
+  const showPlain = useCallback(
+    (track: string, why: string) => {
+      setPlainSubs((list) => [...list, `${id}:${track}`])
+      toast.push(`字幕特效显示不了，先显示文字：${why}`, 'error')
+    },
+    [id, toast],
+  )
+  const noFont = Boolean(ass && !ass.fallback && ass.missing.length > 0)
+  useEffect(() => {
+    if (!styled) return
+    if (assError) showPlain(activeSub, assError.message)
+    else if (noFont) showPlain(activeSub, '服务器上没有能用的中文字体')
+  }, [styled, assError, noFont, activeSub, showPlain])
   useEffect(() => {
     const v = videoRef.current
     if (!v) return
     for (let i = 0; i < v.textTracks.length; i++) {
       const tr = v.textTracks[i]
-      tr.mode = tr.id === activeSub ? 'showing' : 'disabled'
+      tr.mode = tr.id === activeSub && !styled ? 'showing' : 'disabled'
     }
-  }, [activeSub, subs, source])
+  }, [activeSub, styled, subs, source])
 
   const saveMark = async (kind: 'op' | 'ed') => {
     const start = kind === 'op' ? mark.opStart : mark.edStart
@@ -722,6 +748,9 @@ export function PlayPage() {
             <track key={`${mode}-${source?.quality}-${audio}-${s.key}`} id={s.key} kind="subtitles" label={s.label} src={s.src} />
           ))}
         </video>
+        {styled && ass && !noFont && (
+          <AssLayer ass={ass} videoRef={videoRef} onError={() => showPlain(activeSub, '浏览器没能画出来')} />
+        )}
         {pgsTrack !== undefined && (
           <PgsLayer
             fileId={id}
@@ -932,6 +961,10 @@ export function PlayPage() {
                     container={playerRef}
                   />
                 </label>
+                {styled && !ass && <span className="player__hint">正在读取字幕…</span>}
+                {active?.ass && ass && ass.missing.length > 0 && (
+                  <span className="player__hint">缺字体：{ass.missing.join('、')}</span>
+                )}
                 {audioTracks.length > 1 && (
                   <label className="player__field">
                     <span>音轨</span>

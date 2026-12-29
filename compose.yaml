@@ -28,6 +28,8 @@ services:
     volumes:
       - ./deploy/config:/config # 数据库、缓存（封面 / 转码 / 字幕）、备份
       - /path/to/anime:/data/archive # 归档根：改成宿主机上的番剧目录
+      # 字幕字体：挂进来后，在「设置 → 播放」的字体路径填 /data/fonts
+      # - /path/to/fonts:/data/fonts:ro
 
   # 可选：和 AniCamp 挂同一个归档目录的 qBittorrent。设置页下载器地址填 http://qbittorrent:8081
   # 下载器必须跑在 UTF-8 locale 下（linuxserver 镜像默认就是）；否则中文目录 / 文件名会被写成「.」，入库对不上。

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,6 +281,8 @@ func streamDuration(duration string, tags map[string]string) float64 {
 
 // ---- E5 字幕：内封轨道 / 外挂文件 → WebVTT ----
 
+var textSubs = map[string]string{".ass": "ass", ".ssa": "ass", ".srt": "srt"}
+
 // Subtitle 把内封字幕第 index 条（或外挂字幕文件）转成 WebVTT，缓存在数据目录。
 func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int) (string, error) {
 	if m.ffmpeg == "" {
@@ -297,13 +300,27 @@ func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int)
 	defer cancel()
 	ctx, span := trace.Start(ctx, "ffmpeg 转字幕")
 	defer span.Finish()
-	args := []string{"-v", "error", "-i", src}
+	args := []string{"-v", "error"}
+	var stdin io.Reader
+	if format := textSubs[strings.ToLower(filepath.Ext(src))]; index < 0 && format != "" {
+		// ffmpeg 只认 UTF-8 和 UTF-16，GBK、Big5 的要先转好
+		text, err := readSubtitle(src)
+		if err != nil {
+			return "", err
+		}
+		stdin = strings.NewReader(text)
+		args = append(args, "-f", format, "-i", "pipe:0")
+	} else {
+		args = append(args, "-i", src)
+	}
 	if index >= 0 {
 		args = append(args, "-map", fmt.Sprintf("0:s:%d", index))
 	}
 	tmp := dst + ".tmp"
 	args = append(args, "-f", "webvtt", "-y", tmp)
-	if out, err := exec.CommandContext(ctx, m.ffmpeg, args...).CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(ctx, m.ffmpeg, args...)
+	cmd.Stdin = stdin
+	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)
 		return "", fmt.Errorf("字幕转换失败（图形字幕无法转换）：%v %s", err, strings.TrimSpace(string(out)))
 	}

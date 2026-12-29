@@ -16,7 +16,7 @@ export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] 
   { key: 'sources', label: '数据源', fields: ['mikanDomain', 'pollMinutes', 'globalExcludes'] },
   { key: 'accounts', label: 'bgm 与 TMDB', fields: ['bgmToken', 'tmdbKey'] },
   { key: 'network', label: '网络与代理', fields: ['proxy'] },
-  { key: 'playback', label: '播放', fields: ['autoSkip'] },
+  { key: 'playback', label: '播放', fields: ['autoSkip', 'fontDir', 'fallbackFont'] },
   { key: 'ffmpeg', label: 'FFmpeg', fields: [] },
   { key: 'assistant', label: 'AI 模型', fields: [] },
   { key: 'mcp', label: 'MCP', fields: [] },

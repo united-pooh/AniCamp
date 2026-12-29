@@ -424,9 +424,28 @@ export type Settings = {
   pollMinutes: number
   globalExcludes: string[]
   autoSkip: boolean
+  /** 特效字幕的字体目录 */
+  fontDir: string
+  /** 备用：目录或一个字体文件 */
+  fallbackFont: string
   hasData: boolean
   /** 归档目录没挂上时的原因，正常时为空 */
   archiveError: string
+}
+
+type FontPlace = { path: string; fonts: number; error: string }
+
+/** scanning：正在扫描时是看过的文件数加一，扫完是 0 */
+export type FontState = { main: FontPlace; backup: FontPlace; scanning: number }
+
+/** 一条 ASS / SSA 字幕的原文，和画它要用的字体 */
+export type AssTrack = {
+  content: string
+  fonts: string[]
+  /** 缺字体、缺字时用的；null = 服务器上没有中文字体 */
+  fallback: { name: string; url: string } | null
+  /** 字幕里写了、哪儿都找不到的字体 */
+  missing: string[]
 }
 
 export type ProbeResult = {
