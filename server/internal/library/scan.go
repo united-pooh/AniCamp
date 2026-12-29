@@ -191,10 +191,11 @@ func Scan(st *store.Store) (*Report, error) {
 		return nil, err
 	}
 	r := &Report{Checked: len(files), Missing: []Missing{}, Extra: []Extra{}, Doubt: []Doubt{}}
-	known := map[string]bool{}
+	known, same := map[string]bool{}, map[string]int{}
 	var lost []store.File
 	for _, f := range files {
 		known[f.Path] = true
+		same[f.Hash]++
 		if _, err := os.Stat(archive.Abs(root, f.Path)); err != nil {
 			lost = append(lost, f)
 			continue
@@ -214,8 +215,9 @@ func Scan(st *store.Store) (*Report, error) {
 		return nil, err
 	}
 	for _, f := range lost {
-		at := findMoved(root, f, extra)
-		if back := findMoved(root, f, inTrash); at < 0 && back >= 0 {
+		twins := same[f.Hash] > 1
+		at := findMoved(root, f, extra, twins)
+		if back := findMoved(root, f, inTrash, twins); at < 0 && back >= 0 {
 			if err := putBack(archive.Abs(root, inTrash[back].Path), archive.Abs(root, f.Path)); err != nil {
 				return nil, err
 			}
@@ -296,17 +298,27 @@ func (s *shelf) downloading(root string) (map[string]bool, error) {
 }
 
 // findMoved 在没登记的文件里找 f，返回下标；大小先对上才去读内容。
-func findMoved(root string, f store.File, extra []Extra) int {
+// 几个登记过的视频内容一样时（twins），光看内容分不清是哪一集，名字也没变的才认。
+func findMoved(root string, f store.File, extra []Extra, twins bool) int {
 	if !hasFingerprint(f.Hash) || f.SizeBytes == 0 {
 		return -1
 	}
-	return slices.IndexFunc(extra, func(x Extra) bool {
+	first := -1
+	for i, x := range extra {
 		if x.SizeBytes != f.SizeBytes {
-			return false
+			continue
 		}
-		_, sum, err := Fingerprint(archive.Abs(root, x.Path))
-		return err == nil && sum == f.Hash
-	})
+		if _, sum, err := Fingerprint(archive.Abs(root, x.Path)); err != nil || sum != f.Hash {
+			continue
+		}
+		if path.Base(x.Path) == path.Base(f.Path) {
+			return i
+		}
+		if first < 0 && !twins {
+			first = i
+		}
+	}
+	return first
 }
 
 // doubt 判断文件是不是绑错了集：文件名写的是这部番的另一集。

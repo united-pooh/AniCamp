@@ -73,6 +73,34 @@ func TestScanFollowsMovedFiles(t *testing.T) {
 	}
 }
 
+// 两个登记过的视频内容一样时，光看内容分不清谁是谁：名字也对得上才认，不能把别的集认过来。
+func TestScanDoesNotGuessBetweenTwins(t *testing.T) {
+	f := setup(t)
+	for _, p := range []string{"甲/01.mkv", "甲/02.mkv", "甲/03.mkv"} {
+		f.put(t, p, big("同"))
+	}
+	a, b := f.video(t, "甲/01.mkv", false), f.video(t, "甲/02.mkv", false)
+	f.video(t, "甲/03.mkv", false)
+	f.scan(t)
+	f.put(t, "甲/多出来的 04.mkv", big("同"))
+	if err := os.Remove(filepath.Join(f.root, "甲/01.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(f.root, "别处"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.root, "甲/02.mkv"), filepath.Join(f.root, "别处/02.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.scan(t)
+	if r.Moved != 1 || len(r.Missing) != 1 || r.Missing[0].FileID != a || len(r.Extra) != 1 || r.Extra[0].Path != "甲/多出来的 04.mkv" {
+		t.Fatalf("%+v", r)
+	}
+	if got, _ := f.st.GetFile(b); got.Path != "别处/02.mkv" {
+		t.Fatalf("名字没变、只是换了目录的，应当认回来：%q", got.Path)
+	}
+}
+
 // 盘上有、库里没有的：说得出是哪部番第几集，点一下就加回来。
 func TestScanFindsExtraVideos(t *testing.T) {
 	f := setup(t)
