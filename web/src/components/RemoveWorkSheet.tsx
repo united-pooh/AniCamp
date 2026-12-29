@@ -58,7 +58,7 @@ export function RemoveWorkSheet({ work, onClose }: { work: Work; onClose: () => 
       {work.stat.downloadedMain > 0 && (
         <label className="check">
           <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} />
-          视频也删除（回收站里留 30 天）
+          归档目录里的视频也删除（回收站里留 30 天）
         </label>
       )}
     </Sheet>

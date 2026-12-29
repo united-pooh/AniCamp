@@ -194,6 +194,7 @@ func (c changes) String() string {
 func settingsChanges(a, b settingsPayload) changes {
 	var c changes
 	c.add("归档根目录", a.ArchiveRoot, b.ArchiveRoot)
+	c.add("其他视频目录", strings.Join(a.MediaDirs, " "), strings.Join(b.MediaDirs, " "))
 	c.add("下发到", a.Downloaders.Active, b.Downloaders.Active)
 	c.secret("qBittorrent 连接", a.Downloaders.QBit, b.Downloaders.QBit)
 	c.secret("aria2 连接", a.Downloaders.Aria2, b.Downloaders.Aria2)

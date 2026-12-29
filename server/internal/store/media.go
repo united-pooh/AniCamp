@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -338,6 +339,7 @@ func scanFile(sc rowScanner) (*File, error) {
 		return nil, err
 	}
 	f.AddedAt = mustTime(added)
+	f.ReadOnly = filepath.IsAbs(f.Path)
 	return &f, nil
 }
 

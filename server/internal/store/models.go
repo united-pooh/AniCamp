@@ -242,6 +242,8 @@ type File struct {
 
 	EpConfirmed bool `json:"-"` // 用户确认过是这一集
 
+	ReadOnly bool `json:"readOnly"` // 在归档目录以外的视频目录里：能放，不能删
+
 	AddedAt time.Time `json:"addedAt"`
 }
 

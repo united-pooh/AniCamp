@@ -123,3 +123,18 @@ func TestSeasonFromChineseTitle(t *testing.T) {
 		}
 	}
 }
+
+// 番名里带 Art、Music 的目录不是画集和音乐。
+func TestTitleWordsAreNotScanFolders(t *testing.T) {
+	for path, want := range map[string]string{
+		"[VCB-Studio] Sword Art Online/[VCB-Studio] Sword Art Online [01][1080p].mkv": "main",
+		"Music Girls/01.mkv": "main",
+		"某番/Art/01.mkv":      "ignored",
+		"某番/[Music]/01.mkv":  "ignored",
+		"某番/BD Scans/01.mkv": "ignored",
+	} {
+		if got := Classify(path).Role; got != want {
+			t.Errorf("%s 认成 %s，应为 %s", path, got, want)
+		}
+	}
+}

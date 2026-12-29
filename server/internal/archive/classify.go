@@ -39,9 +39,12 @@ var (
 	}
 	// C6：CDs / Scans 等非剧集资源不入库、不展示，文件留在原地。
 	ignoreDirTokens = map[string]bool{
-		"cd": true, "cds": true, "scan": true, "scans": true, "扫图": true, "图片": true,
-		"image": true, "images": true, "art": true, "artwork": true, "ost": true,
-		"soundtrack": true, "music": true, "font": true, "fonts": true, "booklet": true,
+		"cds": true, "scan": true, "scans": true, "扫图": true, "图片": true,
+		"images": true, "artwork": true, "ost": true, "soundtrack": true, "fonts": true, "booklet": true,
+	}
+	// 番名里也会有的词（Sword Art Online），整个目录名就是它才算。
+	ignoreDirNames = map[string]bool{
+		"cd": true, "image": true, "art": true, "music": true, "font": true,
 	}
 	ignoreExt = map[string]bool{
 		".flac": true, ".mp3": true, ".wav": true, ".ape": true, ".m4a": true, ".ogg": true, ".opus": true,
@@ -75,8 +78,9 @@ func hasIgnoreDir(relPath string) bool {
 		return false
 	}
 	for _, seg := range strings.Split(dir, "/") {
-		for _, tk := range tokens(seg) {
-			if ignoreDirTokens[tk] {
+		tks := tokens(seg)
+		for _, tk := range tks {
+			if ignoreDirTokens[tk] || len(tks) == 1 && ignoreDirNames[tk] {
 				return true
 			}
 		}
@@ -105,6 +109,9 @@ func Classify(relPath string, names ...string) Classified {
 	}
 	// 外挂字幕（E5）：按集号绑到正片，播放时作为字幕轨道；外挂的图形字幕（sub/idx/sup）播放器还不认，仍忽略。
 	if subtitleExt[ext] {
+		if strings.HasSuffix(strings.ToLower(stem), ".danmu") { // Jellyfin 弹幕插件写的，不是字幕
+			return c
+		}
 		switch ext {
 		case ".ass", ".ssa", ".srt", ".vtt":
 			c.Role, c.Kind = "sub", KindMain

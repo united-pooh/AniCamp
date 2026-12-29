@@ -697,7 +697,7 @@ func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool
 		if files, err = s.st.ListFilesByWork(workID); err != nil { // 不是从任务里来的
 			return err
 		}
-		if err := library.Discard(s.st, files); err != nil {
+		if err := library.Discard(s.st, deletable(files)); err != nil {
 			return err
 		}
 	}
@@ -728,5 +728,10 @@ func (s *Service) Clear(ctx context.Context) (int, error) {
 	if err != nil {
 		return len(all), err
 	}
-	return len(all), library.Discard(s.st, rest)
+	return len(all), library.Discard(s.st, deletable(rest))
+}
+
+// deletable 去掉其他视频目录里的：那里只读，记录和文件都留着。
+func deletable(files []store.File) []store.File {
+	return slices.DeleteFunc(files, func(f store.File) bool { return f.ReadOnly })
 }

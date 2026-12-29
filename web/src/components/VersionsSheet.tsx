@@ -83,7 +83,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
                 >
                   移出媒体库（保留文件）
                 </button>
-                {confirmDisk === f.id ? (
+                {f.readOnly ? null : confirmDisk === f.id ? (
                   <button
                     type="button"
                     className="btn btn--danger btn--sm"

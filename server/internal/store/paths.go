@@ -9,7 +9,10 @@ import (
 
 var ErrNoArchiveRoot = errors.New("尚未设置归档根目录，请先完成首次设置")
 
-const archiveRootKey = "archiveRoot"
+const (
+	archiveRootKey = "archiveRoot"
+	mediaDirsKey   = "mediaDirs"
+)
 
 // ArchiveRoot 返回归档根目录；还没设置时报 ErrNoArchiveRoot。
 func (s *Store) ArchiveRoot() (string, error) {
@@ -19,6 +22,15 @@ func (s *Store) ArchiveRoot() (string, error) {
 	}
 	return root, err
 }
+
+// MediaDirs 是归档目录以外的视频目录。里面的文件登记了就能放，但只读：不往里写，也不删。
+func (s *Store) MediaDirs() ([]string, error) {
+	var dirs []string
+	err := s.GetJSON(mediaDirsKey, &dirs)
+	return dirs, err
+}
+
+func (s *Store) SetMediaDirs(dirs []string) error { return s.SetJSON(mediaDirsKey, dirs) }
 
 // LocateFile 返回文件记录和它在磁盘上的完整路径。
 func (s *Store) LocateFile(id int64) (*File, string, error) {

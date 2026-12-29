@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/fonts"
 	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -28,11 +27,11 @@ func (s *Server) filePath(id int64) (*store.File, string, int, error) {
 		return nil, "", http.StatusInternalServerError, err
 	}
 	root, _ := s.st.ArchiveRoot()
-	if !archive.Within(root, full) {
-		return nil, "", http.StatusForbidden, errors.New("文件不在归档根目录内")
+	if !library.Allowed(s.st, root, full) {
+		return nil, "", http.StatusForbidden, errors.New("文件不在归档目录里，也不在其他视频目录里")
 	}
 	if _, err := os.Stat(full); err != nil {
-		if _, err := library.Check(s.st); err != nil {
+		if _, err := library.Check(s.st); err != nil && !f.ReadOnly {
 			return nil, "", http.StatusServiceUnavailable, err
 		}
 		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上")

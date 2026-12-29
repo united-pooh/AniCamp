@@ -12,7 +12,7 @@ import type { SettingsCtx } from './context'
 
 /** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 和助手的模型单独存，另外判断。 */
 export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] }[] = [
-  { key: 'storage', label: '存储与下载', fields: ['archiveRoot', 'downloaders'] },
+  { key: 'storage', label: '存储与下载', fields: ['archiveRoot', 'mediaDirs', 'downloaders'] },
   { key: 'sources', label: '数据源', fields: ['mikanDomain', 'pollMinutes', 'globalExcludes'] },
   { key: 'accounts', label: 'bgm 与 TMDB', fields: ['bgmToken', 'tmdbKey'] },
   { key: 'network', label: '网络与代理', fields: ['proxy'] },
