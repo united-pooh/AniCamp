@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -17,26 +18,26 @@ import (
 )
 
 type Deps struct {
-	Store     *store.Store
-	Syncer    *catalog.Syncer
-	Sources   *source.Service
-	Media     *media.Service
-	Tasks     *tasks.Service
-	BackupDir string
+	Store   *store.Store
+	Syncer  *catalog.Syncer
+	Sources *source.Service
+	Media   *media.Service
+	Tasks   *tasks.Service
+	Backups *backup.Service
 }
 
 type Service struct {
-	st        *store.Store
-	syncer    *catalog.Syncer
-	sources   *source.Service
-	media     *media.Service
-	tasks     *tasks.Service
-	backupDir string
-	refresh   func(workID int64) // 换了蜜柑番剧之后拉一次发布
+	st      *store.Store
+	syncer  *catalog.Syncer
+	sources *source.Service
+	media   *media.Service
+	tasks   *tasks.Service
+	backups *backup.Service
+	refresh func(workID int64) // 换了蜜柑番剧之后拉一次发布
 }
 
 func New(d Deps) *Service {
-	s := &Service{st: d.Store, syncer: d.Syncer, sources: d.Sources, media: d.Media, tasks: d.Tasks, backupDir: d.BackupDir}
+	s := &Service{st: d.Store, syncer: d.Syncer, sources: d.Sources, media: d.Media, tasks: d.Tasks, backups: d.Backups}
 	s.refresh = s.RefreshReleases
 	if err := s.st.FailRunningCalls("服务重启，没有跑完"); err != nil {
 		logx.L("mcp").Warn("整理修改记录失败", "err", err)

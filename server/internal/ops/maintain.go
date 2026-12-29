@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -110,22 +110,6 @@ func (s *Service) VerifyFiles() (*VerifyResult, error) {
 	return out, nil
 }
 
-// SnapshotDB 把数据库存一份到备份目录。
-func (s *Service) SnapshotDB() (name string, size int64, err error) {
-	if err := os.MkdirAll(s.backupDir, 0o755); err != nil {
-		return "", 0, err
-	}
-	name = "anicamp-" + time.Now().Format("20060102-150405") + ".db"
-	full := filepath.Join(s.backupDir, name)
-	if _, err := s.st.DB().Exec(`VACUUM INTO ?`, full); err != nil {
-		return "", 0, fmt.Errorf("备份失败：%w", err)
-	}
-	if info, err := os.Stat(full); err == nil {
-		size = info.Size()
-	}
-	return name, size, nil
-}
-
 // ---- 带记录的版本，给 MCP 用 ----
 
 func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res MetadataResult, callID int64, err error) {
@@ -160,13 +144,13 @@ func (s *Service) Verify(op Op) (res *VerifyResult, callID int64, err error) {
 	return res, callID, err
 }
 
-func (s *Service) Backup(op Op) (name string, size, callID int64, err error) {
+func (s *Service) Backup(op Op) (b *backup.Backup, callID int64, err error) {
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		if name, size, err = s.SnapshotDB(); err != nil {
+		if b, err = s.backups.Create(backup.Manual); err != nil {
 			return "", err
 		}
-		return "备份到 " + name, nil
+		return "备份到 " + b.Name, nil
 	})
-	return name, size, callID, err
+	return b, callID, err
 }

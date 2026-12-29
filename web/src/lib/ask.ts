@@ -78,7 +78,7 @@ export function otherAsks(pathname: string, failed: number): Ask[] {
       return [
         { icon: 'refresh', label: '看看连接是否正常', ask: '各个数据源和下载器现在都连得上吗？' },
         files,
-        { icon: 'database', label: '备份数据库', ask: '备份一下数据库。' },
+        { icon: 'database', label: '备份一份', ask: '现在备份一份。' },
       ]
     case 'pending':
       return [pending, gaps]

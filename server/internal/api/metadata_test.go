@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
@@ -115,10 +116,11 @@ func newEnv(t *testing.T) *env {
 	syncer := catalog.NewSyncer(st, bc, bd, nil)
 	svc := tasks.New(st, reg, func() (string, error) { return dir, nil })
 	cfg := config.Config{DataDir: dir, SessionTTL: time.Hour}
-	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, BackupDir: cfg.BackupDir()})
+	bk := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
+	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, Backups: bk})
 	s := New(Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
-		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
+		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op, Backups: bk,
 		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 		Tracker: tracker.New(st, nil, svc, func() string { return "" }),

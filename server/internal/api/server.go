@@ -12,6 +12,7 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/assistant"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
@@ -53,6 +54,7 @@ type Deps struct {
 	People  *people.Service
 	Logs    *logx.Store
 	Ops     *ops.Service
+	Backups *backup.Service
 	MCP     *mcpserver.Server
 }
 
@@ -72,6 +74,7 @@ type Server struct {
 	people  *people.Service
 	logs    *logx.Store
 	ops     *ops.Service
+	backups *backup.Service
 	mux     *http.ServeMux
 
 	assistant *assistant.Service
@@ -80,7 +83,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops, backups: d.Backups,
 		mux: http.NewServeMux(),
 	}
 	s.assistant = assistant.New(assistant.Deps{Stream: llm.New(d.Hub).Stream, Connect: d.MCP.Connect, Config: s.assistantConfig})
@@ -118,9 +121,9 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))
 	s.op("POST /api/v1/catalog/sync", "同步放送表", s.handleCatalogSync)
 	s.op("POST /api/v1/library/verify", "检查丢失的文件", s.handleVerifyLibrary)
-	s.op("POST /api/v1/backup", "备份数据库", s.handleBackup)
-	m.Handle("GET /api/v1/backups", s.auth(http.HandlerFunc(s.handleListBackups)))
-	m.Handle("GET /api/v1/backups/{name}", s.auth(http.HandlerFunc(s.handleDownloadBackup)))
+	s.op("POST /api/v1/backup", "备份", s.handleBackup)
+	m.Handle("GET /api/v1/backups", s.auth(admin(s.handleListBackups)))
+	m.Handle("GET /api/v1/backups/{name}", s.auth(admin(s.handleDownloadBackup)))
 	s.op("POST /api/v1/account/bgm/sync", "从 bgm 拉取收藏", s.handleAccountSync)
 
 	// F1 首页：我的追番 + 放送日历（§8.3 / §8.4）

@@ -6,6 +6,8 @@ import { formatBytes, relativeTime } from '../../lib/format'
 import { useStickyMutation } from '../../lib/stickyMutation'
 import { useDiagnostics } from './context'
 
+const BACKUP_KIND = { '': '手动', auto: '自动', upgrade: '升级前' }
+
 export function MaintenancePage() {
   const toast = useToast()
   const qc = useQueryClient()
@@ -97,18 +99,23 @@ export function MaintenancePage() {
         )}
         <div className="settings__row" style={{ marginTop: 14 }}>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => backup.mutate()} disabled={backup.isPending}>
-            {backup.isPending ? '备份中…' : '备份数据库'}
+            {backup.isPending ? '备份中…' : '立即备份'}
           </button>
           {backups && <span className="note mono probe__path">{backups.dir}</span>}
         </div>
+        {backups?.error && (
+          <p className="note">
+            <span className="probe__dot" aria-hidden /> 自动备份失败：{backups.error}
+          </p>
+        )}
         {backups && backups.backups.length > 0 && (
           <ul className="diag__missing">
-            {backups.backups.slice(0, 5).map((b) => (
+            {backups.backups.slice(0, 12).map((b) => (
               <li key={b.name}>
                 <a href={backupUrl(b.name)} download>
                   {b.name}
                 </a>
-                <span className="dim"> · {formatBytes(b.size)} · {relativeTime(b.modTime)}</span>
+                <span className="dim"> · {BACKUP_KIND[b.kind]} · {formatBytes(b.size)} · {relativeTime(b.modTime)}</span>
               </li>
             ))}
           </ul>

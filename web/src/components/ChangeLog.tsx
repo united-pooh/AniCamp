@@ -14,7 +14,7 @@ const TOOLS: Record<string, string> = {
   undo_changes: '撤销修改',
   fill_metadata: '补齐元数据',
   verify_files: '检查丢失的文件',
-  backup: '备份数据库',
+  backup: '备份',
 }
 const FIELDS: Record<string, string> = { title: '标题', summary: '简介', mikan: '蜜柑番剧', series: '系列' }
 /** 超过这么多字就先收起 */

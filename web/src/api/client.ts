@@ -1,6 +1,7 @@
 import type {
   AssistantConfig,
   AssistantForm,
+  Backup,
   EpisodeDetail,
   HLSState,
   LogEntry,
@@ -113,8 +114,8 @@ export const api = {
       manifests: number
       missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
     }>('/library/verify'),
-  backup: () => post<{ name: string; size: number }>('/backup'),
-  backups: () => req<{ backups: { name: string; size: number; modTime: string }[]; dir: string }>('/backups'),
+  backup: () => post<Backup>('/backup'),
+  backups: () => req<{ backups: Backup[]; dir: string; error: string }>('/backups'),
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),
   saveAssistantConfig: (form: AssistantForm) => put<AssistantConfig>('/assistant/config', form),
   testAssistant: (form: AssistantForm) => post<{ ok: boolean; error?: string }>('/assistant/test', form),

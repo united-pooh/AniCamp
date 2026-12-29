@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
@@ -93,7 +94,7 @@ func newEnv(t *testing.T) *env {
 
 	srv := New(Deps{
 		Store:  st,
-		Ops:    ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: src, Media: ms, Tasks: svc, BackupDir: filepath.Join(dir, "backups")}),
+		Ops:    ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: src, Media: ms, Tasks: svc, Backups: backup.New(st.DB(), filepath.Join(dir, "backups"), "")}),
 		People: ppl, Status: e.status, Reg: reg, Syncer: syncer,
 		Tracker: tracker.New(st, src, svc, func() string { return "fake" }),
 		Account: account.New(st, bc, nil, func() string { return "" }),

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/api"
 	"github.com/united-pooh/anicamp/server/internal/assets"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
@@ -68,7 +70,13 @@ func main() {
 		fatal("启动失败", err)
 	}
 
-	st, err := store.Open(cfg.DBPath())
+	st, err := store.Open(cfg.DBPath(), store.BeforeUpgrade(func(db *sql.DB, from int) error {
+		b, err := backup.New(db, cfg.BackupDir(), cfg.CustomDir()).Create(backup.Upgrade)
+		if err == nil {
+			lg.Info("数据库要升级，已先备份", "from", from, "name", b.Name)
+		}
+		return err
+	}))
 	if err != nil {
 		fatal("打开数据库失败", err)
 	}
@@ -133,7 +141,7 @@ func main() {
 	trk := tracker.New(st, sources, svc, activeDownloader)
 	mediaSvc := media.New(st, hub, status, cacheDir, setting("tmdbKey"))
 	mediaSvc.ExtraImage = sources.Mikan().OwnsImage
-	mediaSvc.CustomDir = filepath.Join(cfg.DataDir, "custom") // 用户自己上传的图，不放 cache（缓存可以清）
+	mediaSvc.CustomDir = cfg.CustomDir()
 	ppl, err := people.New(filepath.Join(cfg.DataDir, "people.db"), bgmClient, hub)
 	if err != nil {
 		fatal("打开人物数据库失败", err)
@@ -168,7 +176,9 @@ func main() {
 		return id
 	})
 
-	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, BackupDir: cfg.BackupDir()})
+	backups := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
+	backups.Start(ctx)
+	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, Backups: backups})
 	mcpSrv := mcpserver.New(mcpserver.Deps{
 		Store: st, Ops: op, People: ppl, Status: status, Reg: reg, Syncer: syncer, Tracker: trk, Account: acct,
 		SearchBgm: bgmClient.Search, SearchMikan: sources.SearchMikan, MikanReleases: sources.ReleaseTitles, DataDir: cfg.DataDir,
@@ -176,7 +186,7 @@ func main() {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
 		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
-		Ops: op, MCP: mcpSrv,
+		Ops: op, Backups: backups, MCP: mcpSrv,
 	})
 	httpSrv := &http.Server{
 		Handler:           trace.Handler(srv.Handler()),

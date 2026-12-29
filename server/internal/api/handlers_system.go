@@ -7,13 +7,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
@@ -173,49 +172,34 @@ func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// ---- G3 备份：DB 快照 + 各作品目录里的 manifest 即完整 ----
+// ---- G3 备份 ----
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	name, size, err := s.ops.SnapshotDB()
+	b, err := s.backups.Create(backup.Manual)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	note(r, "name", name)
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": size})
+	note(r, "name", b.Name)
+	writeJSON(w, http.StatusOK, b)
 }
 
 func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
-	entries, _ := os.ReadDir(s.cfg.BackupDir())
-	type item struct {
-		Name    string `json:"name"`
-		Size    int64  `json:"size"`
-		ModTime string `json:"modTime"`
+	list, err := s.backups.List()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	out := []item{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".db") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		out = append(out, item{e.Name(), info.Size(), info.ModTime().UTC().Format(time.RFC3339)})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
-	writeJSON(w, http.StatusOK, map[string]any{"backups": out, "dir": s.cfg.BackupDir()})
+	writeJSON(w, http.StatusOK, map[string]any{"backups": list, "dir": s.backups.Dir(), "error": s.backups.LastError()})
 }
-
-var reBackupName = regexp.MustCompile(`^anicamp-\d{8}-\d{6}\.db$`)
 
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !reBackupName.MatchString(name) {
-		writeErr(w, http.StatusBadRequest, "备份名无效")
+	full, err := s.backups.Path(name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	full := filepath.Join(s.cfg.BackupDir(), name)
 	if _, err := os.Stat(full); err != nil {
 		writeErr(w, http.StatusNotFound, "备份不存在")
 		return

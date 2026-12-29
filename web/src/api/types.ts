@@ -284,6 +284,9 @@ export type HomePayload = {
   catalogEmpty: boolean
 }
 
+/** 备份的来由：每天自动、数据库升级前、手动 */
+export type Backup = { name: string; kind: '' | 'auto' | 'upgrade'; size: number; modTime: string }
+
 export type WorkRSS = { id: number; workId: number; url: string; isBackup: boolean }
 
 export type WorkDetail = {

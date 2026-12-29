@@ -16,8 +16,9 @@ import (
 )
 
 type Store struct {
-	db   conn
-	pool *sql.DB
+	db            conn
+	pool          *sql.DB
+	beforeUpgrade func(db *sql.DB, from int) error
 }
 
 // conn 是普通连接和事务共有的部分：同一套存取方法放在事务里也能用（见 Batch）。
@@ -27,7 +28,15 @@ type conn interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-func Open(path string) (*Store, error) {
+// Option 调整打开数据库的方式。
+type Option func(*Store)
+
+// BeforeUpgrade 在旧版本的库升级之前调用 fn，from 是升级前的版本；fn 报错就不升级，库保持原样。
+func BeforeUpgrade(fn func(db *sql.DB, from int) error) Option {
+	return func(s *Store) { s.beforeUpgrade = fn }
+}
+
+func Open(path string, opts ...Option) (*Store, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
 		path,
@@ -46,6 +55,9 @@ func Open(path string) (*Store, error) {
 	// 单机自用：单连接避免写锁竞争，WAL 下读也不受影响。
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, pool: db}
+	for _, opt := range opts {
+		opt(s)
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -73,34 +85,36 @@ func (s *Store) Batch(fn func(st *Store) error) error {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
+// migrate 建表并升级到最新版本。所有步骤在一个事务里：有一步失败，库就停在原来的版本。
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(schema); err != nil {
-		return err
-	}
-	var version int
+	var version, tables int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	for i := version; i < len(migrations); i++ {
-		tx, err := s.pool.Begin()
-		if err != nil {
-			return err
-		}
-		for _, stmt := range migrations[i] {
-			if _, err := tx.Exec(stmt); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
-			}
-		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables > 0 && version < len(migrations) && s.beforeUpgrade != nil {
+		if err := s.beforeUpgrade(s.pool, version); err != nil {
+			return fmt.Errorf("升级前备份失败，没有升级：%w", err)
 		}
 	}
-	return nil
+	return s.Batch(func(st *Store) error {
+		if _, err := st.db.Exec(schema); err != nil {
+			return err
+		}
+		for i := version; i < len(migrations); i++ {
+			for _, stmt := range migrations[i] {
+				if _, err := st.db.Exec(stmt); err != nil {
+					return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
+				}
+			}
+			if _, err := st.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // migrations[i] 把库从版本 i 升到 i+1。只追加，不改已发布的条目。
