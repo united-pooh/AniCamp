@@ -136,11 +136,17 @@ export type FileItem = {
   episodeId: number
   releaseId: number
   role: 'main' | 'sp' | 'extra' | 'sub'
-  relPath: string
+  /** 相对归档根目录 */
+  path: string
   logicalName: string
   sizeBytes: number
   hash: string
   taskId: number
+  subgroup: string
+  lang: string
+  resolution: string
+  codec: string
+  source: string
   addedAt: string
 }
 
@@ -512,7 +518,6 @@ export type HLSState = {
 }
 
 export type FileVersion = FileItem & {
-  release: Release | null
   skips: SkipSegment[]
 }
 

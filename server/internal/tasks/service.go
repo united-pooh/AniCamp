@@ -11,9 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,9 +31,8 @@ const hashSizeCap = 64 << 20
 const listGrace = 2 * time.Minute
 
 type Service struct {
-	st     *store.Store
-	reg    *downloader.Registry
-	rootFn func() (string, error)
+	st  *store.Store
+	reg *downloader.Registry
 
 	// DefaultDownloader 返回设置里选中的下载器；请求没指定下载器时用它，nil 或空串退回演示下载器。
 	DefaultDownloader func() string
@@ -48,8 +48,8 @@ type Service struct {
 	now          func() time.Time
 }
 
-func New(st *store.Store, reg *downloader.Registry, rootFn func() (string, error)) *Service {
-	return &Service{st: st, reg: reg, rootFn: rootFn, indexing: map[int64]bool{}, wake: make(chan struct{}, 1), now: time.Now}
+func New(st *store.Store, reg *downloader.Registry) *Service {
+	return &Service{st: st, reg: reg, indexing: map[int64]bool{}, wake: make(chan struct{}, 1), now: time.Now}
 }
 
 type CreateRequest struct {
@@ -59,7 +59,6 @@ type CreateRequest struct {
 	Downloader string   `json:"downloader"`
 	Collection bool     `json:"collection"`
 	Files      []string `json:"files"` // 合集清单（相对路径）；留空则按单集合成
-	SavePath   string   `json:"savePath"`
 }
 
 // Start 启动后台轮询，并把等待中的任务逐个交给下载器（包括上次退出前没来得及交的）。
@@ -162,25 +161,18 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		return nil, err
 	}
 
-	savePath := strings.TrimSpace(req.SavePath)
-	if savePath == "" {
-		// 一个番一个目录（§6）：已经下过的沿用原目录，后来改名或聚出系列都不会分到两处。
-		savePath, err = s.st.LatestSavePath(work.ID)
-		if err != nil {
-			return nil, err
-		}
+	root, err := s.st.ArchiveRoot()
+	if err != nil {
+		return nil, err
 	}
-	if savePath == "" {
-		root, err := s.rootFn()
-		if err != nil {
-			return nil, err
-		}
-		// 目录名用 bgm 中文主名（D24），不用手动改过的显示名。
-		savePath = archive.WorkDir(root, work.SeriesName, work.TitleAuto)
+	// 目录名用 bgm 中文主名（D24），不用手动改过的显示名。
+	dir, err := s.st.ClaimWorkDir(work.ID, archive.WorkDir(work.SeriesName, work.TitleAuto))
+	if err != nil {
+		return nil, err
 	}
 
 	t := &store.Task{
-		WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: rel.ID, Downloader: name, SavePath: savePath,
+		WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: rel.ID, Downloader: name, SavePath: archive.Abs(root, dir),
 		Status: string(downloader.StatusWaiting), Files: req.Files, IsCollection: req.Collection || rel.Pack,
 	}
 	if prev != nil && prev.Status == string(downloader.StatusFailed) {
@@ -465,23 +457,36 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 	if err != nil {
 		return err
 	}
+	root, err := s.st.ArchiveRoot()
+	if err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for _, f := range existing {
-		seen[f.RelPath] = true
+		seen[f.Path] = true
 	}
 
 	season := archive.SeasonFromTitle(work.TitleRomaji, work.TitleCN, work.TitleOrig)
-	mains := 0
+	found, missing := 0, 0
 	for _, c := range archive.ClassifyAll(files) {
 		if c.Role == "ignored" {
 			continue // C6：不入库、不展示，文件留在原地
 		}
-		if seen[c.RelPath] {
+		full := archive.Abs(t.SavePath, c.RelPath)
+		path := archive.Rel(root, full)
+		if seen[path] {
+			found++
 			continue
 		}
-		if c.Role == "main" {
-			mains++
+		size, hash, err := statAndHash(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			missing++ // 合集里没勾选下载的，或者两边的目录对不上
+			continue
 		}
+		if err != nil {
+			return err
+		}
+		found++
 		// NCOP/NCED 这类没写编号的附加内容按 1 号算，避免出现 OP00。
 		epNo := c.EpisodeNo
 		if epNo == 0 && c.Role != "main" && c.Role != "sub" {
@@ -491,8 +496,6 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 		if err != nil {
 			return err
 		}
-		full := filepath.Join(t.SavePath, filepath.FromSlash(c.RelPath))
-		size, hash := statAndHash(full)
 		kind := c.Kind
 		if kind == archive.KindOther {
 			kind = archive.KindMain
@@ -510,7 +513,7 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 		}
 		if _, err := s.st.InsertFile(&store.File{
 			WorkID: work.ID, EpisodeID: epID, ReleaseID: t.ReleaseID,
-			Role: c.Role, RelPath: c.RelPath,
+			Role: c.Role, Path: path,
 			LogicalName: logical,
 			SizeBytes:   size, Hash: hash, TaskID: t.ID,
 		}); err != nil {
@@ -523,9 +526,10 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 			}
 		}
 	}
-	_ = mains
-
-	return s.WriteManifest(work, t.SavePath)
+	if found == 0 && missing > 0 {
+		return fmt.Errorf("在 %s 里找不到下载好的文件，看看下载器和 AniCamp 用的是不是同一个目录", t.SavePath)
+	}
+	return nil
 }
 
 // resolveEpisode 把一条文件绑到章节；找不到就按文件登记一个章节（B4）。
@@ -599,34 +603,26 @@ func trimFloat(f float64) string {
 	return fmt.Sprintf("%.1f", f)
 }
 
-// WriteManifest 把 DB 索引镜像到作品目录。
-func (s *Service) WriteManifest(work *store.Work, workDir string) error {
-	entries, err := s.st.ManifestForWork(work.ID)
-	if err != nil {
-		return err
-	}
-	return archive.WriteManifest(workDir, work, entries, time.Now().UTC().Format(time.RFC3339))
-}
-
-func statAndHash(path string) (int64, string) {
+// statAndHash 返回大小和校验值；太大的文件不算校验值。
+func statAndHash(path string) (int64, string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return 0, ""
+		return 0, "", err
 	}
 	size := info.Size()
 	if size == 0 || size > hashSizeCap {
-		return size, ""
+		return size, "", nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return size, ""
+		return size, "", err
 	}
 	defer f.Close()
 	h := sha1.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return size, ""
+		return size, "", err
 	}
-	return size, hex.EncodeToString(h.Sum(nil))
+	return size, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // ---- 任务操作 ----
@@ -732,8 +728,7 @@ func (s *Service) Dismiss(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Remove 删除任务。默认不删源文件（C8），deleteFiles=true 时才删索引里登记的那些文件。
-// 不删文件时，已入库的视频会失去存放目录：用户要留着视频时用 Dismiss。
+// Remove 删除任务，也从下载器里去掉。默认不删源文件（C8），deleteFiles=true 时才删这次下载入库的那些文件。
 func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error {
 	t, unlock, err := s.lockTask(id)
 	if err != nil {
@@ -748,17 +743,59 @@ func (s *Service) remove(ctx context.Context, t *store.Task, deleteFiles bool) e
 		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
 	}
 	if deleteFiles {
-		files, _ := s.st.ListFilesByWork(t.WorkID)
-		for _, f := range files {
-			if f.TaskID != t.ID {
-				continue
-			}
-			_ = os.Remove(filepath.Join(t.SavePath, filepath.FromSlash(f.RelPath)))
+		files, err := s.st.ListFilesByWork(t.WorkID)
+		if err != nil {
+			return err
 		}
-		_ = s.st.DeleteFilesByTask(t.ID)
-		if work, err := s.st.GetWork(t.WorkID); err == nil {
-			_ = s.WriteManifest(work, t.SavePath)
+		files = slices.DeleteFunc(files, func(f store.File) bool { return f.TaskID != t.ID })
+		if err := s.deleteFiles(files); err != nil {
+			return err
 		}
 	}
 	return s.st.DeleteTask(t.ID)
+}
+
+// deleteFiles 从磁盘和媒体库里删掉这些文件；磁盘上删不掉的，记录也留着。
+func (s *Service) deleteFiles(files []store.File) error {
+	if len(files) == 0 {
+		return nil
+	}
+	root, err := s.st.ArchiveRoot()
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		full := archive.Abs(root, f.Path)
+		if !archive.Within(root, full) {
+			return fmt.Errorf("%s 不在归档根目录里，没有删除", full)
+		}
+		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("删除文件失败：%w", err)
+		}
+		if err := s.st.DeleteFile(f.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteFile 删掉一个文件：从媒体库里去掉，磁盘上的也删。
+func (s *Service) DeleteFile(f *store.File) error { return s.deleteFiles([]store.File{*f}) }
+
+// Clear 删掉全部任务和下载的文件，返回删了几个任务。
+func (s *Service) Clear(ctx context.Context) (int, error) {
+	all, err := s.st.ListTasks("")
+	if err != nil {
+		return 0, err
+	}
+	for i, t := range all {
+		if err := s.Remove(ctx, t.ID, true); err != nil {
+			return i, err
+		}
+	}
+	rest, err := s.st.ListFiles() // 任务早就没了的文件
+	if err != nil {
+		return len(all), err
+	}
+	return len(all), s.deleteFiles(rest)
 }

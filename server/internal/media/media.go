@@ -455,12 +455,8 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 		if f.Role != store.RoleMain {
 			continue
 		}
-		_, dirPath, err := m.st.FilePath(f.ID)
-		if err != nil {
-			continue
-		}
-		src := filepath.Join(dirPath, filepath.FromSlash(f.RelPath))
-		if !fileExists(src) {
+		_, src, err := m.st.LocateFile(f.ID)
+		if err != nil || !fileExists(src) {
 			continue
 		}
 		at := 300.0

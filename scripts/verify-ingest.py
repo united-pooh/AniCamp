@@ -162,17 +162,17 @@ def done():
 wait("两个任务下载完成并入库", done, 240)
 ok("qBittorrent 按种子下完第 1 集（本地做种端 / Web Seed），aria2 下完第 2 集，状态都是已完成")
 
-# 入库：索引里的文件名保持原样、磁盘上确实有、manifest 写了、能 Range 播放
+# 入库：索引里的文件名保持原样、磁盘上确实有、能 Range 播放
 def indexed():
     d = api("GET", f"/works/{work['id']}")
     f1 = next((e["files"] for e in d["episodes"] if e["id"] == ep1["id"]), [])
     f2 = next((e["files"] for e in d["episodes"] if e["id"] == ep2["id"]), [])
     return (f1, f2) if f1 and f2 else None
 f1, f2 = wait("两集入库", indexed, 60)
-if os.path.basename(f1[0]["relPath"]) != name1 or os.path.basename(f2[0]["relPath"]) != name2:
-    fail(f"文件被改名了：{f1[0]['relPath']} / {f2[0]['relPath']}")
+if os.path.basename(f1[0]["path"]) != name1 or os.path.basename(f2[0]["path"]) != name2:
+    fail(f"文件被改名了：{f1[0]['path']} / {f2[0]['path']}")
 for f in (f1[0], f2[0]):
-    path = os.path.join(t1["savePath"], f["relPath"])
+    path = os.path.join("/data/archive", f["path"])
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         for root, _, names in os.walk("/data/archive"):
             for n in names:
@@ -181,11 +181,7 @@ for f in (f1[0], f2[0]):
         for t in info:
             print(f"  qB save_path={t['save_path']} content_path={t.get('content_path')} state={t['state']}", flush=True)
         fail(f"磁盘上没有 {path}")
-ok(f"索引：{f1[0]['logicalName']} → {f1[0]['relPath']}；{f2[0]['logicalName']} → {f2[0]['relPath']}（文件未改名）")
-manifest = json.load(open(os.path.join(t1["savePath"], "manifest.json")))
-if len(manifest["entries"]) != 2:
-    fail(f"manifest 条目数 = {len(manifest['entries'])}")
-ok("作品目录里的 manifest.json 记录了 2 条")
+ok(f"索引：{f1[0]['logicalName']} → {f1[0]['path']}；{f2[0]['logicalName']} → {f2[0]['path']}（文件未改名）")
 status, _ = api("GET", f"/files/{f1[0]['id']}/stream", headers={"Range": "bytes=0-1023"}, raw=True)
 if status != 206:
     fail(f"Range 播放返回 {status}")

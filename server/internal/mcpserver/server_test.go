@@ -84,7 +84,10 @@ func newEnv(t *testing.T) *env {
 	syncer := catalog.NewSyncer(st, bc, bd, nil)
 	ms := media.New(st, hub, e.status, filepath.Join(dir, "cache"), func() string { return "" })
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
-	svc := tasks.New(st, reg, func() (string, error) { return e.archive, nil })
+	if err := st.SetSetting("archiveRoot", e.archive); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.New(st, reg)
 	src := source.NewService(st, hub, e.status, func() string { return "127.0.0.1:1" }, func() []string { return nil })
 	ppl, err := people.New(filepath.Join(dir, "people.db"), bc, hub)
 	if err != nil {
@@ -429,7 +432,7 @@ func TestListWatching(t *testing.T) {
 		if n == 3 {
 			continue
 		}
-		file, err := e.st.InsertFile(&store.File{WorkID: wid, EpisodeID: ep, Role: store.RoleMain, LogicalName: fmt.Sprint(n), RelPath: fmt.Sprintf("x/%d.mkv", n)})
+		file, err := e.st.InsertFile(&store.File{WorkID: wid, EpisodeID: ep, Role: store.RoleMain, LogicalName: fmt.Sprint(n), Path: fmt.Sprintf("x/%d.mkv", n)})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
+	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -68,43 +68,33 @@ type MissingFile struct {
 }
 
 type VerifyResult struct {
-	Checked   int           `json:"checked"`
-	Missing   []MissingFile `json:"missing"`
-	Manifests int           `json:"manifests"`
+	Checked int           `json:"checked"`
+	Missing []MissingFile `json:"missing"`
 }
 
-// VerifyFiles 逐个核对登记的文件还在不在，并重写各作品目录里的 manifest。
+// VerifyFiles 逐个核对登记的文件还在不在。只看，不改磁盘也不改库。
 func (s *Service) VerifyFiles() (*VerifyResult, error) {
+	root, err := s.st.ArchiveRoot()
+	if err != nil {
+		return nil, err
+	}
+	files, err := s.st.ListFiles()
+	if err != nil {
+		return nil, err
+	}
 	works, err := s.st.ListWorks(store.WorkFilter{})
 	if err != nil {
 		return nil, err
 	}
-	out := &VerifyResult{Missing: []MissingFile{}}
-	for _, wk := range works {
-		files, _ := s.st.ListFilesByWork(wk.ID)
-		if len(files) == 0 {
-			continue
-		}
-		dirs := map[string]bool{}
-		for _, f := range files {
-			_, dir, err := s.st.FilePath(f.ID)
-			if err != nil {
-				continue
-			}
-			out.Checked++
-			full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-			if _, err := os.Stat(full); err != nil {
-				out.Missing = append(out.Missing, MissingFile{f.ID, wk.ID, wk.TitleCN, f.LogicalName, full})
-			}
-			if dir != "" {
-				dirs[dir] = true
-			}
-		}
-		for dir := range dirs {
-			wcopy := wk
-			if err := s.tasks.WriteManifest(&wcopy, dir); err == nil {
-				out.Manifests++
-			}
+	titles := make(map[int64]string, len(works))
+	for _, w := range works {
+		titles[w.ID] = w.TitleCN
+	}
+	out := &VerifyResult{Checked: len(files), Missing: []MissingFile{}}
+	for _, f := range files {
+		full := archive.Abs(root, f.Path)
+		if _, err := os.Stat(full); err != nil {
+			out.Missing = append(out.Missing, MissingFile{f.ID, f.WorkID, titles[f.WorkID], f.LogicalName, full})
 		}
 	}
 	return out, nil

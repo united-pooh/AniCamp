@@ -40,7 +40,7 @@ func TestLightsShowEveryEpisodeState(t *testing.T) {
 		return id
 	}
 	file := func(w *Work, ep, rel int64) int64 {
-		id, err := st.InsertFile(&File{WorkID: w.ID, EpisodeID: ep, ReleaseID: rel, Role: RoleMain, RelPath: "e.mkv"})
+		id, err := st.InsertFile(&File{WorkID: w.ID, EpisodeID: ep, ReleaseID: rel, Role: RoleMain, Path: "e.mkv"})
 		if err != nil {
 			t.Fatal(err)
 		}

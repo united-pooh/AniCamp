@@ -246,25 +246,31 @@ func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release
 
 // ---- 文件 / 索引（C3）----
 
+// InsertFile 登记一个文件。字幕组、画质这些从 ReleaseID 指的发布上抄一份，以后发布删了也不影响。
 func (s *Store) InsertFile(f *File) (int64, error) {
 	res, err := s.db.Exec(
-		`INSERT INTO files (work_id, episode_id, release_id, role, rel_path, logical_name, size_bytes, hash, task_id, added_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		f.WorkID, f.EpisodeID, f.ReleaseID, f.Role, f.RelPath, f.LogicalName,
-		f.SizeBytes, f.Hash, f.TaskID, now())
+		`INSERT INTO files (work_id, episode_id, release_id, role, path, logical_name, size_bytes, hash, task_id, added_at,
+		   subgroup, lang, resolution, codec, source, infohash)
+		 SELECT ?,?,?,?,?,?,?,?,?,?, COALESCE(r.subgroup,''), COALESCE(r.lang,''), COALESCE(r.resolution,''),
+		   COALESCE(r.codec,''), COALESCE(r.source,''), COALESCE(r.infohash,'')
+		 FROM (SELECT 1) LEFT JOIN releases r ON r.id = ?`,
+		f.WorkID, f.EpisodeID, f.ReleaseID, f.Role, f.Path, f.LogicalName,
+		f.SizeBytes, f.Hash, f.TaskID, now(), f.ReleaseID)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-const fileColumns = `id, work_id, episode_id, release_id, role, rel_path, logical_name, size_bytes, hash, task_id, added_at`
+const fileColumns = `f.id, f.work_id, f.episode_id, f.release_id, f.role, f.path, f.logical_name, f.size_bytes, f.hash, f.task_id, f.added_at,
+ f.subgroup, f.lang, f.resolution, f.codec, f.source, f.infohash`
 
 func scanFile(sc rowScanner) (*File, error) {
 	var f File
 	var added string
-	err := sc.Scan(&f.ID, &f.WorkID, &f.EpisodeID, &f.ReleaseID, &f.Role, &f.RelPath,
-		&f.LogicalName, &f.SizeBytes, &f.Hash, &f.TaskID, &added)
+	err := sc.Scan(&f.ID, &f.WorkID, &f.EpisodeID, &f.ReleaseID, &f.Role, &f.Path,
+		&f.LogicalName, &f.SizeBytes, &f.Hash, &f.TaskID, &added,
+		&f.Subgroup, &f.Lang, &f.Resolution, &f.Codec, &f.Source, &f.Infohash)
 	if err != nil {
 		return nil, err
 	}
@@ -272,8 +278,8 @@ func scanFile(sc rowScanner) (*File, error) {
 	return &f, nil
 }
 
-func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files WHERE work_id = ? ORDER BY role, logical_name, id`, workID)
+func (s *Store) listFiles(rest string, args ...any) ([]File, error) {
+	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files f `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -287,27 +293,22 @@ func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
 		out = append(out, *f)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) ListFiles() ([]File, error) {
+	return s.listFiles(`ORDER BY f.work_id, f.role, f.logical_name, f.id`)
+}
+
+func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
+	return s.listFiles(`WHERE f.work_id = ? ORDER BY f.role, f.logical_name, f.id`, workID)
 }
 
 func (s *Store) ListFilesByEpisode(episodeID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files WHERE episode_id = ? ORDER BY id`, episodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []File
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *f)
-	}
-	return out, rows.Err()
+	return s.listFiles(`WHERE f.episode_id = ? ORDER BY f.id`, episodeID)
 }
 
 func (s *Store) GetFile(id int64) (*File, error) {
-	f, err := scanFile(s.db.QueryRow(`SELECT `+fileColumns+` FROM files WHERE id = ?`, id))
+	f, err := scanFile(s.db.QueryRow(`SELECT `+fileColumns+` FROM files f WHERE f.id = ?`, id))
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -317,60 +318,6 @@ func (s *Store) GetFile(id int64) (*File, error) {
 func (s *Store) DeleteFile(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM files WHERE id = ?`, id)
 	return err
-}
-
-func (s *Store) DeleteFilesByTask(taskID int64) error {
-	_, err := s.db.Exec(`DELETE FROM files WHERE task_id = ?`, taskID)
-	return err
-}
-
-// ---- manifest 镜像 ----
-
-// ManifestEntry 是写进作品目录 manifest.json 的单条记录（§6）。
-type ManifestEntry struct {
-	WorkID      int64   `json:"work_id"`
-	BgmSubject  int64   `json:"bgm_subject_id"`
-	LogicalName string  `json:"logical_name"`
-	Role        string  `json:"role"`
-	EpisodeNo   float64 `json:"episode_no"`
-	Release     struct {
-		Subgroup   string `json:"subgroup"`
-		Resolution string `json:"resolution"`
-		Codec      string `json:"codec"`
-		Source     string `json:"source"`
-	} `json:"release"`
-	RelPath string `json:"rel_path"`
-	Size    int64  `json:"size"`
-	Hash    string `json:"hash"`
-	TaskID  int64  `json:"task_id"`
-	AddedAt string `json:"added_at"`
-}
-
-func (s *Store) ManifestForWork(workID int64) ([]ManifestEntry, error) {
-	rows, err := s.db.Query(
-		`SELECT f.work_id, w.bgm_subject_id, f.logical_name, f.role, COALESCE(e.ep_no,0),
-		        COALESCE(r.subgroup,''), COALESCE(r.resolution,''), COALESCE(r.codec,''), COALESCE(r.source,''),
-		        f.rel_path, f.size_bytes, f.hash, f.task_id, f.added_at
-		 FROM files f
-		 JOIN works w ON w.id = f.work_id
-		 LEFT JOIN episodes e ON e.id = f.episode_id
-		 LEFT JOIN releases r ON r.id = f.release_id
-		 WHERE f.work_id = ? ORDER BY f.role, f.logical_name, f.id`, workID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ManifestEntry{}
-	for rows.Next() {
-		var m ManifestEntry
-		if err := rows.Scan(&m.WorkID, &m.BgmSubject, &m.LogicalName, &m.Role, &m.EpisodeNo,
-			&m.Release.Subgroup, &m.Release.Resolution, &m.Release.Codec, &m.Release.Source,
-			&m.RelPath, &m.Size, &m.Hash, &m.TaskID, &m.AddedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 func marshalJSON(v any) string {

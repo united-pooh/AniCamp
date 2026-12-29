@@ -21,13 +21,20 @@ func newStore(t *testing.T) *store.Store {
 	return st
 }
 
+func setRoot(t *testing.T, st *store.Store, root string) {
+	t.Helper()
+	if err := st.SetSetting("archiveRoot", root); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // 字幕组按跨季绝对集数命名（第三季第 1 集写成 [49]）时，单集任务要绑到用户下发的那一集，不能新建「第 49 话」。
 func TestResolveEpisodeSingleTaskUsesTaskEpisode(t *testing.T) {
 	st := newStore(t)
 	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "药屋少女的呢喃 第三季"})
 	ep1, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 49, EpNo: 1, Title: "蝗虫", AirDate: "2026-10-02"})
 	eps, _ := st.ListEpisodes(workID)
-	svc := New(st, nil, nil)
+	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[绿茶字幕组] 药屋少女的呢喃 第三季 [49][WebRip][1080p][简繁日内封].mkv")
 	got, err := svc.resolveEpisode(work, eps, &store.Task{EpisodeID: ep1}, c, c.EpisodeNo)
@@ -67,7 +74,7 @@ func TestResolveEpisodeCollectionMatchesAbsoluteSort(t *testing.T) {
 	_, _ = st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 13, EpNo: 1})
 	ep2, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 2, Type: store.EpMain, Sort: 14, EpNo: 2})
 	eps, _ := st.ListEpisodes(workID)
-	svc := New(st, nil, nil)
+	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[Group] Some Anime - 14 [1080p].mkv")
 	got, err := svc.resolveEpisode(work, eps, &store.Task{IsCollection: true}, c, c.EpisodeNo)
@@ -89,7 +96,8 @@ func TestCreateReusesWorkDirectory(t *testing.T) {
 	r1, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep1, Subgroup: "A", Magnet: "magnet:?xt=urn:btih:aaaa", Infohash: "aaaa"})
 	r2, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep2, Subgroup: "A", Magnet: "magnet:?xt=urn:btih:bbbb", Infohash: "bbbb"})
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
-	svc := New(st, reg, func() (string, error) { return root, nil })
+	setRoot(t, st, root)
+	svc := New(st, reg)
 	t1, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep1, ReleaseID: r1, Downloader: "fake"})
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +130,8 @@ func TestCreateFromSeasonPack(t *testing.T) {
 	pack, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep1, Subgroup: "SweetSub", Resolution: "1080p",
 		Magnet: "magnet:?xt=urn:btih:cccc", Infohash: "cccc", Pack: true, EpFrom: 1, EpTo: 2})
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
-	svc := New(st, reg, func() (string, error) { return root, nil })
+	setRoot(t, st, root)
+	svc := New(st, reg)
 	task, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep1, ReleaseID: pack, Downloader: "fake"})
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +184,8 @@ func TestCreateUsesDefaultDownloader(t *testing.T) {
 	rel, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep, Subgroup: "A", Magnet: "magnet:?xt=urn:btih:dddd", Infohash: "dddd"})
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	reg.Set(namedFake{downloader.NewFake([]byte("x"), time.Hour), "qbittorrent"})
-	svc := New(st, reg, func() (string, error) { return root, nil })
+	setRoot(t, st, root)
+	svc := New(st, reg)
 	svc.DefaultDownloader = func() string { return "qbittorrent" }
 	tk, err := svc.Create(context.Background(), CreateRequest{WorkID: workID, EpisodeID: ep, ReleaseID: rel})
 	if err != nil {

@@ -55,7 +55,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
           {files.map((f) => (
             <div key={f.id} className="version">
               <div className="version__name">{f.logicalName}</div>
-              <div className="version__path mono">{f.relPath}</div>
+              <div className="version__path mono">{f.path}</div>
               <div className="version__meta dim">{formatBytes(f.sizeBytes)}</div>
               <div className="version__actions">
                 <Select

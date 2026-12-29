@@ -29,7 +29,7 @@ func submitted(t *testing.T, svc *Service, req CreateRequest, status downloader.
 	var ids []int64
 	for i := range files {
 		id, err := svc.st.InsertFile(&store.File{WorkID: task.WorkID, EpisodeID: task.EpisodeID, ReleaseID: task.ReleaseID,
-			Role: store.RoleMain, RelPath: string(rune('a'+i)) + ".mkv", TaskID: task.ID})
+			Role: store.RoleMain, Path: string(rune('a'+i)) + ".mkv", TaskID: task.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func visibleIDs(t *testing.T, st *store.Store) []int64 {
 	return ids
 }
 
-// 从列表移除下好的任务：列表里没有了，但视频还找得到存放目录，下载器也继续做种。
+// 从列表移除下好的任务：列表里没有了，但视频还在，下载器也继续做种。
 func TestDismissKeepsFilesPlayable(t *testing.T) {
 	svc, adapter, st, req := newSlowService(t)
 	task, files := submitted(t, svc, req, downloader.StatusCompleted, 1)
@@ -61,8 +61,8 @@ func TestDismissKeepsFilesPlayable(t *testing.T) {
 	if ids := visibleIDs(t, st); len(ids) != 0 {
 		t.Fatalf("移除后列表里还有 %v", ids)
 	}
-	if _, dir, err := st.FilePath(files[0]); err != nil || dir != task.SavePath {
-		t.Fatalf("视频的目录 = %q（%v），want %q", dir, err, task.SavePath)
+	if _, _, err := st.LocateFile(files[0]); err != nil {
+		t.Fatal(err)
 	}
 	if adapter.removes.Load() != 0 {
 		t.Fatal("下好的任务只是移出列表，不该动下载器")

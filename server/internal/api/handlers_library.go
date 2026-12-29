@@ -985,7 +985,7 @@ func (s *Server) handleDownloadMissing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// handleMergeWork 把这部作品并到另一部（B2 关联合并），文件不动、目录不变，然后重写目标作品的 manifest。
+// handleMergeWork 把这部作品并到另一部（B2 关联合并），文件不动、目录不变。
 func (s *Server) handleMergeWork(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
@@ -1003,18 +1003,6 @@ func (s *Server) handleMergeWork(w http.ResponseWriter, r *http.Request) {
 	if err := s.st.MergeWorks(id, req.Into); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	if target, err := s.st.GetWork(req.Into); err == nil {
-		dirs := map[string]bool{}
-		all, _ := s.st.ListTasks("")
-		for _, t := range all {
-			if t.WorkID == req.Into && t.SavePath != "" {
-				dirs[t.SavePath] = true
-			}
-		}
-		for dir := range dirs {
-			_ = s.tasks.WriteManifest(target, dir)
-		}
 	}
 	_ = s.st.DeleteEmptySeries()
 	writeJSON(w, http.StatusOK, map[string]any{"workId": req.Into})

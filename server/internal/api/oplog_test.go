@@ -117,7 +117,7 @@ func TestPlaybackIsLogged(t *testing.T) {
 	e := newEnv(t)
 	w, _ := e.st.UpsertWork(&store.Work{BgmSubjectID: 7, TitleCN: "葬送的芙莉莲"})
 	ep, _ := e.st.UpsertEpisode(&store.Episode{WorkID: w, BgmEpID: 1, Type: store.EpMain, Sort: 3, EpNo: 3})
-	f, err := e.st.DB().Exec(`INSERT INTO files (work_id, episode_id, rel_path, role, added_at) VALUES (?,?,?,?,?)`, w, ep, "a.mkv", store.RoleMain, "2026-01-01")
+	f, err := e.st.DB().Exec(`INSERT INTO files (work_id, episode_id, path, role, added_at) VALUES (?,?,?,?,?)`, w, ep, "a.mkv", store.RoleMain, "2026-01-01")
 	if err != nil {
 		t.Fatal(err)
 	}

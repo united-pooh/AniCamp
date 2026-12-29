@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -284,11 +283,10 @@ func (m *Service) saveFingerprint(fileID int64, kind string, start float64, seg 
 }
 
 func (m *Service) fileInfo(ctx context.Context, fileID int64) (string, float64, error) {
-	f, dir, err := m.st.FilePath(fileID)
+	_, p, err := m.st.LocateFile(fileID)
 	if err != nil {
 		return "", 0, err
 	}
-	p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
 	info, err := m.Probe(ctx, p)
 	if err != nil {
 		return "", 0, err

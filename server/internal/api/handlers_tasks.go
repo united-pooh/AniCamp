@@ -255,7 +255,7 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	f, _, err := s.st.FilePath(id)
+	f, err := s.st.GetFile(id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
@@ -337,41 +337,15 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 
 // ---- E1 播放（直放）----
 
-func withinRoot(root, path string) bool {
-	if root == "" {
-		return true // 未设置归档根时不做限制（自用单机）
-	}
-	absRoot, err1 := filepath.Abs(root)
-	absPath, err2 := filepath.Abs(path)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	rel, err := filepath.Rel(absRoot, absPath)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	f, dir, err := s.st.FilePath(id)
+	_, full, code, err := s.filePath(id)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "文件不存在")
-		return
-	}
-	full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-	root, _ := s.st.GetSetting("archiveRoot")
-	if !withinRoot(root, full) {
-		writeErr(w, http.StatusForbidden, "文件不在归档根目录内")
-		return
-	}
-	if _, err := os.Stat(full); err != nil {
-		writeErr(w, http.StatusNotFound, "文件已不在磁盘上（索引与文件不一致）")
+		writeErr(w, code, err.Error())
 		return
 	}
 
@@ -553,18 +527,12 @@ func (s *Server) handleLibraryReset(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "需要 confirm=true")
 		return
 	}
-	all, err := s.st.ListTasks("")
+	removed, err := s.tasks.Clear(r.Context())
+	note(r, "removedTasks", removed)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	removed := 0
-	for _, t := range all {
-		if err := s.tasks.Remove(r.Context(), t.ID, true); err == nil {
-			removed++
-		}
-	}
 	_ = s.st.DeleteAllProgress()
-	note(r, "removedTasks", removed)
 	writeJSON(w, http.StatusOK, map[string]any{"removedTasks": removed})
 }

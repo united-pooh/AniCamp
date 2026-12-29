@@ -114,7 +114,10 @@ func newEnv(t *testing.T) *env {
 
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	syncer := catalog.NewSyncer(st, bc, bd, nil)
-	svc := tasks.New(st, reg, func() (string, error) { return dir, nil })
+	if err := st.SetSetting("archiveRoot", dir); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.New(st, reg)
 	cfg := config.Config{DataDir: dir, SessionTTL: time.Hour}
 	bk := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
 	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, Backups: bk})

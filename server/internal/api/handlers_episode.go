@@ -9,11 +9,10 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
-// fileDetail 是剧集详情页里一个已入库版本：文件本身、它对应的发布（字幕组 / 规格）、片头片尾区间。
+// fileDetail 是剧集详情页里一个已入库版本：文件本身和片头片尾区间。
 type fileDetail struct {
 	store.File
-	Release *store.Release      `json:"release"`
-	Skips   []store.SkipSegment `json:"skips"`
+	Skips []store.SkipSegment `json:"skips"`
 }
 
 type episodeRef struct {
@@ -64,11 +63,6 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 		if f.Role == store.RoleMain {
 			dto.Files = append(dto.Files, f)
 			fd := fileDetail{File: f, Skips: []store.SkipSegment{}}
-			if f.ReleaseID > 0 {
-				if rel, err := s.st.GetRelease(f.ReleaseID); err == nil {
-					fd.Release = rel
-				}
-			}
 			skips, _ := s.st.ListSkips(f.ID)
 			for _, sg := range skips {
 				if sg.Source != store.SkipNone {

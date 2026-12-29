@@ -61,7 +61,7 @@ func TestComputeBoardGroups(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		fid, err := st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep[i], ReleaseID: relID, Role: store.RoleMain, RelPath: "e.mkv", TaskID: tid})
+		fid, err := st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep[i], ReleaseID: relID, Role: store.RoleMain, Path: "e.mkv", TaskID: tid})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +184,7 @@ func TestReadyContinuesAfterTheLastSeenEpisode(t *testing.T) {
 				}
 				continue
 			}
-			if files[float64(i)], err = st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, Role: store.RoleMain, RelPath: "e.mkv"}); err != nil {
+			if files[float64(i)], err = st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, Role: store.RoleMain, Path: "e.mkv"}); err != nil {
 				t.Fatal(err)
 			}
 		}

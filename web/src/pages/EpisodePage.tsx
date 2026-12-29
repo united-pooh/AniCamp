@@ -61,23 +61,22 @@ function FileProbe({ fileId }: { fileId: number }) {
 
 function FileCard({ f, onPlay }: { f: FileVersion; onPlay: () => void }) {
   const [open, setOpen] = useState(false)
-  const rel = f.release
   return (
     <section className="card epfile">
       <div className="epfile__head">
         <div className="epfile__tags">
-          <strong>{rel?.subgroup || '未知字幕组'}</strong>
-          {rel?.resolution && <span className="chip">{rel.resolution}</span>}
-          {rel?.codec && <span className="chip">{rel.codec}</span>}
-          {rel?.source && <span className="chip">{rel.source}</span>}
-          {rel?.lang && <span className="chip">{langLabel(rel.lang)}</span>}
+          <strong>{f.subgroup || '未知字幕组'}</strong>
+          {f.resolution && <span className="chip">{f.resolution}</span>}
+          {f.codec && <span className="chip">{f.codec}</span>}
+          {f.source && <span className="chip">{f.source}</span>}
+          {f.lang && <span className="chip">{langLabel(f.lang)}</span>}
         </div>
         <button type="button" className="playbtn" onClick={onPlay}>
           <Icon name="play" size={13} />
           播放
         </button>
       </div>
-      <div className="epfile__meta mono clamp-2">{f.relPath}</div>
+      <div className="epfile__meta mono clamp-2">{f.path}</div>
       <div className="note">
         {formatBytes(f.sizeBytes)} · 入库 {relativeTime(f.addedAt)}
         {f.skips.length > 0 &&
@@ -306,7 +305,7 @@ export function EpisodePage() {
             <FileCard key={f.id} f={f} onPlay={() => navigate(`/play/${f.id}`)} />
           ))}
           {subtitles.length > 0 && (
-            <p className="note">外挂字幕：{subtitles.map((s) => s.relPath.split('/').pop()).join('、')}</p>
+            <p className="note">外挂字幕：{subtitles.map((s) => s.path.split('/').pop()).join('、')}</p>
           )}
         </div>
 

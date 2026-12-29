@@ -39,7 +39,7 @@ func (s *Server) addTools() {
 	add(s, tool{name: "undo_changes", title: "撤销修改", kind: edit, desc: "撤销一整次修改（record）或其中一项（change），二选一。后来又改过的不会动。"}, s.undoChanges)
 
 	add(s, tool{name: "fill_metadata", title: "补齐元数据", kind: maintain, desc: "从 bgm 和 TMDB 补一部作品空着的内容，已有的不动。要连外网，可能要等一两分钟。"}, s.fillMetadata)
-	add(s, tool{name: "verify_files", title: "检查丢失的文件", kind: maintain, desc: "逐个核对登记的文件还在不在，并重写各作品目录里的 manifest。"}, s.verifyFiles)
+	add(s, tool{name: "verify_files", title: "检查丢失的文件", kind: maintain, desc: "逐个核对登记的文件还在不在。只检查，不改任何东西。"}, s.verifyFiles)
 	add(s, tool{name: "backup", title: "立即备份", kind: maintain, desc: "把数据库和自己上传的图片备份一份到数据目录。每天已有一次自动备份。"}, s.backup)
 }
 

@@ -160,7 +160,7 @@ func (s *Server) handleCatalogSync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"started": started, "catalog": s.syncer.State()})
 }
 
-// ---- C7 一致性校验：索引 ↔ 文件存在性，重写 manifest ----
+// ---- C7 检查丢失的文件 ----
 
 func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
 	res, err := s.ops.VerifyFiles()

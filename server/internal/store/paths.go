@@ -1,0 +1,110 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/united-pooh/anicamp/server/internal/archive"
+)
+
+var ErrNoArchiveRoot = errors.New("尚未设置归档根目录，请先完成首次设置")
+
+const archiveRootKey = "archiveRoot"
+
+// ArchiveRoot 返回归档根目录；还没设置时报 ErrNoArchiveRoot。
+func (s *Store) ArchiveRoot() (string, error) {
+	root, err := s.GetSetting(archiveRootKey)
+	if err == nil && root == "" {
+		err = ErrNoArchiveRoot
+	}
+	return root, err
+}
+
+// LocateFile 返回文件记录和它在磁盘上的完整路径。
+func (s *Store) LocateFile(id int64) (*File, string, error) {
+	f, err := s.GetFile(id)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := s.ArchiveRoot()
+	if err != nil {
+		return f, "", err
+	}
+	return f, archive.Abs(root, f.Path), nil
+}
+
+// WorkDir 返回这部作品的归档目录（相对归档根目录），还没下过时是空串。
+func (s *Store) WorkDir(workID int64) (string, error) {
+	var dir string
+	err := s.db.QueryRow(`SELECT archive_dir FROM works WHERE id = ?`, workID).Scan(&dir)
+	if err == sqlErrNoRows {
+		return "", ErrNotFound
+	}
+	return dir, err
+}
+
+// ClaimWorkDir 给作品定下归档目录，定过就一直用原来那个：后来改名、聚出系列都不会分到两处。
+// 名字已经被别的作品用了就加上 bgm 编号，两部同名的番不会混在一起。
+func (s *Store) ClaimWorkDir(workID int64, dir string) (string, error) {
+	_, err := s.db.Exec(`UPDATE works SET archive_dir = CASE
+		  WHEN EXISTS (SELECT 1 FROM works o WHERE o.archive_dir = ?1 AND o.id <> ?2)
+		  THEN ?1 || ' [' || CASE WHEN bgm_subject_id > 0 THEN bgm_subject_id ELSE 'w' || id END || ']'
+		  ELSE ?1 END
+		WHERE id = ?2 AND archive_dir = ''`, dir, workID)
+	if err != nil {
+		return "", err
+	}
+	return s.WorkDir(workID)
+}
+
+// ownPaths 是迁移的一步：以前文件只记相对任务目录的路径，这里换成相对归档根目录的；作品的目录也记下来。
+// 任务已经没了的文件算不出目录，原样留着，检查丢失的文件时会列出来。
+func ownPaths(db conn) error {
+	st := &Store{db: db}
+	root, err := st.GetSetting(archiveRootKey)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id        int64
+		dir, path string
+	}
+	read := func(q string) ([]row, error) {
+		rows, err := db.Query(q)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.id, &r.dir, &r.path); err != nil {
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		return out, rows.Err()
+	}
+	files, err := read(`SELECT f.id, t.save_path, f.path FROM files f JOIN tasks t ON t.id = f.task_id WHERE t.save_path <> ''`)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if _, err := db.Exec(`UPDATE files SET path = ? WHERE id = ?`, archive.Rel(root, archive.Abs(f.dir, f.path)), f.id); err != nil {
+			return fmt.Errorf("文件 %d：%w", f.id, err)
+		}
+	}
+	works, err := read(`SELECT work_id, save_path, '' FROM tasks WHERE save_path <> '' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	for _, w := range works {
+		if root == "" || !archive.Within(root, w.dir) {
+			continue
+		}
+		if _, err := db.Exec(`UPDATE works SET archive_dir = ? WHERE id = ?`, archive.Rel(root, w.dir), w.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -111,7 +111,6 @@ export const api = {
   verifyLibrary: () =>
     post<{
       checked: number
-      manifests: number
       missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
     }>('/library/verify'),
   backup: () => post<Backup>('/backup'),

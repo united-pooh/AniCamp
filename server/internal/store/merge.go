@@ -90,6 +90,10 @@ func (s *Store) MergeWorks(from, into int64) error {
 		WHERE id = ? AND subgroup_pref = ''`, from, into); err != nil {
 		return err
 	}
+	if err := exec(`UPDATE works SET archive_dir = (SELECT archive_dir FROM works WHERE id = ?)
+		WHERE id = ? AND archive_dir = ''`, from, into); err != nil {
+		return err
+	}
 	if err := exec(`DELETE FROM works WHERE id = ?`, from); err != nil {
 		return err
 	}

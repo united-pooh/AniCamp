@@ -1,7 +1,10 @@
 // Package store 是 SQLite 存储层。
 //
-// 「索引即库」（D10）：媒体库的真相是这里的 files 表 + 各作品目录下的 manifest.json，
-// 绝不靠扫描目录推断集数。两者不一致时以 DB 为准，可用 C7 的一致性校验重建 manifest。
+// 「索引即库」（D10）：媒体库的真相是这里的 files 表，绝不靠扫描目录推断集数。
+// 表按「丢了能不能找回来」分三类，前两类不依赖第三类：
+//   - 找不回来的：进度、收藏、改名、手动改绑、手动标的片头片尾
+//   - 能从硬盘重建的：files（路径、对应哪一集、字幕组）
+//   - 能从网上重取的：bgm 资料、releases、tasks
 package store
 
 import (
@@ -109,6 +112,11 @@ func (s *Store) migrate() error {
 					return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
 				}
 			}
+			if fn := migrationFuncs[i]; fn != nil {
+				if err := fn(st.db); err != nil {
+					return fmt.Errorf("迁移 %d 失败：%w", i+1, err)
+				}
+			}
 			if _, err := st.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
 				return err
 			}
@@ -116,6 +124,9 @@ func (s *Store) migrate() error {
 		return nil
 	})
 }
+
+// migrationFuncs[i] 是 migrations[i] 里 SQL 写不了的部分，跟在它后面跑。
+var migrationFuncs = map[int]func(db conn) error{9: ownPaths}
 
 // migrations[i] 把库从版本 i 升到 i+1。只追加，不改已发布的条目。
 var migrations = [][]string{
@@ -276,6 +287,20 @@ var migrations = [][]string{
 		   created_at   TEXT NOT NULL,
 		   last_used_at TEXT NOT NULL DEFAULT ''
 		 )`,
+	},
+	// 文件自己记路径和版本信息，不再靠下载任务和发布列表；作品记住自己的归档目录。
+	{
+		`ALTER TABLE files RENAME COLUMN rel_path TO path`,
+		`ALTER TABLE files ADD COLUMN subgroup TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN lang TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN resolution TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN codec TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN infohash TEXT NOT NULL DEFAULT ''`,
+		`UPDATE files SET (subgroup, lang, resolution, codec, source, infohash) =
+		   (SELECT subgroup, lang, resolution, codec, source, infohash FROM releases r WHERE r.id = files.release_id)
+		 WHERE EXISTS (SELECT 1 FROM releases r WHERE r.id = files.release_id)`,
+		`ALTER TABLE works ADD COLUMN archive_dir TEXT NOT NULL DEFAULT ''`,
 	},
 }
 

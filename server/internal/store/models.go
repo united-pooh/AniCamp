@@ -215,17 +215,26 @@ type Release struct {
 }
 
 type File struct {
-	ID          int64     `json:"id"`
-	WorkID      int64     `json:"workId"`
-	EpisodeID   int64     `json:"episodeId"`
-	ReleaseID   int64     `json:"releaseId"`
-	Role        string    `json:"role"`
-	RelPath     string    `json:"relPath"`
-	LogicalName string    `json:"logicalName"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	Hash        string    `json:"hash"`
-	TaskID      int64     `json:"taskId"`
-	AddedAt     time.Time `json:"addedAt"`
+	ID          int64  `json:"id"`
+	WorkID      int64  `json:"workId"`
+	EpisodeID   int64  `json:"episodeId"`
+	ReleaseID   int64  `json:"releaseId"`
+	Role        string `json:"role"`
+	Path        string `json:"path"` // 相对归档根目录，用 / 分隔；在根目录外的是绝对路径
+	LogicalName string `json:"logicalName"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	Hash        string `json:"hash"`
+	TaskID      int64  `json:"taskId"` // 哪次下载来的；任务可能已经删了，只用来认出同一次下载的字幕
+
+	// 入库时从发布上抄来的，发布删了也还在
+	Subgroup   string `json:"subgroup"`
+	Lang       string `json:"lang"`
+	Resolution string `json:"resolution"`
+	Codec      string `json:"codec"`
+	Source     string `json:"source"`
+	Infohash   string `json:"-"`
+
+	AddedAt time.Time `json:"addedAt"`
 }
 
 type Task struct {

@@ -1,0 +1,159 @@
+package tasks
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/store"
+)
+
+// doneAdapter 是已经下完的下载器：文件清单由测试指定，删没删过也记下来。
+type doneAdapter struct {
+	files   []string
+	filesFn func() ([]string, error)
+}
+
+func (a *doneAdapter) Name() string { return "done" }
+func (a *doneAdapter) Add(context.Context, downloader.AddRequest) (string, error) {
+	return "x1", nil
+}
+func (a *doneAdapter) Pause(context.Context, string) error        { return nil }
+func (a *doneAdapter) Resume(context.Context, string) error       { return nil }
+func (a *doneAdapter) Remove(context.Context, string, bool) error { return nil }
+func (a *doneAdapter) Test(context.Context) error                 { return nil }
+func (a *doneAdapter) Get(context.Context, string) (*downloader.Task, error) {
+	return &downloader.Task{Status: downloader.StatusCompleted, Progress: 1}, nil
+}
+func (a *doneAdapter) Files(context.Context, string) ([]string, error) {
+	if a.filesFn != nil {
+		return a.filesFn()
+	}
+	return a.files, nil
+}
+
+// newDone 准备一个已经交给下载器、下载器说下完了的任务；files 会真的写到磁盘上。
+func newDone(t *testing.T, files ...string) (*Service, *doneAdapter, *store.Store, *store.Task) {
+	t.Helper()
+	st := newStore(t)
+	setRoot(t, st, t.TempDir())
+	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "某番"})
+	ep, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 1, EpNo: 1})
+	rel, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep, Subgroup: "某组", Magnet: "magnet:?xt=urn:btih:aaaa", Infohash: "aaaa"})
+	adapter := &doneAdapter{files: files}
+	svc := New(st, downloader.NewRegistry(adapter))
+	ctx := context.Background()
+	task, err := svc.Create(ctx, CreateRequest{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Downloader: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		full := filepath.Join(task.SavePath, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("视频"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.SubmitPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if task, err = st.GetTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	return svc, adapter, st, task
+}
+
+func status(t *testing.T, st *store.Store, id int64) *store.Task {
+	t.Helper()
+	task, err := st.GetTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+func TestIndexStoresPathFromArchiveRoot(t *testing.T) {
+	svc, _, st, task := newDone(t, "合集/[某组] 某番 - 01.mkv")
+	if err := svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := st.ListFiles()
+	if len(files) != 1 || files[0].Path != "某番/合集/[某组] 某番 - 01.mkv" || files[0].Subgroup != "某组" {
+		t.Fatalf("入库的文件 = %+v", files)
+	}
+	if got := status(t, st, task.ID).Status; got != store.TaskCompleted {
+		t.Fatalf("状态 = %q", got)
+	}
+	if entries, _ := os.ReadDir(task.SavePath); len(entries) != 1 {
+		t.Fatalf("作品目录里不该多出别的文件：%v", entries)
+	}
+}
+
+// 下载器说下完了，AniCamp 这边却一个文件都看不到（多半是两边的目录对不上）：要报出来，不能登记一个放不了的视频。
+func TestIndexFailsWhenNothingOnDisk(t *testing.T) {
+	svc, adapter, st, task := newDone(t)
+	adapter.files = []string{"[某组] 某番 - 01.mkv"}
+	_ = svc.Tick(context.Background())
+	got := status(t, st, task.ID)
+	if n, _ := st.CountFiles(); n != 0 || got.Status != store.TaskFailed || !strings.Contains(got.Error, task.SavePath) {
+		t.Fatalf("登记了 %d 个文件，任务 = %q %q", n, got.Status, got.Error)
+	}
+	// 目录修好以后点重试，不用重新下载
+	if err := os.MkdirAll(task.SavePath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(task.SavePath, adapter.files[0]), []byte("视频"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Retry(context.Background(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.Tick(context.Background())
+	if n, _ := st.CountFiles(); n != 1 || status(t, st, task.ID).Status != store.TaskCompleted {
+		t.Fatalf("重试后登记了 %d 个文件", n)
+	}
+}
+
+// 清空下载：任务早就没了的视频也要一起删。
+func TestClearAlsoRemovesFilesWithoutTask(t *testing.T) {
+	svc, _, st, task := newDone(t, "[某组] 某番 - 01.mkv")
+	ctx := context.Background()
+	_ = svc.Tick(ctx)
+	if err := st.DeleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := st.CountFiles(); n != 0 {
+		t.Fatalf("还剩 %d 个文件", n)
+	}
+	if _, err := os.Stat(filepath.Join(task.SavePath, "[某组] 某番 - 01.mkv")); !os.IsNotExist(err) {
+		t.Fatal("磁盘上的视频没删掉")
+	}
+}
+
+// 磁盘上删不掉时，媒体库里的记录要留着，不然视频就成了没人认的文件。
+func TestDeleteKeepsRecordWhenDiskRefuses(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 不受目录权限限制")
+	}
+	svc, _, st, task := newDone(t, "[某组] 某番 - 01.mkv")
+	ctx := context.Background()
+	_ = svc.Tick(ctx)
+	if err := os.Chmod(task.SavePath, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(task.SavePath, 0o755) })
+	if err := svc.Remove(ctx, task.ID, true); err == nil {
+		t.Fatal("删不掉应当报错")
+	}
+	if n, _ := st.CountFiles(); n != 1 {
+		t.Fatalf("记录剩 %d 条，want 1", n)
+	}
+}

@@ -146,14 +146,14 @@ func (s *Server) episodeAttrs(id int64) []any {
 }
 
 func (s *Server) fileAttrs(id int64) []any {
-	f, _, err := s.st.FilePath(id)
+	f, err := s.st.GetFile(id)
 	if err != nil {
 		return []any{"file", fmt.Sprintf("#%d", id)}
 	}
 	if f.EpisodeID == 0 {
-		return []any{"work", s.workName(f.WorkID), "file", f.RelPath}
+		return []any{"work", s.workName(f.WorkID), "file", f.Path}
 	}
-	return append(s.episodeAttrs(f.EpisodeID), "file", f.RelPath)
+	return append(s.episodeAttrs(f.EpisodeID), "file", f.Path)
 }
 
 func taskAttrs(t *store.Task) []any {

@@ -105,16 +105,7 @@ func main() {
 	// 演示下载器始终可用：真实落盘，没有 qB / aria2 的机器上也能走通主流程。
 	reg := downloader.NewRegistry(downloader.NewFake(assets.SampleMP4, 12*time.Second))
 
-	svc := tasks.New(st, reg, func() (string, error) {
-		root, err := st.GetSetting("archiveRoot")
-		if err != nil {
-			return "", err
-		}
-		if root == "" {
-			return "", errArchiveRootUnset
-		}
-		return root, nil
-	})
+	svc := tasks.New(st, reg)
 	activeDownloader := func() string {
 		var d struct {
 			Active string `json:"active"`
@@ -260,11 +251,3 @@ func fatal(msg string, err error) {
 	slog.Error(msg, "err", err)
 	os.Exit(1)
 }
-
-type archiveRootError struct{}
-
-func (archiveRootError) Error() string {
-	return "尚未设置归档根目录，请先完成首次设置"
-}
-
-var errArchiveRootUnset = archiveRootError{}

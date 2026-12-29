@@ -610,7 +610,7 @@ export function PlayPage() {
       })
     }
     for (const f of data?.subFiles ?? []) {
-      out.push({ key: `f${f.id}`, label: f.relPath.split('/').pop() ?? `外挂字幕 ${f.id}`, src: subtitleUrl(id, `f${f.id}`) })
+      out.push({ key: `f${f.id}`, label: f.path.split('/').pop() ?? `外挂字幕 ${f.id}`, src: subtitleUrl(id, `f${f.id}`) })
     }
     return out
   }, [probe, data, id])
@@ -915,7 +915,7 @@ export function PlayPage() {
                       navigate(`/play/${v.id}?t=${Math.floor(pos)}`)
                     }}
                   >
-                    {v.relPath.split(']')[0].replace('[', '') || `版本 ${v.id}`}
+                    {v.subgroup || `版本 ${v.id}`}
                   </button>
                 ))}
               </div>
