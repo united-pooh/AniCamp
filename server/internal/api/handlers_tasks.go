@@ -339,7 +339,8 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// namedAlike 判断字幕是不是配这个视频的：同一集有几个视频时，配名字对得上的；都对不上，配同一个目录里的。
+// namedAlike 判断字幕是不是配这个视频的：同一集有几个视频时，配名字对得上的；都对不上，配同一个目录里的；
+// 单独放在别的目录里（Subs/）的看不出配哪个，都配上。
 func namedAlike(video *store.File, sub store.File, all []store.File) bool {
 	fit := func(v store.File) int {
 		stem := strings.TrimSuffix(path.Base(v.Path), path.Ext(v.Path))

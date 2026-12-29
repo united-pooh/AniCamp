@@ -98,3 +98,21 @@ func TestFillWorkOnlyFillsEmpty(t *testing.T) {
 		t.Errorf("空字段没补上：%+v", w)
 	}
 }
+
+// 分两季放的番，bgm 是两部、AniList 只有一部：后一部也要能入库，再同步一次也不出错。
+func TestSharedAnilistID(t *testing.T) {
+	st := openTemp(t)
+	first, err := st.UpsertWork(&Work{BgmSubjectID: 1, AnilistID: 9, TitleCN: "上半"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		second, err := st.UpsertWork(&Work{BgmSubjectID: 2, AnilistID: 9, TitleCN: "下半"})
+		if err != nil || second == first {
+			t.Fatalf("下半 = %d（上半 %d）%v", second, first, err)
+		}
+	}
+	if w, _ := st.GetWork(first); w.AnilistID != 9 {
+		t.Fatalf("编号该留给先来的：%d", w.AnilistID)
+	}
+}

@@ -97,6 +97,16 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 	if err != nil && err != sqlErrNoRows {
 		return 0, err
 	}
+	anilist := w.AnilistID
+	if anilist > 0 && w.BgmSubjectID > 0 { // 分两季放的，bgm 是两部、AniList 只有一部：编号归先来的
+		var taken bool
+		if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM works WHERE anilist_id = ? AND id <> ?)`, anilist, existing).Scan(&taken); err != nil {
+			return 0, err
+		}
+		if taken {
+			anilist = 0
+		}
+	}
 
 	if existing > 0 {
 		_, err = s.db.Exec(`UPDATE works SET
@@ -113,7 +123,7 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 			mal_id = CASE WHEN ?>0 THEN ? ELSE mal_id END,
 			air_end = ?, synced_at = ?, updated_at = ?
 			WHERE id = ?`,
-			w.AnilistID, w.AnilistID,
+			anilist, anilist,
 			w.TitleCN, w.TitleOrig, w.TitleRomaji, w.CoverURL,
 			w.BannerURL, w.BannerURL,
 			w.AccentColor, w.AccentColor,
@@ -135,7 +145,7 @@ func (s *Store) UpsertWork(w *Work) (int64, error) {
 		 summary, tags, rating, popularity, studio, format, status, subgroup_pref,
 		 mikan_id, tmdb_id, mal_id, air_end, synced_at, created_at, updated_at)
 		VALUES (NULLIF(?,0),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		w.SeriesID, w.SortOrder, w.BgmSubjectID, w.AnilistID, w.TitleCN, w.TitleOrig, w.TitleRomaji,
+		w.SeriesID, w.SortOrder, w.BgmSubjectID, anilist, w.TitleCN, w.TitleOrig, w.TitleRomaji,
 		w.CoverURL, w.BannerURL, w.AccentColor, w.Year, w.Season, w.AirDate, w.Weekday, w.AirTime, w.EpisodesCount,
 		w.Summary, string(tags), w.Rating, w.Popularity, w.Studio, w.Format, w.Status, w.SubgroupPref,
 		w.MikanID, w.TmdbID, w.MalID, w.AirEnd, ts, ts, ts,
