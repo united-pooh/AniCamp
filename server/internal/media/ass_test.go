@@ -185,3 +185,32 @@ func TestAttachedFonts(t *testing.T) {
 		t.Errorf("不是 MKV：%+v", list)
 	}
 }
+
+// 外挂字幕是 GBK 时，退回纯文字也要能看。
+func TestSubtitleReadsGBK(t *testing.T) {
+	dir := t.TempDir()
+	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
+	if m.ffmpeg == "" {
+		t.Skip("本机没有 ffmpeg")
+	}
+	for name, text := range map[string]string{
+		"a.ass": "[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,你好，营地\n",
+		"b.srt": "1\n00:00:01,000 --> 00:00:03,000\n你好，营地\n",
+	} {
+		raw, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(dir, name)
+		if err := os.WriteFile(src, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		vtt, err := m.Subtitle(context.Background(), name, src, -1)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := os.ReadFile(vtt); !strings.Contains(string(got), "你好，营地") {
+			t.Fatalf("%s 转出来是 %q", name, got)
+		}
+	}
+}
