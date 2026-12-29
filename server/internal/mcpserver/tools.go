@@ -375,10 +375,13 @@ type changeRow struct {
 	Undone bool   `json:"undone,omitempty"`
 }
 
-func changeRows(cs []store.Change) []changeRow {
+func changeRows(cs []store.Change, whole bool) []changeRow {
 	out := make([]changeRow, len(cs))
 	for i, c := range cs {
-		out[i] = changeRow{c.ID, c.Object, ops.FieldName(c.Field), ops.Clip(c.Before), ops.Clip(c.After), c.UndoneAt != ""}
+		if !whole {
+			c.Before, c.After = ops.Clip(c.Before), ops.Clip(c.After)
+		}
+		out[i] = changeRow{c.ID, c.Object, ops.FieldName(c.Field), c.Before, c.After, c.UndoneAt != ""}
 	}
 	return out
 }
@@ -405,7 +408,7 @@ func (s *Server) listChanges(_ context.Context, c *call, in changesIn) (any, err
 	}
 	rows := make([]recordRow, len(calls))
 	for i, x := range calls {
-		rows[i] = recordRow{x.ID, x.At, x.Source, x.Model, x.Tool, x.Reason, statusName[x.Status], x.Result, s.cleanError(x.Error), changeRows(x.Changes)}
+		rows[i] = recordRow{x.ID, x.At, x.Source, x.Model, x.Tool, x.Reason, statusName[x.Status], x.Result, s.cleanError(x.Error), changeRows(x.Changes, false)}
 	}
 	c.count = len(rows)
 	return map[string]any{"records": rows, "more": more}, nil
@@ -424,7 +427,7 @@ func (c *call) edited(res *ops.Result, err error) (any, error) {
 		Changes   []changeRow `json:"changes"`
 		Unchanged int         `json:"unchanged,omitempty"`
 		Conflicts []string    `json:"conflicts,omitempty"`
-	}{res.CallID, c.preview, changeRows(res.Changes), res.Unchanged, res.Conflicts}, nil
+	}{res.CallID, c.preview, changeRows(res.Changes, c.whole), res.Unchanged, res.Conflicts}, nil
 }
 
 type updateIn struct {

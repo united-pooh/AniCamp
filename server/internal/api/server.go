@@ -11,10 +11,13 @@ import (
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/assistant"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/llm"
 	"github.com/united-pooh/anicamp/server/internal/logx"
+	"github.com/united-pooh/anicamp/server/internal/mcpserver"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
@@ -50,7 +53,7 @@ type Deps struct {
 	People  *people.Service
 	Logs    *logx.Store
 	Ops     *ops.Service
-	MCP     http.Handler
+	MCP     *mcpserver.Server
 }
 
 type Server struct {
@@ -70,6 +73,8 @@ type Server struct {
 	logs    *logx.Store
 	ops     *ops.Service
 	mux     *http.ServeMux
+
+	assistant *assistant.Service
 }
 
 func New(d Deps) *Server {
@@ -78,8 +83,9 @@ func New(d Deps) *Server {
 		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops,
 		mux: http.NewServeMux(),
 	}
+	s.assistant = assistant.New(assistant.Deps{Stream: llm.New(d.Hub).Stream, Connect: d.MCP.Connect, Config: s.assistantConfig})
 	s.routes()
-	s.mux.Handle("/mcp", d.MCP)
+	s.mux.Handle("/mcp", d.MCP.Handler())
 	s.ReloadDownloaders()
 	s.ReloadProxy()
 	return s
@@ -211,6 +217,16 @@ func (s *Server) routes() {
 	m.Handle("GET /api/v1/mcp/calls", s.auth(admin(s.handleListMCPCalls)))
 	s.op("POST /api/v1/mcp/calls/{id}/undo", "撤销修改", admin(s.undoHandler(s.ops.UndoCall)))
 	s.op("POST /api/v1/mcp/changes/{id}/undo", "撤销修改", admin(s.undoHandler(s.ops.Undo)))
+
+	// 助手：模型设置和对话
+	m.Handle("GET /api/v1/assistant/config", s.auth(admin(s.handleGetAssistant)))
+	s.op("PUT /api/v1/assistant/config", "保存模型设置", admin(s.handlePutAssistant))
+	s.op("POST /api/v1/assistant/test", "测试模型", admin(s.handleTestAssistant))
+	m.Handle("GET /api/v1/assistant/stream", s.auth(admin(s.handleAssistantStream)))
+	s.op("POST /api/v1/assistant/messages", "向助手提问", admin(s.handleAssistantSend))
+	s.op("POST /api/v1/assistant/stop", "停止回答", admin(s.handleAssistantStop))
+	s.op("POST /api/v1/assistant/new", "开始新对话", admin(s.handleAssistantNew))
+	s.op("POST /api/v1/assistant/confirm", "确认助手的改动", admin(s.handleAssistantConfirm))
 
 	m.HandleFunc("/", s.handleStatic)
 }

@@ -35,6 +35,7 @@ type env struct {
 	st       *store.Store
 	logs     *logx.Store
 	url      string
+	srv      *Server
 	status   *netx.StatusBoard
 	user     *store.User
 	wid, eid int64
@@ -102,6 +103,7 @@ func newEnv(t *testing.T) *env {
 			return []source.Candidate{{MikanID: 12, Title: q + " 第二季"}}, nil
 		},
 	})
+	e.srv = srv
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
 	e.url = hs.URL
@@ -467,6 +469,43 @@ func TestToolList(t *testing.T) {
 			if strings.Contains(strings.ToLower(tl.Name+string(schema)), bad) {
 				t.Errorf("%s 里出现了 %s", tl.Name, bad)
 			}
+		}
+	}
+}
+
+// 助手走内存连接：不用令牌也能改，记录里要有来源、模型和原话；长文字不截短，用户确认时要看全。
+func TestAssistantConnection(t *testing.T) {
+	e := newEnv(t)
+	cs, err := e.srv.Connect(t.Context(), ops.Actor{UserID: e.user.ID, Username: "pooh", Source: "助手", Model: "m1", Prompt: "把标题补上 token=abc123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	long := strings.Repeat("长", 300)
+	out := ok(t, cs, "update_metadata", map[string]any{"reason": "补简介", "items": []any{map[string]any{"kind": "episode", "id": e.eid, "summary": long}}})
+	if after := out["changes"].([]any)[0].(map[string]any)["after"]; after != long {
+		t.Errorf("改动被截短了：%v", after)
+	}
+	calls, _, err := e.st.ListCalls(0, 1)
+	if err != nil || len(calls) != 1 {
+		t.Fatal(calls, err)
+	}
+	if c := calls[0]; c.Source != "助手" || c.Model != "m1" || c.Username != "pooh" || c.Prompt != "把标题补上 token=***" {
+		t.Errorf("记录 = %+v", c)
+	}
+}
+
+// 助手靠 preview 参数判断哪些工具要先列给用户看。新加的修改工具忘了带 preview，这里会报错。
+func TestEveryEditToolHasPreview(t *testing.T) {
+	e := newEnv(t)
+	res, err := e.connect(t, e.token(t, true)).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		schema, _ := json.Marshal(tool.InputSchema)
+		if has := strings.Contains(string(schema), `"preview"`); has != (e.srv.tools[tool.Name].kind == edit) {
+			t.Errorf("%s：有没有 preview = %v", tool.Name, has)
 		}
 	}
 }
