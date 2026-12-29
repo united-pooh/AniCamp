@@ -247,6 +247,8 @@ type Task struct {
 
 	// 展示用冗余字段
 	WorkTitle    string  `json:"workTitle"`
+	CoverURL     string  `json:"coverUrl"`
+	CoverCustom  int64   `json:"-"`
 	EpisodeTitle string  `json:"episodeTitle"`
 	EpisodeNo    float64 `json:"episodeNo"`
 	EpisodeType  int     `json:"episodeType"`

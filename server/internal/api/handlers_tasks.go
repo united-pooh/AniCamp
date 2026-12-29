@@ -38,6 +38,14 @@ func (s *Server) taskDTO(t store.Task) taskDTO {
 	return d
 }
 
+// posterURL 用户换过海报就用换过的那张。
+func posterURL(workID, custom int64, original string) string {
+	if custom > 0 {
+		return fmt.Sprintf("/api/v1/works/%d/image?kind=poster&v=%d", workID, custom)
+	}
+	return original
+}
+
 func withLogicalName(t store.Task) taskDTO {
 	kind := archive.KindMain
 	switch t.EpisodeType {
@@ -50,6 +58,7 @@ func withLogicalName(t store.Task) taskDTO {
 	case store.EpPV:
 		kind = archive.KindPV
 	}
+	t.CoverURL = posterURL(t.WorkID, t.CoverCustom, t.CoverURL)
 	season := archive.SeasonFromTitle(t.WorkTitle)
 	return taskDTO{Task: t, LogicalName: archive.LogicalName(t.WorkTitle, season, kind, t.EpisodeNo)}
 }
