@@ -5,6 +5,7 @@ import { useToast } from '../../components/Toast'
 import { formatBytes, relativeTime } from '../../lib/format'
 import { useStickyMutation } from '../../lib/stickyMutation'
 import { useDiagnostics } from './context'
+import { FileCheck } from './FileCheck'
 
 const BACKUP_KIND = { '': '手动', auto: '自动', upgrade: '升级前' }
 
@@ -13,7 +14,6 @@ export function MaintenancePage() {
   const qc = useQueryClient()
   const [confirmReset, setConfirmReset] = useState(false)
   const { data: diag } = useDiagnostics()
-  const verify = useStickyMutation('verifyLibrary', () => api.verifyLibrary(), { onError: (e) => toast.push(e.message, 'error') })
   const { data: backups, refetch: refetchBackups } = useQuery({ queryKey: ['backups'], queryFn: api.backups })
   const backup = useStickyMutation('backup', () => api.backup(), {
     onSuccess: (r) => {
@@ -75,28 +75,7 @@ export function MaintenancePage() {
 
       <section className="card">
         <h2 className="card__title">维护</h2>
-        <div className="settings__row">
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => verify.mutate()} disabled={verify.isPending}>
-            {verify.isPending ? '检查中…' : '检查丢失的文件'}
-          </button>
-          {verify.data && (
-            <span className="note">
-              {verify.data.checked} 个文件，
-              {verify.data.missing.length === 0 ? '都在' : `${verify.data.missing.length} 个找不到了`}
-              {` · ${relativeTime(verify.at)}`}
-            </span>
-          )}
-        </div>
-        {verify.data && verify.data.missing.length > 0 && (
-          <ul className="diag__missing">
-            {verify.data.missing.slice(0, 20).map((m) => (
-              <li key={m.fileId}>
-                {m.workTitle} · {m.logicalName}
-                <span className="mono dim"> {m.path}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <FileCheck />
         <div className="settings__row" style={{ marginTop: 14 }}>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => backup.mutate()} disabled={backup.isPending}>
             {backup.isPending ? '备份中…' : '立即备份'}

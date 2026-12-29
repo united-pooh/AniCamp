@@ -523,22 +523,8 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
-	role, kind := store.RoleMain, archive.KindMain
-	switch ep.Type {
-	case store.EpSP:
-		role, kind = store.RoleSP, archive.KindSP
-	case store.EpOP:
-		role, kind = store.RoleExtra, archive.KindOP
-	case store.EpED:
-		role, kind = store.RoleExtra, archive.KindED
-	case store.EpPV, store.EpExtra:
-		role, kind = store.RoleExtra, archive.KindPV
-	}
-	if f.Role == "sub" {
-		role = "sub"
-	}
-	season := archive.SeasonFromTitle(work.TitleCN, work.TitleOrig)
-	logical := archive.LogicalName(work.TitleCN, season, kind, ep.EpNo)
+	role := library.Role(ep, f.Role)
+	logical := library.LogicalName(work, ep, role)
 	note(r, "into", store.EpisodeName(ep.Type, ep.EpNo))
 	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

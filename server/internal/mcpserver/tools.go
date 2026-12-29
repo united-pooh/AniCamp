@@ -39,7 +39,7 @@ func (s *Server) addTools() {
 	add(s, tool{name: "undo_changes", title: "撤销修改", kind: edit, desc: "撤销一整次修改（record）或其中一项（change），二选一。后来又改过的不会动。"}, s.undoChanges)
 
 	add(s, tool{name: "fill_metadata", title: "补齐元数据", kind: maintain, desc: "从 bgm 和 TMDB 补一部作品空着的内容，已有的不动。要连外网，可能要等一两分钟。"}, s.fillMetadata)
-	add(s, tool{name: "verify_files", title: "检查丢失的文件", kind: maintain, desc: "逐个核对登记的文件还在不在。只检查，不改任何东西。"}, s.verifyFiles)
+	add(s, tool{name: "verify_files", title: "检查文件", kind: maintain, desc: "拿硬盘和媒体库逐个对照：哪些视频丢了、哪些在盘上但不在媒体库里、哪些可能绑错了集。被移动或改名的会自动认回来，别的都只列出来。"}, s.verifyFiles)
 	add(s, tool{name: "backup", title: "立即备份", kind: maintain, desc: "把数据库和自己上传的图片备份一份到数据目录。每天已有一次自动备份。"}, s.backup)
 }
 
@@ -647,17 +647,32 @@ func (s *Server) verifyFiles(_ context.Context, c *call, in reasonIn) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	c.text = fmt.Sprintf("检查了 %d 个文件，丢失 %d 个", res.Checked, len(res.Missing))
+	c.text = ops.ScanText(res)
 	type row struct {
-		WorkID int64  `json:"workId"`
-		Work   string `json:"work"`
-		File   string `json:"file"`
+		WorkID  int64  `json:"workId,omitempty"`
+		Work    string `json:"work,omitempty"`
+		File    string `json:"file"`
+		Episode string `json:"episode,omitempty"`
+		Suggest string `json:"suggest,omitempty"`
 	}
 	rows := []row{}
 	for _, f := range res.Missing[:min(len(res.Missing), maxMissing)] {
-		rows = append(rows, row{f.WorkID, f.WorkTitle, f.LogicalName})
+		rows = append(rows, row{WorkID: f.WorkID, Work: f.WorkTitle, File: f.LogicalName})
 	}
-	return map[string]any{"record": record, "checked": res.Checked, "missingTotal": len(res.Missing), "missing": rows}, nil
+	extra := []row{}
+	for _, f := range res.Extra[:min(len(res.Extra), maxMissing)] {
+		extra = append(extra, row{WorkID: f.WorkID, Work: f.WorkTitle, File: f.Path, Episode: f.Episode})
+	}
+	doubt := []row{}
+	for _, f := range res.Doubt[:min(len(res.Doubt), maxMissing)] {
+		doubt = append(doubt, row{f.WorkID, f.WorkTitle, f.Path, f.Episode, f.Suggest})
+	}
+	return map[string]any{
+		"record": record, "checked": res.Checked, "moved": res.Moved,
+		"missingTotal": len(res.Missing), "missing": rows,
+		"notInLibraryTotal": len(res.Extra), "notInLibrary": extra,
+		"doubtfulTotal": len(res.Doubt), "doubtful": doubt,
+	}, nil
 }
 
 func (s *Server) backup(_ context.Context, c *call, in reasonIn) (any, error) {

@@ -37,12 +37,12 @@ func TestResolveEpisodeSingleTaskUsesTaskEpisode(t *testing.T) {
 	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[绿茶字幕组] 药屋少女的呢喃 第三季 [49][WebRip][1080p][简繁日内封].mkv")
-	got, err := svc.resolveEpisode(work, eps, &store.Task{EpisodeID: ep1}, c, c.EpisodeNo)
+	got, err := svc.resolveEpisode(work, eps, &store.Task{EpisodeID: ep1}, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != ep1 {
-		t.Fatalf("bound to %d, want task episode %d", got, ep1)
+	if got.ID != ep1 {
+		t.Fatalf("bound to %d, want task episode %d", got.ID, ep1)
 	}
 	after, _ := st.ListEpisodes(workID)
 	if len(after) != 1 {
@@ -77,12 +77,12 @@ func TestResolveEpisodeCollectionMatchesAbsoluteSort(t *testing.T) {
 	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[Group] Some Anime - 14 [1080p].mkv")
-	got, err := svc.resolveEpisode(work, eps, &store.Task{IsCollection: true}, c, c.EpisodeNo)
+	got, err := svc.resolveEpisode(work, eps, &store.Task{IsCollection: true}, c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != ep2 {
-		t.Fatalf("bound to %d, want %d (sort 14)", got, ep2)
+	if got.ID != ep2 {
+		t.Fatalf("bound to %d, want %d (sort 14)", got.ID, ep2)
 	}
 }
 

@@ -91,3 +91,56 @@ func TestChangeArchiveRoot(t *testing.T) {
 		t.Fatalf("清空归档目录 %d %v，应当拒绝", code, got)
 	}
 }
+
+// 检查文件：盘上多出来的能加回来，认错集的能改；给目录指定番以后能重新认集数。
+func TestCheckFilesAndAdopt(t *testing.T) {
+	e := newEnv(t)
+	root := t.TempDir()
+	e.json(t, "PUT", "/api/v1/settings", fmt.Sprintf(`{"archiveRoot":%q,"pollMinutes":30,"mikanDomain":"mikanani.me","downloaders":{"active":"fake"}}`, root), http.StatusOK, nil)
+	for _, name := range []string{"某番/[组] 某番 - 02 [1080p].mkv", "乱放的/[组] 说不清 - 01.mkv"} {
+		full := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, _ := e.st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "某番"})
+	eps := map[int]int64{}
+	for n := 1; n <= 2; n++ {
+		eps[n], _ = e.st.UpsertEpisode(&store.Episode{WorkID: w, BgmEpID: int64(n), Type: store.EpMain, Sort: float64(n), EpNo: float64(n)})
+	}
+	type extra struct {
+		Path      string
+		WorkID    int64
+		EpisodeID int64
+		Ready     bool
+	}
+	var report struct{ Extra []extra }
+	e.json(t, "POST", "/api/v1/library/verify", "", http.StatusOK, &report)
+	if len(report.Extra) != 2 {
+		t.Fatalf("多出来的 = %+v", report.Extra)
+	}
+	for _, x := range report.Extra {
+		if known := strings.HasPrefix(x.Path, "某番/"); x.Ready != known || (known && x.EpisodeID != eps[2]) {
+			t.Errorf("认成 %+v", x)
+		}
+	}
+	var guess struct{ Extra []extra }
+	e.json(t, "GET", fmt.Sprintf("/api/v1/library/extra?dir=%s&workId=%d", "%E4%B9%B1%E6%94%BE%E7%9A%84", w), "", http.StatusOK, &guess)
+	if len(guess.Extra) != 1 || guess.Extra[0].EpisodeID != eps[1] {
+		t.Fatalf("指定番以后 = %+v", guess.Extra)
+	}
+
+	body := fmt.Sprintf(`{"items":[{"path":"某番/[组] 某番 - 02 [1080p].mkv","workId":%d},{"path":"../etc/passwd","workId":%d}]}`, w, w)
+	op := e.send(t, "POST", "/api/v1/library/adopt", body, http.StatusOK)
+	if attr(op, "added") != "1" || attr(op, "failed") != "1" {
+		t.Fatalf("操作日志 = %+v", op.Attrs)
+	}
+	files, _ := e.st.ListFilesByWork(w)
+	if len(files) != 1 || files[0].EpisodeID != eps[2] || files[0].Subgroup != "组" {
+		t.Fatalf("加回来的 = %+v", files)
+	}
+	e.json(t, "POST", "/api/v1/library/adopt", `{"items":[]}`, http.StatusBadRequest, nil)
+}

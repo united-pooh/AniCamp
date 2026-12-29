@@ -210,9 +210,10 @@ func EnsureWritable(dir string) error {
 
 // Watcher 在后台盯着归档目录，页面读它的结果：NAS 卡住时不至于连首页都打不开。
 type Watcher struct {
-	st  *store.Store
-	mu  sync.Mutex
-	err string
+	st     *store.Store
+	mu     sync.Mutex
+	err    string
+	filled bool // 旧文件的校验值补过了
 }
 
 func NewWatcher(st *store.Store) *Watcher { return &Watcher{st: st} }
@@ -223,6 +224,7 @@ func (w *Watcher) Start(ctx context.Context) {
 		defer tick.Stop()
 		for {
 			w.Refresh()
+			w.backfill()
 			select {
 			case <-ctx.Done():
 				return
@@ -230,6 +232,18 @@ func (w *Watcher) Start(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// backfill 每次启动补一遍旧文件的校验值，之后文件被移动也认得回来。
+func (w *Watcher) backfill() {
+	if w.filled {
+		return
+	}
+	n, err := Backfill(w.st)
+	w.filled = err == nil
+	if n > 0 {
+		logx.L("library").Info("补上了文件的校验值", "files", n)
+	}
 }
 
 // Refresh 现在就看一次。

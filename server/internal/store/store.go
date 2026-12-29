@@ -302,6 +302,10 @@ var migrations = [][]string{
 		 WHERE EXISTS (SELECT 1 FROM releases r WHERE r.id = files.release_id)`,
 		`ALTER TABLE works ADD COLUMN archive_dir TEXT NOT NULL DEFAULT ''`,
 	},
+	// 用户确认过这个文件就是这一集：文件名看着像别的集也不再问。
+	{
+		`ALTER TABLE files ADD COLUMN ep_confirmed INTEGER NOT NULL DEFAULT 0`,
+	},
 }
 
 const schema = `

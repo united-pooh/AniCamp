@@ -6,14 +6,10 @@ package tasks
 
 import (
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -25,8 +21,6 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/trace"
 )
-
-const hashSizeCap = 64 << 20
 
 // listGrace 是刚交出去的任务在下载器里还查不到时的等待时间：qBittorrent 自己去下种子文件，下完才列出任务。
 const listGrace = 2 * time.Minute
@@ -495,7 +489,6 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 		seen[f.Path] = true
 	}
 
-	season := archive.SeasonFromTitle(work.TitleRomaji, work.TitleCN, work.TitleOrig)
 	found, missing := 0, 0
 	for _, c := range archive.ClassifyAll(files, work.Names()...) {
 		if c.Role == "ignored" {
@@ -507,7 +500,7 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 			found++
 			continue
 		}
-		size, hash, err := statAndHash(full)
+		size, hash, err := library.Fingerprint(full)
 		if errors.Is(err, fs.ErrNotExist) {
 			missing++ // 合集里没勾选下载的，或者两边的目录对不上
 			continue
@@ -516,44 +509,17 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 			return err
 		}
 		found++
-		// NCOP/NCED 这类没写编号的附加内容按 1 号算，避免出现 OP00。
-		epNo := c.EpisodeNo
-		if epNo == 0 && c.Role != "main" && c.Role != "sub" {
-			epNo = 1
-		}
-		epID, err := s.resolveEpisode(work, episodes, t, c, epNo)
+		ep, err := s.resolveEpisode(work, episodes, t, c)
 		if err != nil {
 			return err
 		}
-		kind := c.Kind
-		if kind == archive.KindOther {
-			kind = archive.KindMain
-		}
-		// 标准名用绑定到的那一集的集号（不是文件名里可能是绝对集数的那个）
-		logicalNo := epNo
-		if epID > 0 {
-			if e, err := s.st.GetEpisode(epID); err == nil && e.EpNo > 0 {
-				logicalNo = e.EpNo
-			}
-		}
-		logical := archive.LogicalName(work.TitleCN, season, kind, logicalNo)
-		if c.Role == "sub" {
-			logical += " · 字幕"
-		}
 		if _, err := s.st.InsertFile(&store.File{
-			WorkID: work.ID, EpisodeID: epID, ReleaseID: t.ReleaseID,
-			Role: c.Role, Path: path,
-			LogicalName: logical,
-			SizeBytes:   size, Hash: hash, TaskID: t.ID,
+			WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: t.ReleaseID, Role: c.Role, Path: path,
+			LogicalName: library.LogicalName(work, ep, c.Role), SizeBytes: size, Hash: hash, TaskID: t.ID,
 		}); err != nil {
 			return err
 		}
-		// 新建的章节要参与后续匹配
-		if epID > 0 {
-			if e, err := s.st.GetEpisode(epID); err == nil {
-				episodes = append(episodes, *e)
-			}
-		}
+		episodes = append(episodes, *ep) // 刚登记的章节要参与后面的匹配
 	}
 	if found == 0 && missing > 0 {
 		return fmt.Errorf("在 %s 里找不到下载好的文件，看看下载器和 AniCamp 用的是不是同一个目录", t.SavePath)
@@ -561,87 +527,13 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 	return nil
 }
 
-// resolveEpisode 把一条文件绑到章节；找不到就按文件登记一个章节（B4）。
-func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *store.Task, c archive.Classified, epNo float64) (int64, error) {
-	wantType := store.EpMain
-	switch c.Role {
-	case "sp":
-		wantType = store.EpSP
-	case "extra":
-		wantType = store.EpExtra
-		switch c.Kind {
-		case archive.KindOP:
-			wantType = store.EpOP
-		case archive.KindED:
-			wantType = store.EpED
-		case archive.KindPV:
-			wantType = store.EpPV
-		}
-	}
-
+// resolveEpisode 把一个文件绑到章节。
+func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *store.Task, c archive.Classified) (*store.Episode, error) {
 	// 单集任务：正片 / 字幕直接绑到下发时选的那一集。文件名里的集号可能是跨季的绝对集数（第三季第 1 集写成 49），不能拿来找集。
-	if (c.Role == "main" || c.Role == "sub") && !t.IsCollection && t.EpisodeID > 0 {
-		return t.EpisodeID, nil
+	if (c.Role == store.RoleMain || c.Role == store.RoleSub) && !t.IsCollection && t.EpisodeID > 0 {
+		return s.st.GetEpisode(t.EpisodeID)
 	}
-	if e := store.MatchEpisode(episodes, wantType, epNo); e != nil {
-		return e.ID, nil
-	}
-	// 章节表里没有：登记一条，UI 仍然按索引展示。
-	title := fmt.Sprintf("第 %s 话", trimFloat(epNo))
-	sort := epNo
-	switch wantType {
-	case store.EpSP:
-		title = fmt.Sprintf("SP%02d", int(epNo))
-		sort = 100 + epNo
-	case store.EpOP:
-		title = fmt.Sprintf("OP%02d", int(epNo))
-		sort = 200 + epNo
-	case store.EpED:
-		title = fmt.Sprintf("ED%02d", int(epNo))
-		sort = 300 + epNo
-	case store.EpPV:
-		title = fmt.Sprintf("PV%02d", int(epNo))
-		sort = 400 + epNo
-	case store.EpExtra:
-		title = filepath.Base(c.RelPath)
-		sort = 500 + epNo
-	}
-	if epNo == 0 {
-		title = filepath.Base(c.RelPath)
-	}
-	id, err := s.st.UpsertEpisode(&store.Episode{
-		WorkID: work.ID, Type: wantType, Sort: sort, EpNo: epNo, Title: title,
-	})
-	return id, err
-}
-
-func trimFloat(f float64) string {
-	if f == float64(int64(f)) {
-		return fmt.Sprintf("%d", int64(f))
-	}
-	return fmt.Sprintf("%.1f", f)
-}
-
-// statAndHash 返回大小和校验值；太大的文件不算校验值。
-func statAndHash(path string) (int64, string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, "", err
-	}
-	size := info.Size()
-	if size == 0 || size > hashSizeCap {
-		return size, "", nil
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return size, "", err
-	}
-	defer f.Close()
-	h := sha1.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return size, "", err
-	}
-	return size, hex.EncodeToString(h.Sum(nil)), nil
+	return library.EpisodeFor(s.st, work.ID, episodes, c)
 }
 
 // ---- 任务操作 ----

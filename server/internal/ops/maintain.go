@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
-	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -60,47 +58,6 @@ func (s *Service) RefreshMetadata(ctx context.Context, w *store.Work, replace bo
 	return out, nil
 }
 
-type MissingFile struct {
-	FileID      int64  `json:"fileId"`
-	WorkID      int64  `json:"workId"`
-	WorkTitle   string `json:"workTitle"`
-	LogicalName string `json:"logicalName"`
-	Path        string `json:"path"`
-}
-
-type VerifyResult struct {
-	Checked int           `json:"checked"`
-	Missing []MissingFile `json:"missing"`
-}
-
-// VerifyFiles 逐个核对登记的文件还在不在。只看，不改磁盘也不改库。
-func (s *Service) VerifyFiles() (*VerifyResult, error) {
-	root, err := library.Check(s.st) // 盘没挂上时不能把整个库都算成丢了
-	if err != nil {
-		return nil, err
-	}
-	files, err := s.st.ListFiles()
-	if err != nil {
-		return nil, err
-	}
-	works, err := s.st.ListWorks(store.WorkFilter{})
-	if err != nil {
-		return nil, err
-	}
-	titles := make(map[int64]string, len(works))
-	for _, w := range works {
-		titles[w.ID] = w.TitleCN
-	}
-	out := &VerifyResult{Checked: len(files), Missing: []MissingFile{}}
-	for _, f := range files {
-		full := archive.Abs(root, f.Path)
-		if _, err := os.Stat(full); err != nil {
-			out.Missing = append(out.Missing, MissingFile{f.ID, f.WorkID, titles[f.WorkID], f.LogicalName, full})
-		}
-	}
-	return out, nil
-}
-
 // ---- 带记录的版本，给 MCP 用 ----
 
 func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res MetadataResult, callID int64, err error) {
@@ -124,13 +81,27 @@ func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res Me
 	return res, callID, err
 }
 
-func (s *Service) Verify(op Op) (res *VerifyResult, callID int64, err error) {
+// ScanText 用一句话说检查的结果。
+func ScanText(r *library.Report) string {
+	text := fmt.Sprintf("检查了 %d 个文件，丢失 %d 个", r.Checked, len(r.Missing))
+	for _, x := range []struct {
+		n    int
+		what string
+	}{{r.Moved, "换了位置、已认回"}, {len(r.Extra), "在盘上但不在媒体库"}, {len(r.Doubt), "集数可疑"}} {
+		if x.n > 0 {
+			text += fmt.Sprintf("，%s %d 个", x.what, x.n)
+		}
+	}
+	return text
+}
+
+func (s *Service) Verify(op Op) (res *library.Report, callID int64, err error) {
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		if res, err = s.VerifyFiles(); err != nil {
+		if res, err = library.Scan(s.st); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("检查了 %d 个文件，丢失 %d 个", res.Checked, len(res.Missing)), nil
+		return ScanText(res), nil
 	})
 	return res, callID, err
 }

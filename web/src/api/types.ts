@@ -293,6 +293,38 @@ export type HomePayload = {
 }
 
 /** 备份的来由：每天自动、数据库升级前、手动 */
+/** 在盘上、不在媒体库里的文件 */
+export type ExtraFile = {
+  path: string
+  sizeBytes: number
+  /** 0 = 认不出是哪部番 */
+  workId: number
+  workTitle: string
+  episodeId: number
+  /** 「第 3 集」；认不出时是空串 */
+  episode: string
+  /** 番和集都认出来了，可以直接加 */
+  ready: boolean
+}
+
+export type FileReport = {
+  checked: number
+  /** 换了位置或改了名、已经认回来的 */
+  moved: number
+  missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
+  extra: ExtraFile[]
+  doubt: {
+    fileId: number
+    workId: number
+    workTitle: string
+    path: string
+    episodeId: number
+    episode: string
+    suggestId: number
+    suggest: string
+  }[]
+}
+
 export type Backup = { name: string; kind: '' | 'auto' | 'upgrade'; size: number; modTime: string }
 
 export type WorkRSS = { id: number; workId: number; url: string; isBackup: boolean }

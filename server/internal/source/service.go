@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -137,7 +138,7 @@ func (s *Service) searchByName(ctx context.Context, w *store.Work) ([]Item, erro
 	aired, _ := time.Parse("2006-01-02", w.AirDate)
 	out := slices.DeleteFunc(slices.Concat(found...), func(it Item) bool {
 		older := !aired.IsZero() && !it.PublishedAt.IsZero() && it.PublishedAt.Before(aired.AddDate(0, 0, -45))
-		return older || !titleNames(it.Title, names)
+		return older || !archive.NamesWork(it.Title, names)
 	})
 	if len(out) == 0 {
 		return nil, errors.Join(errs...)

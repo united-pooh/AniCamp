@@ -264,16 +264,17 @@ func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release
 
 // ---- 文件 / 索引（C3）----
 
-// InsertFile 登记一个文件。字幕组、画质这些从 ReleaseID 指的发布上抄一份，以后发布删了也不影响。
+// InsertFile 登记一个文件。字幕组、画质这些从 ReleaseID 指的发布上抄一份，以后发布删了也不影响；没有发布的用传进来的。
 func (s *Store) InsertFile(f *File) (int64, error) {
 	res, err := s.db.Exec(
 		`INSERT INTO files (work_id, episode_id, release_id, role, path, logical_name, size_bytes, hash, task_id, added_at,
 		   subgroup, lang, resolution, codec, source, infohash)
-		 SELECT ?,?,?,?,?,?,?,?,?,?, COALESCE(r.subgroup,''), COALESCE(r.lang,''), COALESCE(r.resolution,''),
-		   COALESCE(r.codec,''), COALESCE(r.source,''), COALESCE(r.infohash,'')
+		 SELECT ?,?,?,?,?,?,?,?,?,?, COALESCE(r.subgroup,?), COALESCE(r.lang,?), COALESCE(r.resolution,?),
+		   COALESCE(r.codec,?), COALESCE(r.source,?), COALESCE(r.infohash,?)
 		 FROM (SELECT 1) LEFT JOIN releases r ON r.id = ?`,
 		f.WorkID, f.EpisodeID, f.ReleaseID, f.Role, f.Path, f.LogicalName,
-		f.SizeBytes, f.Hash, f.TaskID, now(), f.ReleaseID)
+		f.SizeBytes, f.Hash, f.TaskID, now(),
+		f.Subgroup, f.Lang, f.Resolution, f.Codec, f.Source, f.Infohash, f.ReleaseID)
 	if err != nil {
 		return 0, err
 	}
@@ -281,14 +282,14 @@ func (s *Store) InsertFile(f *File) (int64, error) {
 }
 
 const fileColumns = `f.id, f.work_id, f.episode_id, f.release_id, f.role, f.path, f.logical_name, f.size_bytes, f.hash, f.task_id, f.added_at,
- f.subgroup, f.lang, f.resolution, f.codec, f.source, f.infohash`
+ f.subgroup, f.lang, f.resolution, f.codec, f.source, f.infohash, f.ep_confirmed`
 
 func scanFile(sc rowScanner) (*File, error) {
 	var f File
 	var added string
 	err := sc.Scan(&f.ID, &f.WorkID, &f.EpisodeID, &f.ReleaseID, &f.Role, &f.Path,
 		&f.LogicalName, &f.SizeBytes, &f.Hash, &f.TaskID, &added,
-		&f.Subgroup, &f.Lang, &f.Resolution, &f.Codec, &f.Source, &f.Infohash)
+		&f.Subgroup, &f.Lang, &f.Resolution, &f.Codec, &f.Source, &f.Infohash, &f.EpConfirmed)
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +332,17 @@ func (s *Store) GetFile(id int64) (*File, error) {
 		return nil, ErrNotFound
 	}
 	return f, err
+}
+
+// RelocateFile 文件还是那个文件，只是换了地方。
+func (s *Store) RelocateFile(id int64, path string) error {
+	_, err := s.db.Exec(`UPDATE files SET path = ? WHERE id = ?`, path, id)
+	return err
+}
+
+func (s *Store) SetFileHash(id, size int64, hash string) error {
+	_, err := s.db.Exec(`UPDATE files SET size_bytes = ?, hash = ? WHERE id = ?`, size, hash, id)
+	return err
 }
 
 func (s *Store) DeleteFile(id int64) error {

@@ -22,6 +22,7 @@ const (
 	RoleMain  = "main"
 	RoleSP    = "sp"
 	RoleExtra = "extra"
+	RoleSub   = "sub" // 外挂字幕
 	RoleIgnor = "ignored"
 )
 
@@ -236,6 +237,8 @@ type File struct {
 	Codec      string `json:"codec"`
 	Source     string `json:"source"`
 	Infohash   string `json:"-"`
+
+	EpConfirmed bool `json:"-"` // 用户确认过是这一集
 
 	AddedAt time.Time `json:"addedAt"`
 }

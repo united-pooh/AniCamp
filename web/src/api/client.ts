@@ -2,6 +2,8 @@ import type {
   AssistantConfig,
   AssistantForm,
   Backup,
+  ExtraFile,
+  FileReport,
   EpisodeDetail,
   HLSState,
   LogEntry,
@@ -111,11 +113,11 @@ export const api = {
   putTranscode: (b: TranscodeConfig) => put<TranscodeInfo>('/transcode', b),
   clearTranscodeCache: () => del<{ cache: TranscodeInfo['cache']; freed: number }>('/transcode/cache'),
   syncCatalog: () => post<{ started: boolean }>('/catalog/sync'),
-  verifyLibrary: () =>
-    post<{
-      checked: number
-      missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
-    }>('/library/verify'),
+  verifyLibrary: () => post<FileReport>('/library/verify'),
+  guessExtra: (dir: string, workId: number) =>
+    req<{ extra: ExtraFile[] }>(`/library/extra?${new URLSearchParams({ dir, workId: String(workId) })}`),
+  adoptFiles: (items: { path: string; workId: number; episodeId: number }[]) =>
+    post<{ added: number; failed: number; error: string }>('/library/adopt', { items }),
   backup: () => post<Backup>('/backup'),
   backups: () => req<{ backups: Backup[]; dir: string; error: string; copy: { dir: string; modTime: string } | null }>('/backups'),
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),

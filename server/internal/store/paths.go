@@ -68,6 +68,25 @@ func (s *Store) RebaseArchive(from, to string) error {
 	return nil
 }
 
+// WorkDirs 返回每部作品的归档目录（相对归档根目录）；还没下过的不在里面。
+func (s *Store) WorkDirs() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT archive_dir, id FROM works WHERE archive_dir <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var dir string
+		var id int64
+		if err := rows.Scan(&dir, &id); err != nil {
+			return nil, err
+		}
+		out[dir] = id
+	}
+	return out, rows.Err()
+}
+
 // WorkDir 返回这部作品的归档目录（相对归档根目录），还没下过时是空串。
 func (s *Store) WorkDir(workID int64) (string, error) {
 	var dir string
@@ -93,7 +112,7 @@ func (s *Store) ClaimWorkDir(workID int64, dir string) (string, error) {
 }
 
 // ownPaths 是迁移的一步：以前文件只记相对任务目录的路径，这里换成相对归档根目录的；作品的目录也记下来。
-// 任务已经没了的文件算不出目录，原样留着，检查丢失的文件时会列出来。
+// 任务已经没了的文件算不出目录，原样留着，检查文件时会列出来。
 func ownPaths(db conn) error {
 	st := &Store{db: db}
 	root, err := st.GetSetting(archiveRootKey)
