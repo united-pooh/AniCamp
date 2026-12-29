@@ -87,7 +87,8 @@ export type Work = {
   autoEpFrom: number
   autoEpTo: number
   excludes: string[]
-  sourceState: '' | 'ok' | 'pending'
+  /** search = 蜜柑还没建番剧页，按名字找到了发布 */
+  sourceState: '' | 'ok' | 'pending' | 'search'
   sourceCandidates: SourceCandidate[]
   sourceError: string
   releasesAt: string
@@ -296,7 +297,7 @@ export type WorkDetail = {
 
 export type WorkSources = {
   mikanId: number
-  state: '' | 'ok' | 'pending'
+  state: '' | 'ok' | 'pending' | 'search'
   candidates: SourceCandidate[]
   error: string
   releasesAt: string

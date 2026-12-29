@@ -188,6 +188,7 @@ export const api = {
   peopleState: () => req<PeopleState>('/people/import'),
   importPeople: () => post<PeopleState>('/people/import'),
   cancelImportPeople: () => del<{ ok: boolean }>('/people/import'),
+  searchSubjects: (q: string) => req<{ subjects: SubjectBrief[] }>(`/subjects?q=${encodeURIComponent(q)}`),
   subject: (bgmId: number) => req<SubjectBrief>(`/subjects/${bgmId}`),
   importSubject: (bgmId: number) => post<{ workId: number }>(`/subjects/${bgmId}/import`),
 

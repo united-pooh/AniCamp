@@ -817,6 +817,30 @@ test('搜索：快捷键打开，方向键选，回车进页面，Esc 关掉', a
   assert((await page.locator('.finder').count()) === 0 || (await page.waitForTimeout(500), await page.locator('.finder').count()) === 0, '进了页面还开着')
 })
 
+test('搜索：库里没有的从 bgm 找，先看简介，关掉回到原来那页', async () => {
+  const page = await open()
+  const outside = { bgmId: 999999, workId: 0, title: '库外的番', titleOrig: 'Outside', cover: '', date: '2026-12-27', score: 7.4, format: 'TV', episodes: 18, summary: '一段简介' }
+  await page.route('**/api/v1/subjects?q=*', (route) => route.fulfill({ json: { subjects: [outside] } }))
+  await page.route('**/api/v1/subjects/999999', (route) => route.fulfill({ json: outside }))
+  await home(page)
+  const at = page.url()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.waitForSelector('.finder input')
+  await page.keyboard.type('库里没有这个')
+  // 库里什么都没有时，bgm 的结果晚一点到
+  await page.waitForFunction(() => document.querySelector('.finder [aria-selected="true"]')?.textContent.includes('在 bgm 和蜜柑搜索'))
+  await page.waitForSelector('.finder__item:has-text("库外的番")')
+  await page.locator('.finder__item', { hasText: '库外的番' }).click()
+  await page.waitForSelector('.subject__summary:not(.skeleton)')
+  await page.waitForTimeout(500)
+  assert((await page.locator('.finder').count()) === 0, '搜索没有收起来')
+  assert(await page.evaluate(() => !!document.activeElement?.closest('.sheet')), '焦点不在简介里')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.sheet', { state: 'detached' })
+  assert(page.url() === at, `离开了原来那页：${page.url()}`)
+  assert(await page.evaluate(() => document.body.style.overflow === ''), '关掉以后页面滚不动了')
+})
+
 test('灯串：一集一格，点哪格就滚到哪集', async () => {
   const page = await open({ viewport: { width: 1440, height: 520 } })
   await page.goto(`${BASE}/works/${await batchWork(page)}`)
@@ -847,7 +871,7 @@ test('助手：点建议就带着这一页发出去，回答里的链接能点',
   await page.route('**/api/v1/assistant/stream', (route) => route.fulfill(chatEvent(items)))
   await page.route('**/api/v1/assistant/messages', async (route) => {
     sent.push(route.request().postDataJSON())
-    items = [{ i: 0, kind: 'user', text: sent.at(-1).text, page: '某番' }, { i: 1, kind: 'text', text: '看 [这一部](/works/999999)，不看 [那个](https://example.com)' }]
+    items = [{ i: 0, kind: 'user', text: sent.at(-1).text, page: '某番' }, { i: 1, kind: 'text', text: '看 [这一部](/works/999999)，不看 [那个](https://example.com)，库外有 [这个](/subjects/999999)' }]
     await route.fulfill({ json: { ok: true } })
   })
   await home(page)
@@ -861,6 +885,7 @@ test('助手：点建议就带着这一页发出去，回答里的链接能点',
   await page.waitForSelector('.assistant__answer a')
   assert(sent[0].page?.kind === 'work' && sent[0].page.id === id, `带的是 ${JSON.stringify(sent[0].page)}，开着的是 ${id}`)
   assert((await page.locator('.assistant__answer a').count()) === 1, '站外的地址变成了链接')
+  assert((await page.locator('.assistant__answer .assistant__link').innerText()) === '这个', '库外的番点不开')
   assert(await page.evaluate(() => document.activeElement?.className === 'askbox__input'), '发完以后不能接着打字')
   await page.waitForTimeout(500)
   const panel = await box(page, '.assistant')

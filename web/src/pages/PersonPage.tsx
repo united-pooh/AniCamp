@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AnimatePresence } from 'framer-motion'
 import { useQuery } from '@tanstack/react-query'
 import type { Person, PersonWork } from '../api/types'
 import { CardMedia } from '../components/CardMedia'
 import { LoadMore } from '../components/LoadMore'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
-import { SubjectSheet } from '../components/SubjectSheet'
+import { useSubject } from '../components/SubjectSheet'
 import { usePageState } from '../lib/pageMemory'
 import { personQuery } from '../lib/pageQueries'
 
@@ -25,7 +24,7 @@ export function PersonPage() {
   const { data, error } = useQuery({ ...personQuery(id), enabled: id > 0 })
   const [picked, setPicked] = usePageState<Tab | null>('tab', null)
   const [shown, setShown] = usePageState('shown', STEP)
-  const [outside, setOutside] = useState<PersonWork | null>(null)
+  const openSubject = useSubject()
 
   if (error && !data)
     return (
@@ -95,21 +94,17 @@ export function PersonPage() {
         (tab === 'voice' ? (
           <div className="roles">
             {data.characters.slice(0, shown).map((c) => (
-              <RoleCard key={c.id} character={c} onOutside={setOutside} />
+              <RoleCard key={c.id} character={c} onOutside={openSubject} />
             ))}
           </div>
         ) : (
           <div className="library__grid">
             {data.works.slice(0, shown).map((w) => (
-              <StaffWork key={w.bgmId} work={w} onOutside={setOutside} />
+              <StaffWork key={w.bgmId} work={w} onOutside={openSubject} />
             ))}
           </div>
         ))}
       {shown < total && <LoadMore key={shown} onReach={() => setShown((n) => n + STEP)} />}
-
-      <AnimatePresence>
-        {outside && <SubjectSheet key={outside.bgmId} work={outside} onClose={() => setOutside(null)} />}
-      </AnimatePresence>
     </div>
   )
 }

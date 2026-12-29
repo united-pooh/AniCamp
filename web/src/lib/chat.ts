@@ -27,8 +27,8 @@ export type Block =
   | { kind: 'list'; start: number | null; lines: Span[][] }
   | { kind: 'code'; text: string }
 
-// 链接只认站内的作品、剧集、系列、人物页；别的地址照原文显示，点不了
-const MARKS = /(?:\*\*)?\[([^\][]+)\]\((\/(?:works|episodes|series|people)\/\d+)\)(?:\*\*)?|\*\*(.+?)\*\*|`([^`]+)`/g
+// 链接只认站内的作品、剧集、系列、人物页，和库外作品的简介；别的地址照原文显示，点不了
+const MARKS = /(?:\*\*)?\[([^\][]+)\]\((\/(?:works|episodes|series|people|subjects)\/\d+)\)(?:\*\*)?|\*\*(.+?)\*\*|`([^`]+)`/g
 /** 写到一半的链接先只显示名字，免得地址一闪而过 */
 const HALF_LINK = /(?:\*\*)?\[([^\][]+)\]\((?:\/[^)]*)?$/
 

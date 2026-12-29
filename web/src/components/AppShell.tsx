@@ -14,6 +14,7 @@ import { Logo } from './Logo'
 import { PageBoundary } from './PageBoundary'
 import { PortalMenu } from './PortalMenu'
 import { Sheet } from './Sheet'
+import { SubjectProvider } from './SubjectSheet'
 import { ThumbTrail } from './ThumbTrail'
 import { useToast } from './Toast'
 
@@ -181,105 +182,107 @@ export function AppShell() {
   const inMore = MORE.some((m) => location.pathname.startsWith(m.to))
 
   return (
-    <div className={`shell ${assistant.open ? 'shell--chat' : ''}`}>
-      <aside className="sidebar" aria-label="主导航">
-        <Link className="sidebar__brand" to="/" aria-label="AniCamp">
-          <Logo size={38} />
-        </Link>
+    <SubjectProvider>
+      <div className={`shell ${assistant.open ? 'shell--chat' : ''}`}>
+        <aside className="sidebar" aria-label="主导航">
+          <Link className="sidebar__brand" to="/" aria-label="AniCamp">
+            <Logo size={38} />
+          </Link>
 
-        <nav className="sidebar__nav">
+          <nav className="sidebar__nav">
+            {NAV.map((item) => (
+              <NavItem key={item.to} item={item} badge={item.to === '/tasks' ? activeCount : 0} />
+            ))}
+            <button type="button" className="navitem" aria-keyshortcuts="Meta+K Control+K /" onClick={finder.show}>
+              <Icon name="search" size={22} />
+              <span>搜索</span>
+            </button>
+            <span className="sidebar__gap" />
+            {MORE.map((item) => (
+              <NavItem key={item.to} item={item} />
+            ))}
+            <ThumbTrail jelly />
+          </nav>
+
+          <UserMenu name={user?.username ?? ''} />
+        </aside>
+
+        <main className="main">
+          <PageBoundary resetKey={location.key}>
+            <Outlet />
+          </PageBoundary>
+        </main>
+
+        <nav className="tabbar" aria-label="主导航（手机）">
           {NAV.map((item) => (
-            <NavItem key={item.to} item={item} badge={item.to === '/tasks' ? activeCount : 0} />
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => `tabitem ${isActive ? 'tabitem--active' : ''}`}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && <span className="tabitem__thumb" data-thumb aria-hidden />}
+                  <Icon name={item.icon} size={22} />
+                  <span>{item.label}</span>
+                  {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
+                </>
+              )}
+            </NavLink>
           ))}
-          <button type="button" className="navitem" aria-keyshortcuts="Meta+K Control+K /" onClick={finder.show}>
+          <button type="button" className="tabitem" onClick={finder.show}>
             <Icon name="search" size={22} />
             <span>搜索</span>
           </button>
-          <span className="sidebar__gap" />
-          {MORE.map((item) => (
-            <NavItem key={item.to} item={item} />
-          ))}
+          <button
+            type="button"
+            className={`tabitem ${inMore ? 'tabitem--active' : ''}`}
+            aria-haspopup="dialog"
+            onClick={() => setMore(true)}
+          >
+            {inMore && <span className="tabitem__thumb" data-thumb aria-hidden />}
+            <Icon name="more" size={22} />
+            <span>更多</span>
+          </button>
           <ThumbTrail jelly />
         </nav>
 
-        <UserMenu name={user?.username ?? ''} />
-      </aside>
+        <Sheet open={more} onClose={() => setMore(false)} title={user?.username ?? '更多'} centered={false}>
+          <div className="morelist">
+            {MORE.map((item) => (
+              <Link key={item.to} to={item.to} onClick={() => setMore(false)}>
+                <Icon name={item.icon} size={20} />
+                {item.label}
+              </Link>
+            ))}
+            <button
+              type="button"
+              onClick={async () => {
+                await api.logout()
+                navigate('/login')
+              }}
+            >
+              <Icon name="logout" size={20} />
+              退出登录
+            </button>
+          </div>
+        </Sheet>
 
-      <main className="main">
-        <PageBoundary resetKey={location.key}>
-          <Outlet />
-        </PageBoundary>
-      </main>
-
-      <nav className="tabbar" aria-label="主导航（手机）">
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `tabitem ${isActive ? 'tabitem--active' : ''}`}
-          >
-            {({ isActive }) => (
-              <>
-                {isActive && <span className="tabitem__thumb" data-thumb aria-hidden />}
-                <Icon name={item.icon} size={22} />
-                <span>{item.label}</span>
-                {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
-              </>
-            )}
-          </NavLink>
-        ))}
-        <button type="button" className="tabitem" onClick={finder.show}>
-          <Icon name="search" size={22} />
-          <span>搜索</span>
-        </button>
-        <button
-          type="button"
-          className={`tabitem ${inMore ? 'tabitem--active' : ''}`}
-          aria-haspopup="dialog"
-          onClick={() => setMore(true)}
-        >
-          {inMore && <span className="tabitem__thumb" data-thumb aria-hidden />}
-          <Icon name="more" size={22} />
-          <span>更多</span>
-        </button>
-        <ThumbTrail jelly />
-      </nav>
-
-      <Sheet open={more} onClose={() => setMore(false)} title={user?.username ?? '更多'} centered={false}>
-        <div className="morelist">
-          {MORE.map((item) => (
-            <Link key={item.to} to={item.to} onClick={() => setMore(false)}>
-              <Icon name={item.icon} size={20} />
-              {item.label}
-            </Link>
-          ))}
-          <button
-            type="button"
-            onClick={async () => {
-              await api.logout()
-              navigate('/login')
-            }}
-          >
-            <Icon name="logout" size={20} />
-            退出登录
-          </button>
-        </div>
-      </Sheet>
-
-      <Finder open={finder.open} onClose={finder.hide} />
-      {assistant.ready && (
-        <>
-          <Assistant
-            open={assistant.open}
-            configured={assistant.configured}
-            failedTasks={failedCount}
-            onClose={assistant.close}
-            onState={assistant.onState}
-          />
-          <AssistantTent ref={assistant.tent} show={!assistant.open} busy={assistant.busy} note={assistant.note} onOpen={assistant.show} />
-        </>
-      )}
-    </div>
+        <Finder open={finder.open} onClose={finder.hide} />
+        {assistant.ready && (
+          <>
+            <Assistant
+              open={assistant.open}
+              configured={assistant.configured}
+              failedTasks={failedCount}
+              onClose={assistant.close}
+              onState={assistant.onState}
+            />
+            <AssistantTent ref={assistant.tent} show={!assistant.open} busy={assistant.busy} note={assistant.note} onOpen={assistant.show} />
+          </>
+        )}
+      </div>
+    </SubjectProvider>
   )
 }

@@ -15,6 +15,7 @@ import { isPhone } from '../lib/screen'
 import { AssistantFace } from './AssistantFace'
 import { ChangeRow } from './ChangeLog'
 import { Icon } from './Icon'
+import { useSubject } from './SubjectSheet'
 import { useToast } from './Toast'
 
 const RETRY = 3000
@@ -82,7 +83,16 @@ function useOpenPage(failed: number): { page: OpenPage | null; asks: Ask[] } {
 }
 
 function Line({ parts }: { parts: Span[] }) {
+  const openSubject = useSubject()
   return parts.map((s, i) => {
+    if (s.to?.startsWith('/subjects/')) {
+      const bgmId = Number(s.to.split('/')[2])
+      return (
+        <button key={i} type="button" className="assistant__link" onClick={() => openSubject({ bgmId, title: s.text })}>
+          {s.text}
+        </button>
+      )
+    }
     if (s.to) {
       return (
         <Link key={i} to={s.to}>

@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import type { CollectionStatus, MikanHit, Work } from '../api/types'
+import type { CollectionStatus, MikanHit, SubjectBrief, Work } from '../api/types'
 import { CardMedia } from '../components/CardMedia'
 import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
 import { Select } from '../components/Select'
+import { useSubject } from '../components/SubjectSheet'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
-import { COLLECTION_LABEL, seasonLabel } from '../lib/format'
+import { COLLECTION_LABEL, seasonLabel, subjectLine } from '../lib/format'
 import { usePageState } from '../lib/pageMemory'
+import { subjectSearchQuery } from '../lib/pageQueries'
 
 type Filter = 'all' | 'ready' | Exclude<CollectionStatus, ''> | 'favorite' | 'downloaded' | 'airing'
 type Order = 'season' | 'rating' | 'name'
@@ -42,9 +44,9 @@ export function LibraryPage() {
   const [q, setQ] = usePageState('q', params.get('q') ?? '')
   const [filter, setFilter] = usePageState<Filter>('filter', 'all')
   const [order, setOrder] = usePageState<Order>('order', 'season')
-  // 停止输入一会儿再去蜜柑搜，免得每敲一个字发一次请求
+  // 停止输入一会儿再去外面搜，免得每敲一个字发一次请求
   const [keyword, setKeyword] = useState(q.trim())
-  const [askMikan, setAskMikan] = usePageState('askMikan', params.get('mikan') === '1')
+  const [more, setMore] = usePageState('more', params.get('more') === '1')
 
   useEffect(() => {
     const t = window.setTimeout(() => setKeyword(q.trim()), 400)
@@ -69,13 +71,15 @@ export function LibraryPage() {
     return bySeason(works)
   }, [found, filter, order])
 
-  // 库里搜不到就直接搜蜜柑（下载源在蜜柑）；加入时再经蜜柑页上的 bgm 链接补海报、简介、章节
+  // 库里搜不到就直接去 bgm 和蜜柑搜。同一部番以 bgm 的为准，蜜柑只补 bgm 没搜到的
   const localEmpty = !isLoading && found.length === 0
-  const mikanOn = keyword !== '' && keyword === q.trim() && (localEmpty || askMikan)
+  const asking = q.trim() !== '' && (localEmpty || more)
+  const remoteOn = asking && keyword === q.trim()
+  const bgm = useQuery({ ...subjectSearchQuery(keyword), enabled: remoteOn })
   const mikan = useQuery({
     queryKey: ['mikan-search', keyword],
     queryFn: () => api.mikanSearch(keyword),
-    enabled: mikanOn,
+    enabled: remoteOn,
     staleTime: 5 * 60_000,
     retry: false,
   })
@@ -84,8 +88,16 @@ export function LibraryPage() {
     onSuccess: (r) => navigate(`/works/${r.workId}`),
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
-  const openHit = (h: MikanHit) => (h.workId ? navigate(`/works/${h.workId}`) : importer.mutate(h.mikanId))
-  const hits = mikan.data?.candidates ?? []
+  const openSubject = useSubject()
+  const hits = useMemo(() => {
+    const local = new Set(found.map((w) => w.id))
+    const subjects = bgm.data?.subjects ?? []
+    const names = new Set(subjects.flatMap((s) => [s.title, s.titleOrig]))
+    const shows = mikan.data?.candidates.filter((h) => !names.has(h.title)) ?? []
+    return [...subjects.map(subjectHit), ...shows.map(mikanHit)].filter((h) => !local.has(h.workId))
+  }, [found, bgm.data, mikan.data])
+  const searching = !remoteOn || bgm.isFetching || mikan.isFetching
+  const errors = [bgm.error, mikan.error].filter((e) => e !== null)
 
   return (
     <div className="page">
@@ -100,7 +112,7 @@ export function LibraryPage() {
             value={q}
             onChange={(e) => {
               setQ(e.target.value)
-              setAskMikan(false)
+              setMore(false)
             }}
             aria-label="搜索作品"
           />
@@ -138,66 +150,79 @@ export function LibraryPage() {
         </section>
       ))}
 
-      {q.trim() && !localEmpty && !askMikan && (
+      {q.trim() && !localEmpty && !more && (
         <div className="remote__ask">
           <span className="dim">库里没有想找的番？</span>
-          <button type="button" className="btn btn--subtle" onClick={() => setAskMikan(true)}>
-            在蜜柑搜索「{q.trim()}」
+          <button type="button" className="btn btn--subtle" onClick={() => setMore(true)}>
+            在 bgm 和蜜柑搜索「{q.trim()}」
           </button>
         </div>
       )}
 
-      {q.trim() && (localEmpty || askMikan) && (
-        <section className="remote" aria-label="蜜柑搜索结果" aria-busy={!mikanOn || mikan.isFetching}>
-          {!mikanOn || mikan.isFetching ? (
+      {asking && (
+        <section className="remote" aria-label="bgm 和蜜柑的搜索结果" aria-busy={searching}>
+          {(searching || hits.length > 0) && (
             <p className="dim">
-              {localEmpty ? `库里没有「${q.trim()}」，` : ''}正在蜜柑上搜…
+              {localEmpty && `库里没有「${q.trim()}」，`}
+              {hits.length === 0 ? '正在 bgm 和蜜柑上搜…' : `bgm 和蜜柑上找到 ${hits.length} 部${searching ? '，还在搜…' : ''}`}
             </p>
-          ) : mikan.isError ? (
-            <div className="empty">
-              <p className="empty__title">蜜柑搜索失败</p>
-              <p>{(mikan.error as Error).message}</p>
-            </div>
-          ) : hits.length === 0 ? (
-            <div className="empty">
-              <p className="empty__title">库里和蜜柑上都没有「{q.trim()}」</p>
-            </div>
-          ) : (
-            <>
-              <p className="dim">
-                {localEmpty ? `库里没有「${q.trim()}」，` : ''}蜜柑上找到 {hits.length} 部，点击加入媒体库
-              </p>
-              <div className="library__grid">
-                {hits.map((h) => {
-                  const pending = importer.isPending && importer.variables === h.mikanId
-                  return (
-                    <button
-                      key={h.mikanId}
-                      type="button"
-                      className="workcard remote__hit"
-                      disabled={importer.isPending}
-                      onClick={() => openHit(h)}
-                    >
-                      <CardMedia>
-                        <Poster src={h.cover} title={h.title} ratio="poster">
-                          <span className="badge badge--ghost">{h.workId ? '已在库' : pending ? '加入中…' : '加入'}</span>
-                        </Poster>
-                      </CardMedia>
-                      <div className="workcard__meta">
-                        <span className="workcard__title clamp-2">{h.title}</span>
-                        <span className="workcard__sub dim">蜜柑番剧 #{h.mikanId}</span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </>
           )}
+          {!searching && hits.length === 0 && errors.length === 0 && (
+            <div className="empty">
+              <p className="empty__title">bgm 和蜜柑上{localEmpty ? '也没有' : '没有别的'}「{q.trim()}」</p>
+            </div>
+          )}
+          {errors.map((e) => (
+            <p key={e.message} className="sources__warn">
+              {e.message}
+            </p>
+          ))}
+          <div className="library__grid">
+            {hits.map((h) => (
+              <button
+                key={h.key}
+                type="button"
+                className="workcard remote__hit"
+                disabled={importer.isPending}
+                onClick={() => {
+                  if (h.workId) navigate(`/works/${h.workId}`)
+                  else if (h.subject) openSubject(h.subject)
+                  else importer.mutate(h.mikanId)
+                }}
+              >
+                <CardMedia>
+                  <Poster src={h.cover} title={h.title} ratio="poster">
+                    <span className="badge badge--ghost">
+                      {h.workId ? '已在库' : importer.isPending && importer.variables === h.mikanId ? '加入中…' : '加入'}
+                    </span>
+                  </Poster>
+                </CardMedia>
+                <div className="workcard__meta">
+                  <span className="workcard__title clamp-2">{h.title}</span>
+                  <span className="workcard__sub dim">{h.sub}</span>
+                </div>
+              </button>
+            ))}
+          </div>
         </section>
       )}
     </div>
   )
 }
+
+type Hit = { key: string; workId: number; title: string; cover: string; sub: string; mikanId: number; subject?: SubjectBrief }
+
+const subjectHit = (s: SubjectBrief): Hit => ({
+  key: `bgm-${s.bgmId}`,
+  workId: s.workId,
+  title: s.title,
+  cover: s.cover,
+  sub: subjectLine(s),
+  mikanId: 0,
+  subject: s,
+})
+
+const mikanHit = (h: MikanHit): Hit => ({ key: `mikan-${h.mikanId}`, sub: `蜜柑番剧 #${h.mikanId}`, ...h })
 
 const SEASONS = ['', 'WINTER', 'SPRING', 'SUMMER', 'FALL']
 

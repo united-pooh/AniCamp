@@ -1507,7 +1507,8 @@
   gap: var(--space-2);
 }
 
-.assistant__answer a {
+.assistant__answer a,
+.assistant__link {
   color: var(--text);
   font-weight: 600;
   text-decoration: underline;
@@ -1516,7 +1517,8 @@
   transition: text-decoration-color var(--dur) var(--ease);
 }
 
-.assistant__answer a:hover {
+.assistant__answer a:hover,
+.assistant__link:hover {
   text-decoration-color: currentColor;
 }
 

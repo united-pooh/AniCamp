@@ -1564,7 +1564,12 @@ body:has(.settings__save) .toasts {
   margin: var(--space-8) 0 var(--space-10);
 }
 
+/* 按钮默认把内容竖着居中，同一排有长标题时短的会掉下去 */
 .remote__hit {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   text-align: left;
 }
 

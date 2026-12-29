@@ -47,6 +47,7 @@ test('站内链接能点，别的地址照原文显示', () => {
     assert.ok(line(bad).every((s) => !s.to), bad)
     assert.equal(line(bad).map((s) => s.text).join(''), bad)
   }
+  assert.deepEqual(line('库里没有 [魂环](/subjects/718694)')[1], { text: '魂环', to: '/subjects/718694' })
   assert.deepEqual(line('先看 [《某番》](/wor'), [{ text: '先看 《某番》' }])
   assert.deepEqual(line('字幕组 [LoliHouse]'), [{ text: '字幕组 [LoliHouse]' }])
 })

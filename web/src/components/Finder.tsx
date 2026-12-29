@@ -4,16 +4,17 @@ import { useNavigate } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { api, personImageUrl } from '../api/client'
-import type { Work } from '../api/types'
+import type { SubjectBrief, Work } from '../api/types'
 import { followRows } from '../lib/board'
-import { COLLECTION_LABEL, epNumber, seasonLabel } from '../lib/format'
+import { COLLECTION_LABEL, epNumber, seasonLabel, subjectLine } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
-import { homeQuery, seriesListQuery } from '../lib/pageQueries'
+import { homeQuery, seriesListQuery, subjectSearchQuery } from '../lib/pageQueries'
 import { SECTIONS } from '../pages/settings/SettingsLayout'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { Lights } from './Lights'
 import { Poster } from './Poster'
+import { useSubject } from './SubjectSheet'
 
 type Item = {
   key: string
@@ -25,6 +26,8 @@ type Item = {
   cover?: string
   round?: boolean
   work?: Work
+  /** 库外的番：打开简介，不换页 */
+  subject?: SubjectBrief
 }
 
 const PAGES: { title: string; to: string; icon: IconName }[] = [
@@ -61,6 +64,14 @@ function useItems(keyword: string): { items: Item[]; busy: boolean; error?: Erro
   })
   const series = useQuery({ ...seriesListQuery(), enabled: on })
   const home = useQuery({ ...homeQuery(), enabled: !on })
+  // 本地的一打字就有；bgm 等停下来再搜，免得每敲一个字发一次请求
+  const [settled, setSettled] = useState('')
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(keyword), 300)
+    return () => window.clearTimeout(t)
+  }, [keyword])
+  const waiting = keyword.length > 1 && keyword !== settled
+  const bgm = useQuery({ ...subjectSearchQuery(keyword), enabled: keyword.length > 1 && !waiting })
 
   const items = useMemo(() => {
     if (!on) {
@@ -98,11 +109,23 @@ function useItems(keyword: string): { items: Item[]; busy: boolean; error?: Erro
     for (const p of PAGES) {
       if (p.title.toLowerCase().includes(needle)) out.push({ key: p.to, group: '页面', ...p })
     }
+    const outside = (bgm.data?.subjects ?? []).filter((s) => !found.some((w) => w.id === s.workId))
+    for (const s of outside.slice(0, 5)) {
+      out.push({
+        key: `subject-${s.bgmId}`,
+        group: 'bgm 上的番',
+        to: s.workId ? `/works/${s.workId}` : '',
+        title: s.title,
+        sub: s.workId ? '已在库' : subjectLine(s),
+        cover: s.cover,
+        subject: s.workId ? undefined : s,
+      })
+    }
     out.push({
-      key: 'mikan',
+      key: 'more',
       group: '没找到？',
-      to: `/library?q=${encodeURIComponent(keyword)}&mikan=1`,
-      title: `在蜜柑搜索「${keyword}」`,
+      to: `/library?q=${encodeURIComponent(keyword)}&more=1`,
+      title: `在 bgm 和蜜柑搜索「${keyword}」`,
       icon: 'search',
     })
     if (people.data && !people.data.imported) {
@@ -115,21 +138,33 @@ function useItems(keyword: string): { items: Item[]; busy: boolean; error?: Erro
       })
     }
     return out
-  }, [on, keyword, home.data, works.data, people.data, series.data])
+  }, [on, keyword, home.data, works.data, people.data, series.data, bgm.data])
 
   return {
     items,
-    busy: on && (works.isFetching || people.isFetching),
-    error: (on ? (works.error ?? people.error ?? series.error) : null) ?? undefined,
+    busy: on && (works.isFetching || people.isFetching || waiting || bgm.isFetching),
+    error: (on ? (works.error ?? people.error ?? series.error ?? bgm.error) : null) ?? undefined,
   }
 }
 
-/** 哪个页面都能按 ⌘K 或 / 打开：番、系列、人物、页面和设置一起找，能看的直接播。 */
+/** 哪个页面都能按 ⌘K 或 / 打开：番、系列、人物、页面和设置一起找，能看的直接播；库里没有的从 bgm 找。 */
 export function Finder({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return createPortal(<AnimatePresence>{open && <Panel onClose={onClose} />}</AnimatePresence>, document.body)
+  const openSubject = useSubject()
+  // 等搜索收完再打开简介：两层同时在，会抢焦点和滚动锁
+  const next = useRef<SubjectBrief | null>(null)
+  const afterClose = () => {
+    if (next.current) openSubject(next.current)
+    next.current = null
+  }
+  return createPortal(
+    <AnimatePresence onExitComplete={afterClose}>
+      {open && <Panel onClose={onClose} onSubject={(s) => (next.current = s)} />}
+    </AnimatePresence>,
+    document.body,
+  )
 }
 
-function Panel({ onClose }: { onClose: () => void }) {
+function Panel({ onClose, onSubject }: { onClose: () => void; onSubject: (s: SubjectBrief) => void }) {
   const navigate = useNavigate()
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -137,16 +172,16 @@ function Panel({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('')
   const [keyword, setKeyword] = useState('')
   const [composing, setComposing] = useState(false)
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState('') // 记的是哪一项，不是第几项：后到的结果会插到前面
   const { items, busy, error } = useItems(keyword)
-  const current = Math.min(active, items.length - 1)
+  const current = items.length ? Math.max(0, items.findIndex((i) => i.key === active)) : -1
 
   useEffect(() => {
     if (composing) return // 拼音还没选字
     const next = q.trim()
     const t = window.setTimeout(() => {
       setKeyword(next)
-      setActive(0)
+      setActive('')
     }, next ? 180 : 0)
     return () => window.clearTimeout(t)
   }, [q, composing])
@@ -168,6 +203,11 @@ function Panel({ onClose }: { onClose: () => void }) {
   }
   const open = (item: Item | undefined, play: boolean) => {
     if (!item) return
+    if (item.subject) {
+      onSubject(item.subject)
+      onClose()
+      return
+    }
     const file = item.work?.lights.playFile
     go(play && file ? `/play/${file}` : item.to)
   }
@@ -179,8 +219,9 @@ function Panel({ onClose }: { onClose: () => void }) {
       onClose()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      const next = (current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length)
-      setActive(next)
+      if (items.length === 0) return
+      const next = (current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+      setActive(items[next].key)
       list.current?.querySelector(`#${CSS.escape(`${id}-${next}`)}`)?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'Enter') {
       e.preventDefault()
@@ -245,7 +286,7 @@ function Panel({ onClose }: { onClose: () => void }) {
                 role="option"
                 aria-selected={i === current}
                 className="finder__item"
-                onPointerMove={() => i !== current && setActive(i)}
+                onPointerMove={() => i !== current && setActive(item.key)}
                 onClick={() => open(item, false)}
               >
                 {item.icon ? (
