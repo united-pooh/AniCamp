@@ -41,6 +41,7 @@ import type {
   Work,
   WorkDetail,
   WorkSources,
+  TrashedFile,
 } from './types'
 
 import type { PageRef } from '../lib/ask'
@@ -118,6 +119,9 @@ export const api = {
     req<{ extra: ExtraFile[] }>(`/library/extra?${new URLSearchParams({ dir, workId: String(workId) })}`),
   adoptFiles: (items: { path: string; workId: number; episodeId: number }[]) =>
     post<{ added: number; failed: number; error: string }>('/library/adopt', { items }),
+  trash: () => req<{ files: TrashedFile[]; keepDays: number }>('/trash'),
+  restoreTrash: (ids: number[]) => post<{ restored: number; error: string }>('/trash/restore', { ids }),
+  emptyTrash: () => del<{ files: number; freed: number }>('/trash'),
   backup: () => post<Backup>('/backup'),
   backups: () => req<{ backups: Backup[]; dir: string; error: string; copy: { dir: string; modTime: string } | null }>('/backups'),
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),
@@ -184,7 +188,7 @@ export const api = {
     post<{ created: number; noRelease: number }>(`/works/${id}/download-missing`, { subgroup }),
   mergeWork: (id: number, into: number) => post<{ workId: number }>(`/works/${id}/merge`, { into }),
   unmergeWork: (id: number, bgmId: number) => del<{ workId: number }>(`/works/${id}/merged/${bgmId}`),
-  removeWork: (id: number, files: boolean) => del<{ ok: boolean }>(`/works/${id}?files=${files}`),
+  removeWork: (id: number, files: boolean) => del<{ trashed: number[] }>(`/works/${id}?files=${files}`),
   restoreWork: (id: number) => post<{ ok: boolean }>(`/works/${id}/restore`),
   mikanSearch: (q: string) => req<{ candidates: MikanHit[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
   mikanImport: (mikanId: number) => post<{ workId: number }>('/mikan/import', { mikanId }),

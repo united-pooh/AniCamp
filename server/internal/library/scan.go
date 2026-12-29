@@ -209,8 +209,20 @@ func Scan(st *store.Store) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	inTrash, err := strays(st, root) // 数据库恢复过备份的话，那之后删掉的还在回收站里
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range lost {
 		at := findMoved(root, f, extra)
+		if back := findMoved(root, f, inTrash); at < 0 && back >= 0 {
+			if err := putBack(archive.Abs(root, inTrash[back].Path), archive.Abs(root, f.Path)); err != nil {
+				return nil, err
+			}
+			inTrash = slices.Delete(inTrash, back, back+1)
+			r.Moved++
+			continue
+		}
 		if at < 0 {
 			r.Missing = append(r.Missing, Missing{f.ID, f.WorkID, s.title(f.WorkID), f.LogicalName, archive.Abs(root, f.Path)})
 			continue

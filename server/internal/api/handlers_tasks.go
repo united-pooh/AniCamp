@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/backup"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
 )
@@ -527,12 +530,25 @@ func (s *Server) handleLibraryReset(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "需要 confirm=true")
 		return
 	}
+	if _, err := library.Check(s.st); err != nil && !errors.Is(err, store.ErrNoArchiveRoot) {
+		s.writeLibraryErr(w, err)
+		return
+	}
+	b, err := s.backups.Create(backup.Reset) // 进度清掉就没了，先留一份；留不成就不清
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "没有清空："+err.Error())
+		return
+	}
+	note(r, "backup", b.Name)
 	removed, err := s.tasks.Clear(r.Context())
 	note(r, "removedTasks", removed)
 	if err != nil {
+		s.writeLibraryErr(w, err)
+		return
+	}
+	if err := s.st.DeleteAllProgress(); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = s.st.DeleteAllProgress()
 	writeJSON(w, http.StatusOK, map[string]any{"removedTasks": removed})
 }

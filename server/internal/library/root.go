@@ -214,6 +214,7 @@ type Watcher struct {
 	mu     sync.Mutex
 	err    string
 	filled bool // 旧文件的校验值补过了
+	purged time.Time
 }
 
 func NewWatcher(st *store.Store) *Watcher { return &Watcher{st: st} }
@@ -225,6 +226,7 @@ func (w *Watcher) Start(ctx context.Context) {
 		for {
 			w.Refresh()
 			w.backfill()
+			w.purge()
 			select {
 			case <-ctx.Done():
 				return
@@ -243,6 +245,24 @@ func (w *Watcher) backfill() {
 	w.filled = err == nil
 	if n > 0 {
 		logx.L("library").Info("补上了文件的校验值", "files", n)
+	}
+}
+
+// purge 每小时清一次回收站里到期的。
+func (w *Watcher) purge() {
+	if time.Since(w.purged) < time.Hour {
+		return
+	}
+	n, freed, err := purge(w.st)
+	if errors.Is(err, ErrOffline) || errors.Is(err, store.ErrNoArchiveRoot) {
+		return
+	}
+	w.purged = time.Now()
+	if n > 0 {
+		logx.L("library").Info("清掉了回收站里到期的文件", "files", n, "freed", freed)
+	}
+	if err != nil {
+		logx.L("library").Warn("清理回收站出错", "err", err)
 	}
 }
 

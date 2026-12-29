@@ -167,6 +167,9 @@ func TestRemoveWork(t *testing.T) {
 	if _, err := os.Stat(video); !os.IsNotExist(err) {
 		t.Fatalf("视频还在原处：%v", err)
 	}
+	if trash, _ := st.ListTrash(); len(trash) != 1 {
+		t.Fatalf("回收站里有 %d 个，应为 1", len(trash))
+	}
 }
 
 func TestRemoveWorkStopsDownloads(t *testing.T) {

@@ -327,7 +327,17 @@ export type FileReport = {
   }[]
 }
 
-export type Backup = { name: string; kind: '' | 'auto' | 'upgrade'; size: number; modTime: string }
+/** 回收站里的一个文件 */
+export type TrashedFile = {
+  id: number
+  workId: number
+  workTitle: string
+  logicalName: string
+  sizeBytes: number
+  deletedAt: string
+}
+
+export type Backup = { name: string; kind: '' | 'auto' | 'upgrade' | 'reset'; size: number; modTime: string }
 
 export type WorkRSS = { id: number; workId: number; url: string; isBackup: boolean }
 

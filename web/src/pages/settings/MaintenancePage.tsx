@@ -6,8 +6,9 @@ import { formatBytes, relativeTime } from '../../lib/format'
 import { useStickyMutation } from '../../lib/stickyMutation'
 import { useDiagnostics } from './context'
 import { FileCheck } from './FileCheck'
+import { TrashCard } from './TrashCard'
 
-const BACKUP_KIND = { '': '手动', auto: '自动', upgrade: '升级前' }
+const BACKUP_KIND = { '': '手动', auto: '自动', upgrade: '升级前', reset: '清空前' }
 
 export function MaintenancePage() {
   const toast = useToast()
@@ -106,12 +107,14 @@ export function MaintenancePage() {
         )}
       </section>
 
+      <TrashCard />
+
       <section className="card">
         <h2 className="card__title">清空下载与进度</h2>
-        <p className="card__desc">删除全部下载任务、观看进度和已下载的文件；收藏状态保留。</p>
+        <p className="card__desc">删除全部下载、观看进度和视频；收藏状态保留。</p>
         {confirmReset ? (
           <div className="settings__row">
-            <span className="dim">确定清空？文件删除后不能恢复。</span>
+            <span className="dim">确定清空？视频在回收站里留 30 天，进度会先备份。</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn btn--subtle btn--sm" onClick={() => setConfirmReset(false)}>
                 取消

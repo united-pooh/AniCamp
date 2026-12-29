@@ -553,7 +553,7 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		err = s.st.DeleteFile(id)
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeLibraryErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

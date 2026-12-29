@@ -621,13 +621,24 @@ func (s *Server) handleRemoveWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
-	files := r.URL.Query().Get("files") == "true"
-	note(r, "deleteFiles", files)
-	if err := s.tasks.RemoveWork(r.Context(), id, files); err != nil {
+	deleteFiles := r.URL.Query().Get("files") == "true"
+	note(r, "deleteFiles", deleteFiles)
+	trashed := []int64{} // 撤销时要从回收站拿回来的
+	if deleteFiles {
+		files, err := s.st.ListFilesByWork(id)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for _, f := range files {
+			trashed = append(trashed, f.ID)
+		}
+	}
+	if err := s.tasks.RemoveWork(r.Context(), id, deleteFiles); err != nil {
 		s.writeLibraryErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"trashed": trashed})
 }
 
 func (s *Server) handleRestoreWork(w http.ResponseWriter, r *http.Request) {

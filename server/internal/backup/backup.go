@@ -27,11 +27,13 @@ const (
 	Manual  Kind = ""
 	Auto    Kind = "auto"
 	Upgrade Kind = "upgrade"
+	Reset   Kind = "reset" // 清空下载与进度之前
 )
 
 const (
 	keepAuto    = 7
 	keepUpgrade = 3
+	keepReset   = 3
 	autoEvery   = 24 * time.Hour
 	checkEvery  = time.Hour
 	dbName      = "anicamp.db" // 和数据目录里的文件名一致，恢复时直接替换
@@ -40,7 +42,7 @@ const (
 )
 
 // 旧版本的备份是单独的 .db 文件，照样列出、能下载。
-var reName = regexp.MustCompile(`^anicamp-\d{8}-\d{6}(?:-(auto|upgrade))?\.(?:zip|db)$`)
+var reName = regexp.MustCompile(`^anicamp-\d{8}-\d{6}(?:-(auto|upgrade|reset))?\.(?:zip|db)$`)
 
 type Backup struct {
 	Name    string    `json:"name"`
@@ -140,6 +142,7 @@ func (s *Service) Create(kind Kind) (*Backup, error) {
 	}
 	s.prune(Auto, keepAuto)
 	s.prune(Upgrade, keepUpgrade)
+	s.prune(Reset, keepReset)
 	return &Backup{Name: name, Kind: kind, Size: size, ModTime: at}, nil
 }
 

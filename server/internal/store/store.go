@@ -316,6 +316,29 @@ var migrations = [][]string{
 		   merged_at      TEXT NOT NULL
 		 )`,
 	},
+	// 回收站：删掉的文件先留着，记录和 files 一样，恢复时原样放回。
+	{
+		`CREATE TABLE trash (
+		   id           INTEGER PRIMARY KEY,
+		   work_id      INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   episode_id   INTEGER NOT NULL,
+		   role         TEXT NOT NULL,
+		   path         TEXT NOT NULL,
+		   logical_name TEXT NOT NULL,
+		   size_bytes   INTEGER NOT NULL,
+		   hash         TEXT NOT NULL,
+		   added_at     TEXT NOT NULL,
+		   subgroup     TEXT NOT NULL,
+		   lang         TEXT NOT NULL,
+		   resolution   TEXT NOT NULL,
+		   codec        TEXT NOT NULL,
+		   source       TEXT NOT NULL,
+		   infohash     TEXT NOT NULL,
+		   ep_confirmed INTEGER NOT NULL,
+		   trash_path   TEXT NOT NULL,
+		   deleted_at   TEXT NOT NULL
+		 )`,
+	},
 }
 
 const schema = `

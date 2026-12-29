@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -657,47 +656,18 @@ func (s *Service) remove(ctx context.Context, t *store.Task, deleteFiles bool) e
 			return err
 		}
 		files = slices.DeleteFunc(all, func(f store.File) bool { return f.TaskID != t.ID })
-		if len(files) > 0 { // 先确认目录在，再去动下载器
-			if _, err := library.Check(s.st); err != nil {
-				return err
-			}
-		}
+	}
+	if err := library.Discard(s.st, files); err != nil { // 赶在下载器动手删之前，先挪进回收站
+		return err
 	}
 	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
 		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
 	}
-	if err := s.deleteFiles(files); err != nil {
-		return err
-	}
 	return s.st.DeleteTask(t.ID)
 }
 
-// deleteFiles 从磁盘和媒体库里删掉这些文件；磁盘上删不掉的，记录也留着。
-func (s *Service) deleteFiles(files []store.File) error {
-	if len(files) == 0 {
-		return nil
-	}
-	root, err := library.Check(s.st)
-	if err != nil {
-		return err
-	}
-	for _, f := range files {
-		full := archive.Abs(root, f.Path)
-		if !archive.Within(root, full) {
-			return fmt.Errorf("%s 不在归档根目录里，没有删除", full)
-		}
-		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("删除文件失败：%w", err)
-		}
-		if err := s.st.DeleteFile(f.ID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// DeleteFile 删掉一个文件：从媒体库里去掉，磁盘上的也删。
-func (s *Service) DeleteFile(f *store.File) error { return s.deleteFiles([]store.File{*f}) }
+// DeleteFile 删掉一个文件，先放进回收站。
+func (s *Service) DeleteFile(f *store.File) error { return library.Discard(s.st, []store.File{*f}) }
 
 // RemoveWork 把作品移出媒体库，停掉它的下载。没下完的不留；下好的视频默认留在盘上，deleteFiles 为 true 时一起删掉。
 func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool) error {
@@ -727,7 +697,7 @@ func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool
 		if files, err = s.st.ListFilesByWork(workID); err != nil { // 不是从任务里来的
 			return err
 		}
-		if err := s.deleteFiles(files); err != nil {
+		if err := library.Discard(s.st, files); err != nil {
 			return err
 		}
 	}
@@ -758,5 +728,5 @@ func (s *Service) Clear(ctx context.Context) (int, error) {
 	if err != nil {
 		return len(all), err
 	}
-	return len(all), s.deleteFiles(rest)
+	return len(all), library.Discard(s.st, rest)
 }
