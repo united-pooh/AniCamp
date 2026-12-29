@@ -69,8 +69,11 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 					fd.Release = rel
 				}
 			}
-			if sk, err := s.st.ListSkips(f.ID); err == nil && sk != nil {
-				fd.Skips = sk
+			skips, _ := s.st.ListSkips(f.ID)
+			for _, sg := range skips {
+				if sg.Source != store.SkipNone {
+					fd.Skips = append(fd.Skips, sg)
+				}
 			}
 			out.Files = append(out.Files, fd)
 		} else if f.Role == "sub" {
