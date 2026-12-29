@@ -835,6 +835,49 @@ test('灯串：一集一格，点哪格就滚到哪集', async () => {
   assert(at.y >= 0 && at.y + at.h <= 520, `那一集不在屏幕里：${JSON.stringify(at)}`)
 })
 
+const withModel = (page) =>
+  page.route('**/api/v1/assistant/config', (route) => route.fulfill({ json: { kind: 'openai', baseUrl: 'http://127.0.0.1:1', model: 'demo', hasKey: false } }))
+const chatEvent = (items) => ({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ full: true, state: 'idle', items })}\n\n` })
+
+test('助手：点建议就带着这一页发出去，回答里的链接能点', async () => {
+  const page = await open()
+  let items = []
+  const sent = []
+  await withModel(page)
+  await page.route('**/api/v1/assistant/stream', (route) => route.fulfill(chatEvent(items)))
+  await page.route('**/api/v1/assistant/messages', async (route) => {
+    sent.push(route.request().postDataJSON())
+    items = [{ i: 0, kind: 'user', text: sent.at(-1).text, page: '某番' }, { i: 1, kind: 'text', text: '看 [这一部](/works/999999)，不看 [那个](https://example.com)' }]
+    await route.fulfill({ json: { ok: true } })
+  })
+  await home(page)
+  const { card } = await calendarCard(page)
+  await card.click({ position: { x: 60, y: 90 } })
+  await page.waitForURL(/\/works\/\d+/)
+  const id = Number(page.url().split('/').pop())
+  const width = () => page.evaluate(() => document.querySelector('.main > *').getBoundingClientRect().right)
+  await page.keyboard.press('Control+j')
+  await page.locator('.asks__item').last().click()
+  await page.waitForSelector('.assistant__answer a')
+  assert(sent[0].page?.kind === 'work' && sent[0].page.id === id, `带的是 ${JSON.stringify(sent[0].page)}，开着的是 ${id}`)
+  assert((await page.locator('.assistant__answer a').count()) === 1, '站外的地址变成了链接')
+  assert(await page.evaluate(() => document.activeElement?.className === 'askbox__input'), '发完以后不能接着打字')
+  await page.waitForTimeout(500)
+  const panel = await box(page, '.assistant')
+  assert((await width()) <= panel.x + 1, '面板盖住了页面')
+  await page.keyboard.press('Control+j')
+  await page.waitForSelector('.assistant', { state: 'detached' })
+})
+
+test('助手：没接模型时入口还在，点进去能直接去填', async () => {
+  const page = await open()
+  await page.route('**/api/v1/assistant/config', (route) => route.fulfill({ json: { kind: '', baseUrl: '', model: '', hasKey: false } }))
+  await home(page)
+  await page.click('.sidebar__assistant')
+  await page.click('.assistant__blank .btn')
+  await page.waitForSelector('#model-url')
+})
+
 test('助手：还没连上就发消息，等连上了再送出去', async () => {
   const page = await open()
   const order = []
@@ -847,13 +890,12 @@ test('助手：还没连上就发消息，等连上了再送出去', async () =>
     order.push('发送')
     await route.fulfill({ json: { ok: true } })
   })
+  await withModel(page)
   await home(page)
-  const entry = page.locator('.sidebar__assistant')
-  assert(await entry.count(), '没有设置助手的模型，无法测试')
-  await entry.click()
-  await page.fill('.assistant__input', '你好')
+  await page.click('.sidebar__assistant')
+  await page.fill('.askbox__input', '你好')
   await page.keyboard.press('Enter')
-  await page.waitForFunction(() => document.querySelector('.assistant__input').value === '')
+  await page.waitForFunction(() => document.querySelector('.askbox__input').value === '')
   assert(order[0] === '连上' && order[1] === '发送', `先后不对：${order}`)
 })
 
