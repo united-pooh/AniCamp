@@ -22,6 +22,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
+	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/ops"
@@ -97,9 +98,27 @@ func newEnv(t *testing.T) *env {
 		Tracker: tracker.New(st, src, svc, func() string { return "fake" }),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 		DataDir: dir,
+		SearchBgm: func(_ context.Context, q string, _ int) ([]meta.Subject, error) {
+			if q == "坏" {
+				return nil, errors.New(`Post "https://api/v0/search?token=bgm-secret": 超时`)
+			}
+			return []meta.Subject{
+				{ID: 500, Name: "Original", NameCN: "某番"},
+				{ID: 718694, Name: "スピリットサークル", NameCN: "魂环", Date: "2026-12-27", TotalEpisodes: 18, Summary: "转世<br>token=bgm-secret"},
+			}, nil
+		},
+		MikanReleases: func(_ context.Context, q string) ([]string, error) {
+			if q == "没有" {
+				return []string{}, nil
+			}
+			return slices.Repeat([]string{"[组] " + q + " [01][passkey=pk-secret]"}, 12), nil
+		},
 		SearchMikan: func(_ context.Context, q string) ([]source.Candidate, error) {
 			if q == "坏" {
 				return nil, errors.New(`Get "https://mikan.example/Home/Search?token=mikan-secret": 超时`)
+			}
+			if q == "魂环" || q == "没有" {
+				return nil, nil
 			}
 			return []source.Candidate{{MikanID: 12, Title: q + " 第二季"}}, nil
 		},
@@ -236,7 +255,7 @@ func TestAccess(t *testing.T) {
 	if got := strings.Count(e.logText(), "WARN mcp 连接被拒绝"); got != 6 {
 		t.Errorf("被拒绝的连接应各记一条，得到 %d 条：\n%s", got, e.logText())
 	}
-	if n := len(toolNames(t, e.connect(t, good))); n != 15 {
+	if n := len(toolNames(t, e.connect(t, good))); n != 16 {
 		t.Errorf("工具数 = %d", n)
 	}
 }
@@ -244,7 +263,7 @@ func TestAccess(t *testing.T) {
 func TestReadOnlyToken(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, e.token(t, false))
-	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_tasks", "list_watching", "search_library", "search_mikan"}
+	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_tasks", "list_watching", "search_bgm", "search_library", "search_mikan"}
 	got := toolNames(t, cs)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -438,6 +457,24 @@ func TestListWatching(t *testing.T) {
 }
 
 // 库里到处放上假的凭证，逐个调用全部工具：返回内容、日志、修改记录里一个都不能出现。
+func TestSearchOutsideLibrary(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, e.token(t, false))
+	rows := ok(t, cs, "search_bgm", m{"q": "魂环"})["results"].([]any)
+	if in, out := rows[0].(m), rows[1].(m); len(rows) != 2 || in["workId"] != float64(e.wid) || out["workId"] != nil || out["bgmId"] != 718694.0 || out["title"] != "魂环" {
+		t.Errorf("库里有的要给编号，没有的只给 bgm 编号：%v", rows)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "某番"}); out["releases"] != nil {
+		t.Errorf("有番剧页时不用再搜发布：%v", out)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "魂环"}); len(out["results"].([]any)) != 0 || out["releases"] != 12.0 || len(out["releaseTitles"].([]any)) != 10 {
+		t.Errorf("没有番剧页时要说搜到了多少发布：%v", out)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "没有"}); out["releases"] != 0.0 {
+		t.Errorf("都没有时发布数是 0：%v", out)
+	}
+}
+
 func TestNoToolLeaksSecrets(t *testing.T) {
 	e := newEnv(t)
 	rw := e.token(t, true)
@@ -474,7 +511,8 @@ func TestNoToolLeaksSecrets(t *testing.T) {
 		"search_library":  {{"q": "某"}},
 		"get_work":        {{"id": e.wid, "episodeSummaries": true}},
 		"list_gaps":       {{"kind": "episode_title"}, {"kind": "work_summary"}, {"kind": "episode_summary"}, {"kind": "mikan_pending"}, {"kind": "tmdb"}},
-		"search_mikan":    {{"q": "某番"}, {"q": "坏"}},
+		"search_bgm":      {{"q": "魂环"}, {"q": "坏"}},
+		"search_mikan":    {{"q": "某番"}, {"q": "魂环"}, {"q": "坏"}},
 		"list_tasks":      {{}},
 		"get_status":      {{}},
 		"list_watching":   {{}},

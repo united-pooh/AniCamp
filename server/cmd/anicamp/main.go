@@ -171,7 +171,7 @@ func main() {
 	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, BackupDir: cfg.BackupDir()})
 	mcpSrv := mcpserver.New(mcpserver.Deps{
 		Store: st, Ops: op, People: ppl, Status: status, Reg: reg, Syncer: syncer, Tracker: trk, Account: acct,
-		SearchMikan: sources.SearchMikan, DataDir: cfg.DataDir,
+		SearchBgm: bgmClient.Search, SearchMikan: sources.SearchMikan, MikanReleases: sources.ReleaseTitles, DataDir: cfg.DataDir,
 	})
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
