@@ -40,16 +40,13 @@ type Service struct {
 	// Preparse 经数据源客户端拉 .torrent 取文件清单与 infohash（D3 种子内容预解析）；nil 时按单集合成。
 	Preparse func(ctx context.Context, torrentURL string) (files []string, infohash string, err error)
 
-	mu       sync.Mutex
-	indexing map[int64]bool
-
 	releaseLocks sync.Map // 版本 id → *sync.Mutex
 	wake         chan struct{}
 	now          func() time.Time
 }
 
 func New(st *store.Store, reg *downloader.Registry) *Service {
-	return &Service{st: st, reg: reg, indexing: map[int64]bool{}, wake: make(chan struct{}, 1), now: time.Now}
+	return &Service{st: st, reg: reg, wake: make(chan struct{}, 1), now: time.Now}
 }
 
 type CreateRequest struct {
@@ -400,47 +397,60 @@ func (s *Service) Tick(ctx context.Context) error {
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", t.Error)
 			continue
 		}
+		if remote.Status == downloader.StatusCompleted {
+			s.finish(ctx, t.ID, remote, adapter)
+			continue
+		}
 		prev := t.Status
 		t.Status = string(remote.Status)
-		t.Progress = remote.Progress
-		t.SpeedBps = remote.SpeedBps
-		t.DownloadedBytes = remote.DownloadedBytes
-		t.TotalBytes = remote.TotalBytes
-		t.Error = remote.Error
+		apply(&t, remote)
 		if err := s.st.UpdateTaskState(&t); err != nil {
 			return err
 		}
 		if remote.Status != downloader.Status(prev) && remote.Status == downloader.StatusFailed {
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", remote.Error)
 		}
-		if remote.Status == downloader.StatusCompleted {
-			if err := s.index(ctx, &t, adapter); err != nil {
-				t.Status = string(downloader.StatusFailed)
-				t.Error = "入库失败：" + err.Error()
-				_ = s.st.UpdateTaskState(&t)
-				logx.L("tasks").Warn("入库失败", "taskId", t.ID, "err", err)
-			} else if prev != string(downloader.StatusCompleted) {
-				logx.L("tasks").Info("下载完成并入库", "taskId", t.ID, "savePath", t.SavePath)
-			}
-		}
 	}
 	return nil
 }
 
-func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.Adapter) error {
-	s.mu.Lock()
-	if s.indexing[t.ID] {
-		s.mu.Unlock()
-		return nil
-	}
-	s.indexing[t.ID] = true
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.indexing, t.ID)
-		s.mu.Unlock()
-	}()
+func apply(t *store.Task, remote *downloader.Task) {
+	t.Progress = remote.Progress
+	t.SpeedBps = remote.SpeedBps
+	t.DownloadedBytes = remote.DownloadedBytes
+	t.TotalBytes = remote.TotalBytes
+	t.Error = remote.Error
+}
 
+// finish 把下完的任务入库。入库成功才写成「完成」：中途断电或重启，任务还是「下载中」，下次轮询接着入库。
+func (s *Service) finish(ctx context.Context, id int64, remote *downloader.Task, adapter downloader.Adapter) {
+	t, unlock, err := s.lockTask(id)
+	if err != nil {
+		return // 刚被删掉
+	}
+	defer unlock()
+	if t.Status != string(downloader.StatusWaiting) && t.Status != string(downloader.StatusDownloading) {
+		return // 刚被暂停或移出列表
+	}
+	apply(t, remote)
+	err = s.index(ctx, t, adapter)
+	if ctx.Err() != nil {
+		return // 正在退出，下次启动接着入库
+	}
+	if err != nil {
+		t.Status = string(downloader.StatusFailed)
+		t.Error = "入库失败：" + err.Error()
+		logx.L("tasks").Warn("入库失败", "taskId", t.ID, "err", err)
+	} else {
+		t.Status = string(downloader.StatusCompleted)
+		logx.L("tasks").Info("下载完成并入库", "taskId", t.ID, "savePath", t.SavePath)
+	}
+	if err := s.st.UpdateTaskState(t); err != nil {
+		logx.L("tasks").Warn("任务状态写不进去", "taskId", t.ID, "err", err)
+	}
+}
+
+func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.Adapter) error {
 	work, err := s.st.GetWork(t.WorkID)
 	if err != nil {
 		return err

@@ -157,3 +157,33 @@ func TestDeleteKeepsRecordWhenDiskRefuses(t *testing.T) {
 		t.Fatalf("记录剩 %d 条，want 1", n)
 	}
 }
+
+// 入库入到一半断电：状态不能已经是「完成」，重启后要接着把剩下的入完，也不重复登记。
+func TestIndexResumesAfterCrash(t *testing.T) {
+	svc, adapter, st, task := newDone(t, "[某组] 某番 - 01.mkv", "[某组] 某番 - 01.ass")
+	ctx, crash := context.WithCancel(context.Background())
+	adapter.filesFn = func() ([]string, error) {
+		if got := status(t, st, task.ID).Status; got == store.TaskCompleted {
+			t.Error("还没入库就写成了完成")
+		}
+		crash()
+		return nil, ctx.Err()
+	}
+	_ = svc.Tick(ctx)
+	if got := status(t, st, task.ID); got.Status == store.TaskCompleted || got.Status == store.TaskFailed {
+		t.Fatalf("退出时打断的入库被写成了 %q", got.Status)
+	}
+	// 上次已经登记了第一个
+	if _, err := st.InsertFile(&store.File{WorkID: task.WorkID, EpisodeID: task.EpisodeID, ReleaseID: task.ReleaseID,
+		Role: store.RoleMain, Path: "某番/[某组] 某番 - 01.mkv", TaskID: task.ID}); err != nil {
+		t.Fatal(err)
+	}
+	adapter.filesFn = nil
+	restarted := New(st, svc.reg)
+	for range 3 {
+		_ = restarted.Tick(context.Background())
+	}
+	if n, _ := st.CountFiles(); n != 2 || status(t, st, task.ID).Status != store.TaskCompleted {
+		t.Fatalf("登记了 %d 个文件，状态 %q", n, status(t, st, task.ID).Status)
+	}
+}
