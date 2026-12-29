@@ -1,11 +1,16 @@
 package source
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
 func TestParseMikanPage(t *testing.T) {
@@ -115,5 +120,31 @@ func TestReadUntilStopsAtMarker(t *testing.T) {
 	raw, err = readUntil(strings.NewReader(strings.Repeat("x", 100)), 40, []byte("STOP"))
 	if err != nil || len(raw) < 40 {
 		t.Fatalf("上限：%d %v", len(raw), err)
+	}
+}
+
+// 有些站把个人密钥写在 RSS 地址的路径里：报错会进日志、状态面板和作品的提示，只留域名。
+func TestFeedErrorsHideAddress(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	status := netx.NewStatusBoard()
+	feed := srv.URL + "/rss/my-secret-key"
+	_, err := NewRSS(netx.NewHub(), status).Fetch(context.Background(), feed)
+	if err == nil || strings.Contains(err.Error(), "my-secret-key") || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Errorf("报错 = %v", err)
+	}
+	srv.Close()
+	_, err = NewRSS(netx.NewHub(), status).Fetch(context.Background(), feed)
+	if err == nil || strings.Contains(err.Error(), "my-secret-key") {
+		t.Errorf("报错 = %v", err)
+	}
+	if st := status.All(); len(st) != 1 || strings.Contains(st[0].Error, "my-secret-key") {
+		t.Errorf("状态面板 = %+v", st)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err = NewRSS(netx.NewHub(), status).Fetch(ctx, feed); !errors.Is(err, context.Canceled) {
+		t.Errorf("取消了的请求要认得出来：%v", err)
 	}
 }

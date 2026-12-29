@@ -13,11 +13,13 @@ const mask = "***"
 var (
 	reUserinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://[^/\s:@]+):[^@\s/]+@`)
 	reAuth     = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]+`)
-	reKV       = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|token|password|passwd|secret)(=|:\s*)("?)[^&\s"']+`)
+	reKV       = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|token|password|passwd|secret|(?:pass|rss|auth)[_-]?key|torrent[_-]?pass)(=|"?:\s*)("?)[^&\s"']+`)
+	reLink     = regexp.MustCompile(`(?i)(https?://[^/\s"'：，；。、）]+)/[^\s"'：，；。、）]+`)
+	reMagnet   = regexp.MustCompile(`(?i)magnet:\?[^\s"'：，；。、）]+`)
 )
 
 // Redact 把文本里的密码、token、密钥抹掉：URL 里的账号密码、Bearer/Basic 凭据、
-// 形如 token=…、api_key=…、password=… 的键值。日志里不允许出现这些。
+// 形如 token=…、api_key=…、passkey=… 的键值。日志里不允许出现这些。
 func Redact(s string) string {
 	if s == "" {
 		return s
@@ -28,7 +30,12 @@ func Redact(s string) string {
 	return s
 }
 
-var sensitiveKeys = []string{"password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "authorization", "cookie", "credential"}
+// RedactLinks 除了 Redact，还把链接截到只剩域名：种子和 RSS 的地址里常带个人密钥，不一定写成键值。
+func RedactLinks(s string) string {
+	return reMagnet.ReplaceAllString(reLink.ReplaceAllString(Redact(s), "${1}/…"), "magnet:…")
+}
+
+var sensitiveKeys = []string{"password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "authorization", "cookie", "credential", "passkey", "rsskey", "authkey", "torrent_pass"}
 
 func sensitiveKey(k string) bool {
 	k = strings.ToLower(k)
