@@ -266,8 +266,16 @@ func TestDeleteRefusedWhileOffline(t *testing.T) {
 	if err := svc.DeleteFile(&files[0]); !errors.Is(err, library.ErrOffline) {
 		t.Errorf("删视频：%v", err)
 	}
+	// 排在前面的任务没有视频，也不能先被删掉
+	empty, err := st.InsertTask(&store.Task{WorkID: task.WorkID, EpisodeID: task.EpisodeID, ReleaseID: task.ReleaseID, Downloader: "fake", Status: store.TaskFailed})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.Clear(ctx); !errors.Is(err, library.ErrOffline) {
 		t.Errorf("清空：%v", err)
+	}
+	if _, err := st.GetTask(empty); err != nil {
+		t.Errorf("清空被拒绝了，却已经删掉一个任务：%v", err)
 	}
 	if n, _ := st.CountFiles(); n != 1 {
 		t.Errorf("记录剩 %d 条，want 1", n)

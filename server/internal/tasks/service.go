@@ -819,6 +819,15 @@ func (s *Service) DeleteFile(f *store.File) error { return s.deleteFiles([]store
 
 // Clear 删掉全部任务和下载的文件，返回删了几个任务。
 func (s *Service) Clear(ctx context.Context) (int, error) {
+	n, err := s.st.CountFiles()
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 { // 要么全清，要么一个都不动
+		if _, err := library.Check(s.st); err != nil {
+			return 0, err
+		}
+	}
 	all, err := s.st.ListTasks("")
 	if err != nil {
 		return 0, err
