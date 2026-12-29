@@ -19,6 +19,7 @@ import { EpisodePage } from './pages/EpisodePage'
 import { LogsPage } from './pages/LogsPage'
 import { FFmpegPage } from './pages/settings/FFmpegPage'
 import { MaintenancePage } from './pages/settings/MaintenancePage'
+import { McpPage } from './pages/settings/McpPage'
 import { NetworkPage } from './pages/settings/NetworkPage'
 import { PlaybackPage } from './pages/settings/PlaybackPage'
 import { SettingsLayout } from './pages/settings/SettingsLayout'
@@ -117,6 +118,7 @@ export default function App() {
                         <Route path="network" element={<NetworkPage />} />
                         <Route path="playback" element={<PlaybackPage />} />
                         <Route path="ffmpeg" element={<FFmpegPage />} />
+                        <Route path="mcp" element={<McpPage />} />
                         <Route path="logs" element={<Navigate to="/logs" replace />} />
                         <Route path="maintenance" element={<MaintenancePage />} />
                       </Route>

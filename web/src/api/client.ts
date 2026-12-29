@@ -2,6 +2,7 @@ import type {
   EpisodeDetail,
   HLSState,
   LogEntry,
+  ChangeRecord,
   CollectionStatus,
   ContinueItem,
   Credits,
@@ -9,6 +10,7 @@ import type {
   Downloaders,
   FileInfo,
   HomePayload,
+  McpToken,
   MediaProbe,
   MetadataMode,
   MetadataResult,
@@ -110,6 +112,13 @@ export const api = {
     }>('/library/verify'),
   backup: () => post<{ name: string; size: number }>('/backup'),
   backups: () => req<{ backups: { name: string; size: number; modTime: string }[]; dir: string }>('/backups'),
+  mcpTokens: () => req<{ tokens: McpToken[] }>('/mcp/tokens'),
+  newMcpToken: (name: string, canWrite: boolean) => post<{ token: string; info: McpToken }>('/mcp/tokens', { name, canWrite }),
+  deleteMcpToken: (id: number) => del<{ ok: boolean }>(`/mcp/tokens/${id}`),
+  /** before 只要编号比它小的记录，0 = 从最新的开始 */
+  changes: (before = 0) => req<{ calls: ChangeRecord[]; more: boolean }>(`/mcp/calls?before=${before}`),
+  undoCall: (id: number) => post<{ undone: number; conflicts: string[] | null }>(`/mcp/calls/${id}/undo`),
+  undoChange: (id: number) => post<{ undone: number; conflicts: string[] | null }>(`/mcp/changes/${id}/undo`),
   syncAccount: () =>
     post<{ username: string; remote: number; adopted: number; imported: number; kept: number }>('/account/bgm/sync'),
 
