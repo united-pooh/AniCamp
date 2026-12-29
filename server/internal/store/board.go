@@ -149,13 +149,8 @@ func (s *Store) BoardData(userID int64, workIDs []int64) (*BoardData, error) {
 	}
 
 	// 正在下载的作品通常没几部，只对它们细查
-	var busy []int64
-	if err := each(func(r rowScanner) error {
-		var id int64
-		err := r.Scan(&id)
-		busy = append(busy, id)
-		return err
-	}, `SELECT DISTINCT work_id FROM tasks WHERE status IN ('waiting','downloading','paused') AND work_id`+in, string(ids)); err != nil {
+	busy, err := s.busyWorks(string(ids))
+	if err != nil {
 		return nil, err
 	}
 	for _, id := range busy {

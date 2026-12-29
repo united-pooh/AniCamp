@@ -28,6 +28,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
 var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
@@ -116,6 +117,7 @@ func newEnv(t *testing.T) *env {
 		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
 		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}),
 		Account: account.New(st, bc, nil, func() string { return "" }),
+		Tracker: tracker.New(st, nil, svc, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)

@@ -105,6 +105,9 @@ func TestComputeBoardGroups(t *testing.T) {
 			t.Errorf("%s: first view should be new", name)
 		}
 	}
+	if len(b.Doing) != 1 || b.Doing[0].ID != workID {
+		t.Errorf("在看 = %+v", b.Doing)
+	}
 	check("继续观看", b.Continue, 2)
 	check("待看", b.Ready, 3)
 	check("有更新", b.Updates, 4)
@@ -142,5 +145,61 @@ func TestComputeBoardGroups(t *testing.T) {
 	}
 	if len(b4.Continue)+len(b4.Ready)+len(b4.Updates)+len(b4.Waiting) != 0 {
 		t.Errorf("on_hold work should be hidden: %+v", b4)
+	}
+}
+
+// 「待看」从看过的最后一集往后接；后面没有能看的，才回到前面跳过的那集。
+func TestReadyContinuesAfterTheLastSeenEpisode(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	u, err := st.CreateUser("u", "secret1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		seen int // 看过的那一集，其余都下好了没看
+		want float64
+	}{{"跳过了第一集", 2, 3}, {"最后一集看过了", 4, 1}, {"都没看", 0, 1}} {
+		workID, err := st.UpsertWork(&store.Work{BgmSubjectID: int64(10 + c.seen), TitleCN: c.name, Status: "FINISHED"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetCollectionStatus(u.ID, workID, store.ColDoing); err != nil {
+			t.Fatal(err)
+		}
+		files := map[float64]int64{}
+		for i := 1; i <= 4; i++ {
+			ep, err := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: workID*100 + int64(i), Type: store.EpMain, Sort: float64(i), EpNo: float64(i), AirDate: "2026-12-01"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == c.seen {
+				if err := st.UpsertProgress(&store.Progress{UserID: u.ID, WorkID: workID, EpisodeID: ep, Finished: true}); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if files[float64(i)], err = st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, Role: store.RoleMain, RelPath: "e.mkv"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, err := Compute(st, u.ID, now, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Card
+		for _, card := range b.Ready {
+			if card.WorkID == workID {
+				got = card
+			}
+		}
+		if got.FirstEpNo != c.want || got.PlayFileID != files[c.want] {
+			t.Errorf("%s：从第 %v 集（文件 %d）开始，应为第 %v 集（文件 %d）", c.name, got.FirstEpNo, got.PlayFileID, c.want, files[c.want])
+		}
 	}
 }

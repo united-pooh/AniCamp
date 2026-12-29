@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,8 @@ import (
 
 type workDTO struct {
 	store.Work
-	Stat store.WorkStat `json:"stat"`
+	Stat   store.WorkStat `json:"stat"`
+	Lights store.Lights   `json:"lights"`
 }
 
 type episodeDTO struct {
@@ -70,13 +72,14 @@ func (s *Server) decorate(userID int64, works []store.Work) []workDTO {
 	}
 	stats, _ := s.st.WorkStats(userID, ids)
 	cols, _ := s.st.Collections(userID)
+	lights, _ := s.st.Lights(userID, works, time.Now())
 	out := make([]workDTO, 0, len(works))
 	for _, w := range works {
 		c := cols[w.ID]
 		w.Collection, w.Favorite = c.Status, c.Favorite
 		w.Summary = meta.PlainText(w.Summary) // 历史行可能存着来源夹带的 HTML
 		w = withCustomImages(w)
-		d := workDTO{Work: w, Stat: stats[w.ID]}
+		d := workDTO{Work: w, Stat: stats[w.ID], Lights: lights[w.ID]}
 		d.Stat.WorkID = w.ID
 		out = append(out, d)
 	}
@@ -123,7 +126,35 @@ func summarizeSeries(works []workDTO) seriesProgress {
 
 type boardCardDTO struct {
 	tracker.Card
-	Work workDTO `json:"work"`
+	Work    workDTO  `json:"work"`
+	Episode *nextDTO `json:"episode,omitempty"` // 继续观看 / 待看：点播放会放的那一集
+}
+
+type nextDTO struct {
+	ID       int64   `json:"id"`
+	EpNo     float64 `json:"epNo"`
+	Title    string  `json:"title"`
+	CoverURL string  `json:"coverUrl"`
+}
+
+// nextEpisode 是点播放会放的那一集。封面和作品页里的一样：看到一半用退出时的那一帧。
+func (s *Server) nextEpisode(userID int64, c tracker.Card) *nextDTO {
+	f, err := s.st.GetFile(c.PlayFileID)
+	if err != nil {
+		return nil
+	}
+	e, err := s.st.GetEpisode(f.EpisodeID)
+	if err != nil {
+		return nil
+	}
+	var at *store.Progress
+	progress, _ := s.st.ProgressForWork(userID, c.WorkID)
+	for i := range progress {
+		if progress[i].EpisodeID == e.ID {
+			at = &progress[i]
+		}
+	}
+	return &nextDTO{ID: e.ID, EpNo: e.EpNo, Title: e.Title, CoverURL: episodeCover(*e, []store.File{*f}, at)}
 }
 
 func seenKey(userID int64) string { return "homeSeenAt:" + strconv.FormatInt(userID, 10) }
@@ -145,10 +176,10 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// 放送表和追番卡片大多是同一批作品，合起来只补一次
+	// 放送表、追番卡片和在看的番大多是同一批作品，合起来只补一次
 	seen := map[int64]bool{}
 	var works []store.Work
-	for _, wk := range append(airing[:len(airing):len(airing)], board.Works...) {
+	for _, wk := range slices.Concat(airing, board.Works, board.Doing) {
 		if !seen[wk.ID] {
 			seen[wk.ID] = true
 			works = append(works, wk)
@@ -164,10 +195,18 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		out := make([]boardCardDTO, 0, len(cards))
 		for _, c := range cards {
 			if d, ok := byID[c.WorkID]; ok {
-				out = append(out, boardCardDTO{Card: c, Work: d})
+				b := boardCardDTO{Card: c, Work: d}
+				if c.PlayFileID > 0 {
+					b.Episode = s.nextEpisode(u.ID, c)
+				}
+				out = append(out, b)
 			}
 		}
 		return out
+	}
+	doing := make([]workDTO, 0, len(board.Doing))
+	for _, wk := range board.Doing {
+		doing = append(doing, byID[wk.ID])
 	}
 
 	// 放送日历：在看的排前面（§8.4）
@@ -211,6 +250,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			"updates":  wrap(board.Updates),
 			"waiting":  wrap(board.Waiting),
 		},
+		"doing":        doing,
 		"week":         week,
 		"pendingCount": len(pending),
 		"failing":      s.status.Failing(),
