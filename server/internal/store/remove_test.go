@@ -125,3 +125,51 @@ func TestMergedWorkDoesNotComeBack(t *testing.T) {
 		t.Fatalf("没并过的：%v", err)
 	}
 }
+
+// 媒体库默认只列自己的番；同步放送表、补系列带进来的不算。
+func TestListOnlyMine(t *testing.T) {
+	st := openTemp(t)
+	me, _ := st.CreateUser("me", "secret1", true)
+	other, _ := st.CreateUser("other", "secret1", false)
+	want := []int64{}
+	add := func(name string, mine bool, how func(work, ep int64)) {
+		t.Helper()
+		bgm := int64(len(name))*1000 + int64(len(want))
+		w, err := st.UpsertWork(&Work{BgmSubjectID: bgm, TitleCN: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ep, _ := st.UpsertEpisode(&Episode{WorkID: w, BgmEpID: bgm, Type: EpMain, Sort: 1, EpNo: 1})
+		how(w, ep)
+		if mine {
+			want = append(want, w)
+		}
+	}
+	add("只是在放送", false, func(int64, int64) {})
+	add("标过想看的", true, func(w, _ int64) { _ = st.SetCollectionStatus(me.ID, w, ColWish) })
+	add("加了最爱", true, func(w, _ int64) { _ = st.SetFavorite(me.ID, w, true) })
+	add("状态清掉了", false, func(w, _ int64) {
+		_ = st.SetCollectionStatus(me.ID, w, ColWish)
+		_ = st.SetCollectionStatus(me.ID, w, "")
+	})
+	add("自己加的，还没标", true, func(w, _ int64) { _ = st.AddWork(w) })
+	add("有视频", true, func(w, ep int64) { _, _ = st.InsertFile(&File{WorkID: w, EpisodeID: ep, Path: "a.mkv"}) })
+	add("看过，视频删了的", true, func(w, ep int64) {
+		_ = st.UpsertProgress(&Progress{UserID: me.ID, WorkID: w, EpisodeID: ep, PositionSec: 1, DurationSec: 2})
+	})
+	add("正在下载的那一部", true, func(w, ep int64) {
+		rel, _, _ := st.UpsertRelease(&Release{EpisodeID: ep, Infohash: "h"})
+		_, _ = st.InsertTask(&Task{WorkID: w, EpisodeID: ep, ReleaseID: rel, Downloader: "fake", Status: TaskDownloading})
+	})
+	add("别人标的，跟我没有关系", false, func(w, _ int64) { _ = st.SetCollectionStatus(other.ID, w, ColWish) })
+
+	works, err := st.ListWorks(WorkFilter{UserID: me.ID, Mine: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ids(works)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("自己的 = %v，应为 %v", got, want)
+	}
+}

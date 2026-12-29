@@ -283,7 +283,7 @@ type importOpts struct {
 // ImportSubject 把一个 bgm 条目加进媒体库（B6）。以前移出过的加回来，进度和收藏还在。
 func (s *Syncer) ImportSubject(ctx context.Context, bgmID int64) (int64, error) {
 	if w, err := s.st.WorkByBgm(bgmID); err == nil && w.Removed {
-		return w.ID, s.st.RestoreWork(w.ID)
+		return w.ID, s.st.AddWork(w.ID)
 	}
 	_ = s.bd.Ensure(ctx)
 	id, err := s.importSubject(ctx, bgmID, importOpts{episodes: true, relations: 2})
@@ -291,7 +291,7 @@ func (s *Syncer) ImportSubject(ctx context.Context, bgmID int64) (int64, error) 
 		return 0, err
 	}
 	_ = ClusterSeries(s.st)
-	return id, nil
+	return id, s.st.AddWork(id)
 }
 
 func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (int64, error) {

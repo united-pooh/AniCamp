@@ -314,6 +314,7 @@ func (s *Server) handleListWorks(w http.ResponseWriter, r *http.Request) {
 		Airing:     q.Get("airing") == "true",
 		Collection: collection,
 		Favorite:   q.Get("favorite") == "true",
+		Mine:       q.Get("mine") == "true",
 		UserID:     u.ID,
 		Limit:      limit,
 	})
@@ -835,10 +836,7 @@ func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
 	}
 	note(r, "mikanId", req.MikanID)
 	if wk, err := s.st.WorkByMikan(req.MikanID); err == nil {
-		if wk.Removed {
-			err = s.st.RestoreWork(wk.ID)
-		}
-		if err != nil {
+		if err := s.st.AddWork(wk.ID); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

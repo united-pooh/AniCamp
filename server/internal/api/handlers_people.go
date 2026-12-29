@@ -201,7 +201,11 @@ func (s *Server) handleSubjectImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "bgmId", bgmID)
-	if wk, err := s.st.WorkByBgm(bgmID); err == nil && !wk.Removed {
+	if wk, err := s.st.WorkByBgm(bgmID); err == nil {
+		if err := s.st.AddWork(wk.ID); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 		note(r, "work", s.workName(wk.ID), "result", "已经在库里")
 		writeJSON(w, http.StatusOK, map[string]any{"workId": wk.ID})
 		return

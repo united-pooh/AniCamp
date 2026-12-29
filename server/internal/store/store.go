@@ -339,6 +339,10 @@ var migrations = [][]string{
 		   deleted_at   TEXT NOT NULL
 		 )`,
 	},
+	// 用户自己加进媒体库的番，和同步放送表、补系列时带进来的分得开。
+	{
+		`ALTER TABLE works ADD COLUMN added_at TEXT NOT NULL DEFAULT ''`,
+	},
 }
 
 const schema = `

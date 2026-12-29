@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { api } from '../api/client'
 import type { HomePayload, Work } from '../api/types'
 import { WithCollectionMenu, useCollection } from '../components/CollectionMenu'
@@ -162,6 +162,7 @@ function StageEpisode({ row: { play } }: { row: FollowRow }) {
 
 function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
   const { catalog, catalogEmpty } = data
+  const reduce = useReducedMotion()
   if (catalogEmpty) {
     return (
       <section className="stage stage--empty">
@@ -191,9 +192,21 @@ function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
       <div className="stage__body">
         <h1 className="stage__title display">{rows.length ? '都看完了' : '还没有在追的番'}</h1>
         <div className="stage__actions">
-          <Link className="btn btn--primary btn--lg" to="/library">
-            去媒体库挑
-          </Link>
+          {rows.length ? (
+            <Link className="btn btn--primary btn--lg" to="/library">
+              去媒体库挑
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--primary btn--lg"
+              onClick={() =>
+                document.getElementById('week-title')?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth' })
+              }
+            >
+              看放送表
+            </button>
+          )}
         </div>
       </div>
     </section>

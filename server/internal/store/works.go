@@ -18,6 +18,7 @@ type WorkFilter struct {
 	UserID     int64
 	Limit      int
 	Removed    bool   // 移出媒体库的也要
+	Mine       bool   // 只要自己的：加过、收藏过、下载过或看过的
 	OrderBy    string // "" 热度 / "air" 放送时间
 }
 
@@ -211,6 +212,14 @@ func (s *Store) ListWorks(f WorkFilter) ([]Work, error) {
 		where = append(where, `EXISTS (SELECT 1 FROM collections c WHERE c.work_id = w.id AND c.user_id = ? AND c.favorite = 1)`)
 		args = append(args, f.UserID)
 	}
+	if f.Mine {
+		where = append(where, `(w.added_at <> ''
+			OR EXISTS (SELECT 1 FROM collections c WHERE c.work_id = w.id AND c.user_id = ? AND (c.status <> '' OR c.favorite = 1))
+			OR EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.user_id = ?)
+			OR EXISTS (SELECT 1 FROM files f WHERE f.work_id = w.id)
+			OR EXISTS (SELECT 1 FROM tasks t WHERE t.work_id = w.id))`)
+		args = append(args, f.UserID, f.UserID)
+	}
 	if f.Tag != "" {
 		where = append(where, `EXISTS (SELECT 1 FROM json_each(w.tags) WHERE json_each.value = ?)`)
 		args = append(args, f.Tag)
@@ -352,6 +361,12 @@ func (s *Store) RemoveWork(id int64) error {
 
 func (s *Store) RestoreWork(id int64) error {
 	_, err := s.db.Exec(`UPDATE works SET removed_at = '' WHERE id = ?`, id)
+	return err
+}
+
+// AddWork 记下这部番是用户自己加进媒体库的；以前移出过的也回来。
+func (s *Store) AddWork(id int64) error {
+	_, err := s.db.Exec(`UPDATE works SET removed_at = '', added_at = ? WHERE id = ?`, now(), id)
 	return err
 }
 
