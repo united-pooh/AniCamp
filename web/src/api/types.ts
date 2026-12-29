@@ -30,6 +30,16 @@ export type WorkStat = {
   nextAirAt: string
 }
 
+/** 正片各集的状态，一个字母一集（含义见 lib/lights.ts）；cells 的第一个字母是第 from+1 集，长番只给看到的位置附近一段 */
+export type Lights = {
+  total: number
+  from: number
+  cells: string
+  /** 现在点播放该放的文件，没有能看的是 0 */
+  playFile: number
+  playEp: number
+}
+
 // 收藏状态（D26），与 bgm 一致：想看 / 在看 / 看过 / 搁置 / 抛弃
 export type CollectionStatus = '' | 'wish' | 'doing' | 'collect' | 'on_hold' | 'dropped'
 
@@ -86,6 +96,7 @@ export type Work = {
   collection: CollectionStatus
   favorite: boolean
   stat: WorkStat
+  lights: Lights
 }
 
 // bgm EpType：0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV / 5 其它附加
@@ -221,6 +232,8 @@ export type BoardCard = {
   otherGroups: number
   since: string
   work: Work
+  /** 继续观看 / 待看：点播放会放的那一集 */
+  episode?: { id: number; epNo: number; title: string; coverUrl: string }
 }
 
 export type Board = {
@@ -260,6 +273,8 @@ export type HomePayload = {
   todayWeekday: number
   todayDate: string
   board: Board
+  /** 全部在看的番，已经追平的也在 */
+  doing: Work[]
   week: WeekDay[]
   pendingCount: number
   failing: SourceStatus[] | null
@@ -318,6 +333,7 @@ export type Task = {
   createdAt: string
   updatedAt: string
   workTitle: string
+  coverUrl: string
   episodeTitle: string
   episodeNo: number
   episodeType: number

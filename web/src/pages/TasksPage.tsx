@@ -8,13 +8,14 @@ import { DeleteTasksSheet } from '../components/DeleteTasksSheet'
 import { Highlight } from '../components/Highlight'
 import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
+import { Poster } from '../components/Poster'
 import { SearchBox } from '../components/SearchBox'
 import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
-import { formatBytes, formatDuration, statusLabel } from '../lib/format'
+import { epLabel, epNumber, formatBytes, formatDuration, relativeTime, statusLabel } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
 import { usePageState } from '../lib/pageMemory'
-import { BULK_FITS, addedSince, inStatus, sortTasks } from '../lib/taskList'
+import { BULK_FITS, addedSince, groupByWork, inStatus, sortTasks } from '../lib/taskList'
 import type { Since, Sort, StatusFilter } from '../lib/taskList'
 import { NO_OPTIONS, compileSearch, matchesFields } from '../lib/textSearch'
 
@@ -44,6 +45,12 @@ const BULK_BUTTONS: { op: keyof typeof BULK_FITS; label: string }[] = [
   { op: 'resume', label: '继续' },
   { op: 'retry', label: '重试' },
 ]
+
+const ACT = {
+  pause: { kind: 'pause', icon: 'pause', label: '暂停' },
+  resume: { kind: 'resume', icon: 'play', label: '继续' },
+  retry: { kind: 'retry', icon: 'refresh', label: '重试' },
+} as const
 
 export function TasksPage() {
   const qc = useQueryClient()
@@ -111,130 +118,121 @@ export function TasksPage() {
   const askDelete = (list: Task[]) => setDeleting({ open: true, tasks: list })
   const filtered = q.trim() !== '' || since !== 'any'
 
-  const checkbox = (t: Task) => (
-    <label className="check task__check">
-      <input type="checkbox" checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`选中 ${t.logicalName}`} />
-    </label>
-  )
-
-  const name = (t: Task) => (
-    <>
-      <Highlight text={t.logicalName} search={search} />
-      {t.isCollection && (
-        <span className="chip" style={{ marginLeft: 8 }}>
-          合集
+  const row = (t: Task) => {
+    const running = t.status === 'downloading' || t.status === 'waiting'
+    const act = running ? ACT.pause : t.status === 'paused' ? ACT.resume : t.status === 'failed' ? ACT.retry : null
+    const left = t.status === 'downloading' && t.speedBps > 0 ? (t.totalBytes - t.downloadedBytes) / t.speedBps : 0
+    const label = t.isCollection ? '合集' : t.episodeType === 0 ? epNumber(t.episodeNo) : epLabel(t.episodeType, t.episodeNo)
+    return (
+      <article key={t.id} className={`task ${selected.has(t.id) ? 'task--picked' : ''}`} title={t.savePath}>
+        <label className="check task__check">
+          <input type="checkbox" checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`选中 ${t.logicalName}`} />
+        </label>
+        <span className={`task__no ${t.isCollection ? 'task__no--pack' : 'num'}`}>{label}</span>
+        <span className="task__main">
+          <Link className="task__name clamp-1" to={`/works/${t.workId}?eps=${t.episodeId}`}>
+            {t.episodeTitle || t.isCollection ? (
+              <Highlight text={t.isCollection ? t.logicalName : t.episodeTitle} search={search} />
+            ) : (
+              `第 ${label} 话`
+            )}
+          </Link>
+          <span className="task__sub clamp-1">
+            <Highlight text={t.subgroup} search={search} /> <Highlight text={t.resolution} search={search} />
+            {t.totalBytes > 0 && ` · ${formatBytes(t.totalBytes)}`}
+          </span>
         </span>
-      )}
-    </>
-  )
-
-  const origin = (t: Task) => (
-    <>
-      <Link to={`/works/${t.workId}`}>
-        <Highlight text={t.workTitle} search={search} />
-      </Link>
-      {t.episodeTitle && (
-        <>
-          {' '}
-          · <Highlight text={t.episodeTitle} search={search} />
-        </>
-      )}{' '}
-      · <Highlight text={t.subgroup} search={search} /> <Highlight text={t.resolution} search={search} />
-    </>
-  )
-
-  const card = (t: Task) => (
-    <article key={t.id} className={`task ${selected.has(t.id) ? 'task--picked' : ''}`}>
-      {checkbox(t)}
-      <div>
-        <div className="task__name">
-          <span className={`statusdot statusdot--${t.status}`} aria-hidden />
-          {name(t)}
-        </div>
-        <div className="task__sub">
-          {origin(t)} · {t.downloader} · {statusLabel(t.status)}
-          {t.status === 'downloading' && t.speedBps > 0 && ` · ${formatBytes(t.speedBps)}/s`}
-          {t.totalBytes > 0 && ` · ${formatBytes(t.downloadedBytes)} / ${formatBytes(t.totalBytes)}`}
-        </div>
-        <div className="task__sub mono task__path" title={t.savePath}>
-          {t.savePath}
-        </div>
-        <div className="task__meter">
-          <div className="meter">
-            <span
-              className={`meter__fill ${t.status === 'downloading' ? 'meter__fill--dl' : ''}`}
-              style={{ width: `${Math.round(t.progress * 100)}%` }}
-            />
-          </div>
-        </div>
-        {t.error && <div className="task__error">{t.error}</div>}
-      </div>
-
-      <div className="task__right">
-        <span className="task__pct mono">
-          {Math.round(t.progress * 100)}%
-          {t.status === 'downloading' && t.speedBps > 0 && t.totalBytes > 0 && (
-            <> · 剩 {formatDuration((t.totalBytes - t.downloadedBytes) / t.speedBps)}</>
+        <span className="task__state">
+          {t.status === 'completed' ? (
+            <span>{relativeTime(t.updatedAt)}</span>
+          ) : (
+            <>
+              <span>
+                {statusLabel(t.status)}
+                {t.status === 'downloading' && t.speedBps > 0 && ` ${formatBytes(t.speedBps)}/s`}
+              </span>
+              <span className="num">
+                {Math.round(t.progress * 100)}%{left > 0 && ` · 剩 ${formatDuration(left)}`}
+              </span>
+              <span className="meter">
+                <span className="meter__fill" style={{ width: `${Math.round(t.progress * 100)}%` }} />
+              </span>
+            </>
           )}
         </span>
-        <div className="task__actions">
-          {(t.status === 'downloading' || t.status === 'waiting') && (
+        <span className="task__actions">
+          {act && (
             <button
               type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => op.mutate({ id: t.id, kind: 'pause' })}
+              className="icon-btn"
+              aria-label={`${act.label} ${t.logicalName}`}
+              data-tip={act.label}
+              onClick={() => op.mutate({ id: t.id, kind: act.kind })}
             >
-              暂停
+              <Icon name={act.icon} size={17} />
             </button>
           )}
-          {t.status === 'paused' && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => op.mutate({ id: t.id, kind: 'resume' })}
-            >
-              继续
-            </button>
-          )}
-          {t.status === 'failed' && (
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => op.mutate({ id: t.id, kind: 'retry' })}
-            >
-              重试
-            </button>
-          )}
-          <button type="button" className="btn btn--danger btn--sm" onClick={() => askDelete([t])}>
-            删除
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`删除 ${t.logicalName}`}
+            data-tip="删除"
+            data-tip-align="end"
+            onClick={() => askDelete([t])}
+          >
+            <Icon name="trash" size={17} />
           </button>
-        </div>
-      </div>
-    </article>
-  )
+        </span>
+        {t.error && <span className="task__error">{t.error}</span>}
+      </article>
+    )
+  }
 
-  const row = (t: Task) => (
-    <div key={t.id} className={`taskrow ${selected.has(t.id) ? 'taskrow--picked' : ''}`}>
-      {checkbox(t)}
-      <span className="statusdot statusdot--completed" aria-hidden />
-      <span className="taskrow__name" title={t.logicalName}>
-        {name(t)}
-      </span>
-      <span className="taskrow__meta dim">
-        {origin(t)}
-        {t.totalBytes > 0 && ` · ${formatBytes(t.totalBytes)}`}
-      </span>
-      <button type="button" className="btn btn--subtle btn--sm" onClick={() => askDelete([t])}>
-        删除
-      </button>
-    </div>
-  )
+  const group = (list: Task[]) => {
+    const { workId, workTitle, coverUrl } = list[0]
+    const ids = list.map((t) => t.id)
+    const on = ids.filter((id) => selected.has(id)).length
+    return (
+      <section key={workId} className="taskgroup" aria-label={workTitle}>
+        <header className="taskgroup__head">
+          <label className="check task__check">
+            <input
+              type="checkbox"
+              checked={on === ids.length}
+              ref={(el) => {
+                if (el) el.indeterminate = on > 0 && on < ids.length
+              }}
+              onChange={(e) =>
+                setSelected((cur) => {
+                  const next = new Set(cur)
+                  for (const id of ids) {
+                    if (e.target.checked) next.add(id)
+                    else next.delete(id)
+                  }
+                  return next
+                })
+              }
+              aria-label={`选中《${workTitle}》的全部任务`}
+            />
+          </label>
+          <Link className="taskgroup__cover" to={`/works/${workId}`} data-zoom={`work-${workId}`} tabIndex={-1} aria-hidden>
+            <Poster src={coverUrl} title={workTitle} />
+          </Link>
+          <Link className="taskgroup__title clamp-1" to={`/works/${workId}`}>
+            <Highlight text={workTitle} search={search} />
+          </Link>
+          <span className="taskgroup__count">{list.length} 个</span>
+        </header>
+        {list.map(row)}
+      </section>
+    )
+  }
 
   return (
     <div className="page tasks">
       <header className="page__head">
         <div>
-          <h1 className="page__title">任务</h1>
+          <h1 className="page__title">下载</h1>
         </div>
       </header>
 
@@ -246,14 +244,14 @@ export function TasksPage() {
           onOptionsChange={setOptions}
           invalid={search.invalid}
           placeholder="搜索番名、字幕组"
-          label="搜索任务"
+          label="搜索下载"
         />
         <Select value={since} onChange={setSince} options={SINCE} aria-label="添加时间" />
         <Select value={sort} onChange={setSort} options={SORTS} aria-label="排序" />
       </div>
 
       <Pills
-        label="任务状态"
+        label="下载状态"
         items={STATUSES.map((s) => ({ ...s, count: matched.filter((t) => inStatus(t, s.key)).length }))}
         value={status}
         onChange={setStatus}
@@ -263,7 +261,7 @@ export function TasksPage() {
 
       {!isLoading && !search.invalid && visible.length === 0 && (
         <div className="empty">
-          <p className="empty__title">{filtered ? '没有匹配的任务' : '这里还没有任务'}</p>
+          <p className="empty__title">{filtered ? '没有匹配的下载' : '没有下载'}</p>
         </div>
       )}
 
@@ -280,11 +278,7 @@ export function TasksPage() {
             />
             全选
           </label>
-          {status === 'done' ? (
-            <div className="taskrows">{visible.map(row)}</div>
-          ) : (
-            <div className="tasklist">{visible.map(card)}</div>
-          )}
+          {groupByWork(visible).map(group)}
         </>
       )}
 

@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import type { Episode, FileItem, Work } from '../api/types'
-import { epLabel, episodeSubtitle, episodeTitle, formatAir, pct } from '../lib/format'
-import { wideArt } from '../lib/art'
+import { epLabel, epNumber, episodeTitle, formatAir, formatDuration, pct } from '../lib/format'
+import { isLoading } from '../lib/lights'
+import type { Cell } from '../lib/lights'
 import { useLoadedImage } from '../lib/useLoadedImage'
+import { Icon } from './Icon'
 import { MetadataDialogs } from './MetadataDialogs'
 import type { MetadataAction } from './MetadataDialogs'
 import { Poster } from './Poster'
@@ -18,74 +20,66 @@ type Props = {
   onMark: (episode: Episode, finished: boolean) => void
   onReset: (episode: Episode) => void
   onVersions?: (episode: Episode) => void
-  /** 网格里用的紧凑模式 */
-  compact?: boolean
+  cell: Cell
   /** 从首页「我的追番」点进来时高亮对应的集 */
   highlight?: boolean
 }
 
-/** 剧集卡片：五种状态（§7.2）——未下载 / 下载中 / 已下载 / 已看 / 看到一半，外加多版本徽标。 */
-export function EpisodeCard({
-  work,
-  episode,
-  onPlay,
-  onPick,
-  onMark,
-  onReset,
-  onVersions,
-  compact = false,
-  highlight = false,
-}: Props) {
+const STATE: Record<Cell, string> = {
+  s: 'watched',
+  p: 'watching',
+  r: 'ready',
+  d: 'downloading',
+  a: 'missing',
+  o: 'missing',
+  w: 'waiting',
+  n: 'waiting',
+  f: 'locked',
+}
+
+/** 剧集卡：左边的图点了就播（或挑字幕组），亮着灯色播放键的是现在能看的。 */
+export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onReset, onVersions, highlight = false }: Props) {
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null) // 右键：贴着指针
   const [menuOpen, setMenuOpen] = useState(false) // 点「⋯」：贴着按钮
   const [dialog, setDialog] = useState<MetadataAction | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const cover = useLoadedImage(episode.coverUrl)
 
-  const hasFile = episode.files.length > 0
-  const versions = episode.files.length
-  const progress = episode.progress
-  const watched = Boolean(progress?.finished)
-  const watchPct = progress ? pct(progress.positionSec, progress.durationSec) : 0
-
-  const activeTask = episode.releases.find(
-    (r) => r.taskStatus === 'downloading' || r.taskStatus === 'waiting',
-  )
-  const failedTask = episode.releases.find((r) => r.taskStatus === 'failed')
-  const downloading = Boolean(activeTask)
-  const downloadPct = activeTask ? Math.round(activeTask.taskPct * 100) : 0
-
-  const locked = !episode.aired && !hasFile
-  const art = wideArt(work.bannerUrl, work.coverUrl)
-
-  const state = locked
-    ? 'locked'
-    : downloading
-      ? 'downloading'
-      : hasFile
-        ? watched
-          ? 'watched'
-          : watchPct > 0
-            ? 'watching'
-            : 'downloaded'
-        : failedTask
-          ? 'failed'
-          : 'missing'
-
-  const primary = () => {
-    if (locked) return
-    if (hasFile) onPlay(episode.files[0])
-    else onPick(episode)
-  }
+  const { progress, files, releases } = episode
+  const hasFile = files.length > 0
+  const task = releases.find(isLoading)
+  const failed = cell !== 'd' && !hasFile && releases.some((r) => r.taskStatus === 'failed')
+  const locked = cell === 'f'
+  const left = progress && !progress.finished ? progress.durationSec - progress.positionSec : 0
+  const groups = new Set(releases.map((r) => r.subgroup)).size
 
   const label = epLabel(episode.type, episode.epNo)
   const title = episodeTitle(episode)
-  const subtitle = episodeSubtitle(episode)
   const air = formatAir(episode.airAt, episode.airDate)
+  const number = episode.type === 0 ? epNumber(episode.epNo) : label
+
+  const note = failed
+    ? '下载失败'
+    : {
+        s: '看过',
+        p: `剩 ${formatDuration(left)}`,
+        r: '能看',
+        d: task ? `下载中 ${Math.round(task.taskPct * 100)}%` : '下载中',
+        a: groups > 0 ? `${groups} 个字幕组` : '只有合集',
+        o: '别的字幕组有',
+        w: '等字幕',
+        n: '',
+        f: '放送',
+      }[cell]
+
+  const primary = () => {
+    if (hasFile) onPlay(files[0])
+    else onPick(episode)
+  }
 
   return (
     <article
-      className={`epcard epcard--${state} ${compact ? 'epcard--compact' : ''} ${highlight ? 'epcard--highlight' : ''}`}
+      className={`epcard epcard--${failed ? 'failed' : STATE[cell]} ${highlight ? 'epcard--highlight' : ''}`}
       id={`ep-${episode.id}`}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -93,82 +87,65 @@ export function EpisodeCard({
         setMenuAt({ x: e.clientX, y: e.clientY })
       }}
     >
-      <div className="epcard__media" data-zoom={`ep-${episode.id}`}>
-        <button
-          type="button"
-          className="epcard__hit"
-          onClick={primary}
-          disabled={locked}
-          aria-label={`${label} ${title}，${
-            locked ? '尚未放送' : hasFile ? '播放' : '选择字幕组下载'
-          }`}
+      <button
+        type="button"
+        className="epcard__hit"
+        onClick={primary}
+        disabled={locked}
+        data-zoom={`ep-${episode.id}`}
+        aria-label={`${label} ${title}，${locked ? '尚未放送' : hasFile ? '播放' : '选择字幕组下载'}`}
+      >
+        <Poster
+          src={cover || undefined}
+          title={work.titleCn}
+          accent={work.accentColor}
+          ratio="wide"
+          blank={<span className="epcard__plate num">{number}</span>}
         >
-          <Poster
-            src={cover || undefined}
-            fallbackSrc={art.src}
-            fallbackBackdrop={art.backdrop}
-            title={work.titleCn}
-            accent={work.accentColor}
-            ratio="wide"
-            focus={Math.round(episode.sort * 13)}
-          >
-            <span className="epcard__num" aria-hidden>
-              {label}
-            </span>
-          </Poster>
-
-          {state === 'missing' && <span className="badge badge--ghost">未下载</span>}
-          {state === 'locked' && <span className="badge badge--ghost">未放送</span>}
-          {state === 'failed' && <span className="badge badge--danger">下载失败</span>}
-          {downloading && <span className="badge badge--accent">{downloadPct}%</span>}
-          {watched && (
-            <span className="badge badge--check" aria-label="已看">
-              ✓
+          {hasFile && (
+            <span className="epcard__play">
+              <Icon name="play" size={14} />
             </span>
           )}
-          {versions > 1 && <span className="badge badge--count">×{versions}</span>}
-
-          {(downloading || watchPct > 0) && (
+          {files.length > 1 && <span className="badge badge--count">×{files.length}</span>}
+          {(cell === 'd' || cell === 'p') && (
             <span className="epcard__bar" aria-hidden>
               <span
-                className={`epcard__fill ${downloading ? 'epcard__fill--dl' : ''}`}
-                style={{ width: `${downloading ? downloadPct : watchPct}%` }}
+                className={`epcard__fill ${cell === 'd' ? 'epcard__fill--dl' : ''}`}
+                style={{ width: `${cell === 'd' ? (task?.taskPct ?? 0) * 100 : pct(progress!.positionSec, progress!.durationSec)}%` }}
               />
             </span>
           )}
-        </button>
+        </Poster>
+      </button>
 
-        {!locked && (
-          <div className="epcard__menu">
-            <button
-              type="button"
-              ref={moreRef}
-              className="icon-btn icon-btn--floating"
-              aria-label="更多操作"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              ⋯
-            </button>
-          </div>
+      <Link className="epcard__meta" to={`/episodes/${episode.id}`} aria-label={`${label} ${title}，查看剧集详情`}>
+        <span className="epcard__title">
+          {cover && <span className="epcard__num num">{number}</span>}
+          <span className="clamp-2">{title}</span>
+        </span>
+        <span className="epcard__sub clamp-1">
+          {[locked ? '' : note, air && (locked ? `${air} ${note}` : air)].filter(Boolean).join(' · ') || '放送日未知'}
+        </span>
+      </Link>
+
+      <div className="epcard__side">
+        {(cell === 'a' || cell === 'o' || failed) && (
+          <button type="button" className="icon-btn epcard__get" aria-label={`下载 ${label}`} onClick={() => onPick(episode)}>
+            <Icon name="tasks" size={19} />
+          </button>
         )}
-      </div>
-
-      <div className="epcard__meta">
-        <Link className="epcard__link" to={`/episodes/${episode.id}`} aria-label={`${label} ${title}，查看剧集详情`}>
-          <div className="epcard__line">
-            <span className="epcard__label mono">{label}</span>
-            <span className="epcard__title clamp-2">{title}</span>
-          </div>
-        </Link>
-        {subtitle && <div className="epcard__orig clamp-1">{subtitle}</div>}
-        <div className="epcard__sub dim">
-          {air || '放送日未知'}
-          {versions > 1 && ` · ${versions} 个版本`}
-          {watchPct > 0 && !watched && ` · 已看 ${Math.round(watchPct)}%`}
-        </div>
-        {!compact && episode.summary && <p className="epcard__summary clamp-2">{episode.summary}</p>}
+        <button
+          type="button"
+          ref={moreRef}
+          className="icon-btn epcard__more"
+          aria-label="更多操作"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <Icon name="more" size={18} />
+        </button>
       </div>
 
       <AnimatePresence>

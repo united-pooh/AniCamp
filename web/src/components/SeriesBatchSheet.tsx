@@ -74,7 +74,7 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
             取消
           </button>
           <button type="button" className="btn btn--primary" disabled={count === 0 || busy} onClick={run}>
-            {busy ? '下发中…' : `下发所选（${count} 部）`}
+            {busy ? '添加中…' : `下载 ${count} 部`}
           </button>
         </>
       }

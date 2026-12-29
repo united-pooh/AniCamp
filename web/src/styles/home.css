@@ -1,0 +1,488 @@
+/* ---------- 首页 ---------- */
+.home {
+  display: grid;
+  gap: var(--space-10);
+}
+
+.section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 36px;
+  margin-bottom: var(--space-3);
+}
+
+.section__title {
+  font-size: var(--text-xl);
+  font-weight: 680;
+}
+
+/* ---------- 舞台：接着看什么 ---------- */
+.stage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: clamp(400px, 62vh, 620px);
+  padding: var(--space-14) var(--gutter) var(--space-10);
+  overflow: hidden;
+  isolation: isolate;
+  transition: --ambient var(--dur-slow) var(--ease);
+}
+
+.stage--loading {
+  border-radius: 0;
+}
+
+/* 氛围色从左边漫过来，和画面接上，往下融进底色 */
+.stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--ambient) 58%, var(--bg)), color-mix(in oklab, var(--ambient) 30%, var(--bg)));
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+
+.stage__art {
+  position: absolute;
+  inset: 0 0 0 26%;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.28) 20%, rgba(0, 0, 0, 0.8) 44%, #000 60%), linear-gradient(#000 48%, transparent 98%);
+  mask-composite: intersect;
+}
+
+.stage__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+
+/* 只有竖版封面：放在右边整张露出上半身，不糊成一片 */
+.stage__art--cover {
+  inset: 0 0 0 48%;
+}
+
+.stage__art--cover img {
+  object-position: 50% 16%;
+}
+
+.stage__body {
+  min-width: 0;
+  max-width: 720px;
+}
+
+.stage__title {
+  font-size: var(--text-hero);
+  text-shadow: var(--shadow-text);
+}
+
+/* 斜体的最后一笔会伸出文字框，留一点余地别被裁掉 */
+.stage__title a {
+  padding: 0.04em 0.1em 0.04em 0;
+}
+
+.stage__ep {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 34px;
+  margin-top: var(--space-3);
+  color: var(--text-soft);
+  font-size: var(--text-lg);
+}
+
+.stage__ep--busy {
+  align-items: center;
+}
+
+.stage__num {
+  color: var(--text);
+  font-size: 34px;
+  line-height: 1;
+}
+
+.stage__name {
+  color: var(--text);
+}
+
+.stage__left {
+  flex: none;
+}
+
+.stage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.stage__strip {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+  max-width: 46%;
+  padding: var(--space-2) var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stage__pick {
+  flex: none;
+  width: 72px;
+  border-radius: var(--radius-sm);
+  opacity: 0.72;
+  transition:
+    width var(--dur) var(--ease),
+    opacity var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.stage__pick:hover {
+  opacity: 1;
+}
+
+.stage__pick[aria-checked='true'] {
+  width: 96px;
+  opacity: 1;
+  box-shadow: 0 0 0 2.5px var(--text);
+}
+
+.stage__pick .poster {
+  border-radius: inherit;
+  box-shadow: var(--shadow-card);
+}
+
+.stage__pick .poster__scrim {
+  display: none;
+}
+
+.stage--empty {
+  min-height: 340px;
+}
+
+/* ---------- 要处理的事 ---------- */
+.notices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-4)) var(--gutter);
+}
+
+.notice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: var(--text-base);
+}
+
+.notice--action {
+  transition: background var(--dur) var(--ease);
+}
+
+.notice--action:hover {
+  background: var(--surface-3);
+}
+
+.notice--danger {
+  color: var(--danger-text);
+  background: var(--danger-soft);
+}
+
+.notice__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.notice--danger .notice__dot {
+  background: var(--danger);
+}
+
+.notice__dot--busy {
+  background: var(--accent);
+  animation: pulse 1.4s var(--ease) infinite;
+}
+
+/* ---------- 在追：一部一行 ---------- */
+.follow,
+.week {
+  margin: 0 var(--gutter);
+  min-width: 0;
+}
+
+.slot__cover .poster__scrim,
+.finder__cover .poster__scrim {
+  display: none;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 34px;
+  color: var(--text-dim);
+  font-size: 16px;
+}
+
+.loading .meter {
+  flex: 1;
+}
+
+/* ---------- 放送表 ---------- */
+.week__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+  transition: background var(--dur) var(--ease);
+}
+
+.day--on {
+  background: var(--surface-2);
+}
+
+.day__head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-dim);
+  text-align: left;
+  transition: background var(--dur) var(--ease);
+}
+
+.day__head:hover {
+  background: var(--tint);
+}
+
+.day__date {
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.day__name {
+  font-size: 13.5px;
+}
+
+.day__count {
+  color: var(--text-faint);
+  font-size: 16px;
+}
+
+.day--today .day__head,
+.day--on .day__head {
+  color: var(--text);
+}
+
+.day--today .day__name {
+  font-weight: 700;
+}
+
+.day__mine {
+  display: grid;
+  gap: 2px;
+}
+
+.slot {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  transition: background var(--dur) var(--ease);
+}
+
+.slot:hover {
+  background: var(--tint);
+}
+
+.slot__cover {
+  flex: none;
+  width: 40px;
+}
+
+.slot__cover .poster {
+  border-radius: var(--radius-xs);
+}
+
+.slot__text {
+  min-width: 0;
+  display: grid;
+}
+
+.slot__time {
+  color: var(--text-dim);
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.slot__title {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* 有能看的：封面角上亮一盏 */
+.slot__lit {
+  position: absolute;
+  left: 41px;
+  top: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 10px var(--lamp-glow);
+}
+
+.week__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  gap: var(--space-6) var(--space-4);
+  margin-top: var(--space-5);
+  animation: rise var(--dur-slow) var(--ease);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.week {
+  margin-top: var(--space-4);
+}
+
+.week__none {
+  padding: var(--space-8) 0;
+  color: var(--text-dim);
+}
+
+@media (max-width: 1180px) {
+  .slot__cover {
+    display: none;
+  }
+
+  .slot__lit {
+    left: auto;
+    right: 8px;
+    top: 13px;
+  }
+
+  .day__count {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .home {
+    gap: var(--space-10);
+  }
+
+  .stage {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: var(--space-5);
+    min-height: min(560px, 74vh);
+    padding-bottom: var(--space-5);
+  }
+
+  .stage__art,
+  .stage__art--cover {
+    inset: 0 0 38%;
+    mask-image: linear-gradient(0deg, transparent, rgba(0, 0, 0, 0.3) 26%, #000 64%);
+  }
+
+  .stage::before {
+    background: color-mix(in oklab, var(--ambient) 58%, var(--bg));
+  }
+
+  .stage__actions {
+    margin-top: var(--space-4);
+  }
+
+  .stage__actions .btn--play {
+    flex: 1;
+  }
+
+  .stage__strip {
+    max-width: none;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: var(--space-1) var(--gutter);
+  }
+
+  .stage__pick {
+    width: 54px;
+  }
+
+  .stage__pick[aria-checked='true'] {
+    width: 66px;
+  }
+
+  .notices {
+    margin-block: calc(-1 * var(--space-4));
+  }
+
+  .loading {
+    width: 76px;
+  }
+
+  /* 七天排一行，只留日期；在追的番和别的一起列在下面 */
+  .week__days {
+    gap: 2px;
+  }
+
+  .day {
+    padding: 0;
+  }
+
+  .day__head {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 0;
+    padding: var(--space-2) 0;
+  }
+
+  .day__name {
+    order: -1;
+    font-size: 12px;
+  }
+
+  .day__date {
+    font-size: 24px;
+  }
+
+  .day__mine {
+    display: none;
+  }
+
+  .week__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5) var(--space-3);
+  }
+}

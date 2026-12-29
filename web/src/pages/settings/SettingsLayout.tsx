@@ -7,7 +7,7 @@ import type { AssistantConfig, AssistantForm, Settings } from '../../api/types'
 import { ThumbTrail } from '../../components/ThumbTrail'
 import { useToast } from '../../components/Toast'
 import { useAuth } from '../../lib/auth'
-import { PAGE_RISE } from '../../lib/motion'
+import { EXIT, PAGE_RISE, SPRING } from '../../lib/motion'
 import type { SettingsCtx } from './context'
 
 /** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 和助手的模型单独存，另外判断。 */
@@ -72,6 +72,17 @@ export function SettingsLayout() {
   if (modelDirty) dirtyKeys.add('assistant')
   const dirty = dirtyKeys.size > 0
 
+  // 手机上分类排成一行，进来就让当前这一类露出来
+  const navRef = useRef<HTMLElement>(null)
+  const ready = Boolean(form && data)
+  useEffect(() => {
+    const nav = navRef.current
+    const link = nav?.querySelector<HTMLElement>('.settings__link--active')
+    if (nav && link) nav.scrollTo({ left: link.offsetLeft - (nav.clientWidth - link.offsetWidth) / 2, behavior: 'instant' })
+  }, [pathname, ready])
+
+  const [saved, setSaved] = useState(false)
+
   // 几组设置分开存：哪一组失败就停在哪一组，已经存好的不受影响
   const save = useMutation({
     mutationFn: async () => {
@@ -92,6 +103,10 @@ export function SettingsLayout() {
         commit(r)
         void qc.invalidateQueries({ queryKey: ['diagnostics'] })
       }
+    },
+    onSuccess: () => {
+      setSaved(true)
+      window.setTimeout(() => setSaved(false), 1600)
     },
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
@@ -155,7 +170,7 @@ export function SettingsLayout() {
       </header>
 
       <div className="settings">
-        <nav className="settings__nav" aria-label="设置分类">
+        <nav className="settings__nav" aria-label="设置分类" ref={navRef}>
           {SECTIONS.map((s) => (
             <NavLink
               key={s.key}
@@ -186,19 +201,33 @@ export function SettingsLayout() {
         </AnimatePresence>
       </div>
 
-      <div className="settings__save" role="region" aria-label="保存设置">
-        <span className="settings__savenote" aria-live="polite">
-          {dirty ? `未保存：${dirtyLabels.join('、')}` : '所有改动已保存'}
-        </span>
-        {dirty && (
-          <button type="button" className="btn btn--subtle btn--sm" onClick={discard} disabled={save.isPending}>
-            放弃
-          </button>
+      <AnimatePresence>
+        {(dirty || save.isPending || saved) && (
+          <motion.div
+            className="settings__save"
+            role="region"
+            aria-label="保存设置"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16, transition: EXIT.menu }}
+            transition={SPRING.menu}
+          >
+            <span className="settings__savenote" aria-live="polite">
+              {dirty ? `未保存：${dirtyLabels.join('、')}` : '已保存'}
+            </span>
+            {dirty && (
+              <>
+                <button type="button" className="btn btn--subtle btn--sm" onClick={discard} disabled={save.isPending}>
+                  放弃
+                </button>
+                <button type="button" className="btn btn--primary" onClick={doSave} disabled={!canSave}>
+                  {save.isPending ? '保存中…' : '保存'}
+                </button>
+              </>
+            )}
+          </motion.div>
         )}
-        <button type="button" className="btn btn--primary" onClick={doSave} disabled={!canSave}>
-          {save.isPending ? '保存中…' : '保存'}
-        </button>
-      </div>
+      </AnimatePresence>
     </div>
   )
 }

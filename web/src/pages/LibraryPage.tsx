@@ -1,66 +1,76 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import type { CollectionStatus, MikanHit } from '../api/types'
+import type { CollectionStatus, MikanHit, Work } from '../api/types'
 import { CardMedia } from '../components/CardMedia'
 import { Icon } from '../components/Icon'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
+import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
+import { COLLECTION_LABEL, seasonLabel } from '../lib/format'
 import { usePageState } from '../lib/pageMemory'
 
-type Filter = 'all' | CollectionStatus | 'favorite' | 'downloaded' | 'unwatched' | 'airing'
+type Filter = 'all' | 'ready' | Exclude<CollectionStatus, ''> | 'favorite' | 'downloaded' | 'airing'
+type Order = 'season' | 'rating' | 'name'
 
-const FILTERS: [Filter, string][] = [
-  ['all', '全部'],
-  ['doing', '在看'],
-  ['wish', '想看'],
-  ['collect', '看过'],
-  ['on_hold', '搁置'],
-  ['dropped', '抛弃'],
-  ['favorite', '♥ 最爱'],
-  ['downloaded', '已下载'],
-  ['unwatched', '有未看'],
-  ['airing', '放送中'],
+const FILTERS: { key: Filter; label: string; match: (w: Work) => boolean }[] = [
+  { key: 'all', label: '全部', match: () => true },
+  { key: 'ready', label: '能看', match: (w) => w.lights.playFile > 0 },
+  ...(['doing', 'wish', 'collect', 'on_hold', 'dropped'] as const).map((key) => ({
+    key,
+    label: COLLECTION_LABEL[key],
+    match: (w: Work) => w.collection === key,
+  })),
+  { key: 'favorite', label: '最爱', match: (w) => w.favorite },
+  { key: 'downloaded', label: '已下载', match: (w) => w.stat.downloadedMain > 0 },
+  { key: 'airing', label: '放送中', match: (w) => w.status === 'RELEASING' },
+]
+
+const ORDERS: { value: Order; label: string }[] = [
+  { value: 'season', label: '按季度' },
+  { value: 'rating', label: '按评分' },
+  { value: 'name', label: '按名字' },
 ]
 
 export function LibraryPage() {
   const navigate = useNavigate()
   const toast = useToast()
-  const [q, setQ] = usePageState('q', '')
+  const [params] = useSearchParams()
+  const [q, setQ] = usePageState('q', params.get('q') ?? '')
   const [filter, setFilter] = usePageState<Filter>('filter', 'all')
+  const [order, setOrder] = usePageState<Order>('order', 'season')
   // 停止输入一会儿再去蜜柑搜，免得每敲一个字发一次请求
   const [keyword, setKeyword] = useState(q.trim())
-  const [askMikan, setAskMikan] = usePageState('askMikan', false)
+  const [askMikan, setAskMikan] = usePageState('askMikan', params.get('mikan') === '1')
 
   useEffect(() => {
     const t = window.setTimeout(() => setKeyword(q.trim()), 400)
     return () => window.clearTimeout(t)
   }, [q])
 
-  const isCollection = ['doing', 'wish', 'collect', 'on_hold', 'dropped'].includes(filter)
   const { data, isLoading } = useQuery({
-    queryKey: ['works', q, filter],
-    queryFn: () =>
-      api.works({
-        q,
-        limit: 300,
-        collection: isCollection ? filter : undefined,
-        favorite: filter === 'favorite' ? true : undefined,
-        airing: filter === 'airing' ? true : undefined,
-      }),
+    queryKey: ['works', q.trim()],
+    queryFn: () => api.works({ q: q.trim() }),
+    placeholderData: (prev) => prev,
   })
-
-  const works = (data?.works ?? []).filter((w) => {
-    if (filter === 'downloaded') return w.stat.downloadedMain > 0
-    if (filter === 'unwatched') return w.stat.downloadedMain > w.stat.watchedMain
-    return true
-  })
+  const found = useMemo(() => data?.works ?? [], [data])
+  // 一部都没有的筛选不占位置，正选着的那个除外
+  const filters = FILTERS.map((f) => ({ ...f, count: found.filter(f.match).length })).filter(
+    (f) => f.count > 0 || f.key === 'all' || f.key === filter,
+  )
+  const groups = useMemo(() => {
+    const works = found.filter(FILTERS.find((f) => f.key === filter)!.match)
+    if (works.length === 0) return []
+    if (order === 'name') return [{ title: '', works: works.toSorted((a, b) => a.titleCn.localeCompare(b.titleCn, 'zh')) }]
+    if (order === 'rating') return [{ title: '', works: works.toSorted((a, b) => b.rating - a.rating) }]
+    return bySeason(works)
+  }, [found, filter, order])
 
   // 库里搜不到就直接搜蜜柑（下载源在蜜柑）；加入时再经蜜柑页上的 bgm 链接补海报、简介、章节
-  const localEmpty = !isLoading && works.length === 0
+  const localEmpty = !isLoading && found.length === 0
   const mikanOn = keyword !== '' && keyword === q.trim() && (localEmpty || askMikan)
   const mikan = useQuery({
     queryKey: ['mikan-search', keyword],
@@ -79,15 +89,10 @@ export function LibraryPage() {
 
   return (
     <div className="page">
-      <header className="page__head">
-        <div>
-          <h1 className="page__title">媒体库</h1>
-        </div>
-      </header>
-
-      <div className="library__filters">
+      <header className="page__head library__head">
+        <h1 className="page__title">媒体库</h1>
         <div className="library__search">
-          <Icon name="search" size={16} />
+          <Icon name="search" size={17} />
           <input
             className="input"
             type="search"
@@ -100,22 +105,38 @@ export function LibraryPage() {
             aria-label="搜索作品"
           />
         </div>
-        <Pills label="筛选" items={FILTERS.map(([key, label]) => ({ key, label }))} value={filter} onChange={setFilter} />
-      </div>
+      </header>
 
-      {isLoading && <div className="skeleton" style={{ height: 240 }} />}
-
-      {localEmpty && !q.trim() && (
-        <div className="empty">
-          <p className="empty__title">没有匹配的作品</p>
+      {!localEmpty && (
+        <div className="library__filters">
+          <Pills label="筛选" items={filters} value={filter} onChange={setFilter} />
+          <Select value={order} onChange={setOrder} options={ORDERS} aria-label="排序" />
         </div>
       )}
 
-      <div className="library__grid">
-        {works.map((w) => (
-          <WorkCard key={w.id} work={w} showWeekday />
-        ))}
-      </div>
+      {isLoading && <div className="skeleton" style={{ height: 240 }} />}
+
+      {!isLoading && !q.trim() && groups.length === 0 && (
+        <div className="empty">
+          <p className="empty__title">{found.length === 0 ? '媒体库还是空的' : '没有这样的番'}</p>
+        </div>
+      )}
+
+      {groups.map((g) => (
+        <section key={g.title} className="library__group" aria-label={g.title || '全部作品'}>
+          {g.title && (
+            <h2 className="section__title">
+              {g.title}
+              <span className="section__count num">{g.works.length}</span>
+            </h2>
+          )}
+          <div className="library__grid">
+            {g.works.map((w) => (
+              <WorkCard key={w.id} work={w} note={g.title ? (w.rating > 0 ? `★ ${w.rating.toFixed(1)}` : '') : undefined} />
+            ))}
+          </div>
+        </section>
+      ))}
 
       {q.trim() && !localEmpty && !askMikan && (
         <div className="remote__ask">
@@ -176,4 +197,20 @@ export function LibraryPage() {
       )}
     </div>
   )
+}
+
+const SEASONS = ['', 'WINTER', 'SPRING', 'SUMMER', 'FALL']
+
+/** 按季度分段，新的在前；没开播的和不知道季度的放最后 */
+function bySeason(works: Work[]) {
+  const groups = new Map<number, { title: string; works: Work[] }>()
+  for (const w of works) {
+    const season = seasonLabel(w.season, w.year)
+    const soon = w.status === 'NOT_YET_RELEASED'
+    const rank = soon ? 0 : season ? w.year * 10 + SEASONS.indexOf(w.season) : -1
+    const group = groups.get(rank)
+    if (group) group.works.push(w)
+    else groups.set(rank, { title: soon ? '未开播' : season || '季度未知', works: [w] })
+  }
+  return [...groups].sort(([a], [b]) => b - a).map(([, g]) => g)
 }

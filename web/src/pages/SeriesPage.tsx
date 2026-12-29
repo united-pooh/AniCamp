@@ -3,11 +3,15 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { WithCollectionMenu } from '../components/CollectionMenu'
+import { Icon } from '../components/Icon'
+import { Lights } from '../components/Lights'
 import { Poster } from '../components/Poster'
 import { Select } from '../components/Select'
 import { SeriesBatchSheet } from '../components/SeriesBatchSheet'
 import { useToast } from '../components/Toast'
-import { COLLECTION_LABEL, formatDateFull, pct, seasonLabel } from '../lib/format'
+import { ambientStyle, useAmbient } from '../lib/ambient'
+import { COLLECTION_LABEL, epNumber, formatDateFull, seasonLabel } from '../lib/format'
 import { seriesQuery } from '../lib/pageQueries'
 
 export function SeriesPage() {
@@ -20,6 +24,8 @@ export function SeriesPage() {
     ...seriesQuery(seriesId),
     enabled: Number.isFinite(seriesId) && seriesId > 0,
   })
+
+  const color = useAmbient(data?.works[0]?.coverUrl)
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['series'] })
@@ -95,15 +101,16 @@ export function SeriesPage() {
 
   if (isLoading || !data) {
     return (
-      <div className="page">
-        <div className="skeleton" style={{ height: 220 }} />
+      <div className="work">
+        <section className="work__hero">
+          <div className="work__cover skeleton" data-zoom-hero="" />
+        </section>
       </div>
     )
   }
 
-  const first = data.works[0]
-  const lastWork = data.works.find((w) => w.id === data.progress.lastWorkId)
-  const lastEp = data.progress.lastEpisodeId
+  const next = data.works.find((w) => w.id === data.progress.lastWorkId && w.lights.playFile) ?? data.works.find((w) => w.lights.playFile)
+  const banner = data.works.find((w) => w.bannerUrl)?.bannerUrl
   const allDoing = data.works.every((w) => w.collection === 'doing')
   const startEdit = () => {
     setName(data.name)
@@ -122,59 +129,54 @@ export function SeriesPage() {
   const byId = new Map(data.works.map((w) => [w.id, w]))
 
   return (
-    <div>
-      <section className="series-hero" data-zoom-hero={first?.bannerUrl ? `series-${seriesId}` : undefined}>
-        <div className="series-hero__bg" aria-hidden>
-          {first?.bannerUrl && <img src={img(first.bannerUrl)} alt="" />}
-        </div>
-        <div className="series-hero__scrim" aria-hidden />
-        <div className="series-hero__body">
-          <span className="eyebrow">系列</span>
-          <h1 className="series-hero__title">{data.name}</h1>
-          <div className="series-hero__stats">
-            <span>{data.works.length} 部作品</span>
-            <span>·</span>
-            <span>
-              已看 {data.progress.watchedEpisodes} / {data.progress.totalEpisodes} 话
-            </span>
-            <span>·</span>
-            <span>已下载 {data.progress.downloadedEpisodes} 话</span>
+    <div className="work" style={ambientStyle(color)}>
+      <section className={`work__hero ${banner ? 'work__hero--banner' : ''}`}>
+        {banner && (
+          <div className="work__art" aria-hidden>
+            <img src={img(banner)} alt="" />
           </div>
-
-          {lastWork && lastEp > 0 && (
-            <p className="dim" style={{ fontSize: 14 }}>
-              上次看到《{lastWork.titleCn}》
-              {data.progress.lastDurationSec > 0 &&
-                ` · ${Math.round(pct(data.progress.lastPositionSec, data.progress.lastDurationSec))}%`}
-            </p>
-          )}
-
+        )}
+        <div className="work__cover" data-zoom-hero={`series-${seriesId}`}>
+          <Poster src={data.works[0]?.coverUrl} title={data.name} accent={data.works[0]?.accentColor} ratio="poster" eager />
+        </div>
+        <div className="work__body">
+          <h1 className="work__title display">{data.name}</h1>
+          <p className="work__meta">
+            <span>{data.works.length} 部</span>
+            <span>
+              看过 {data.progress.watchedEpisodes} / {data.progress.totalEpisodes} 话
+            </span>
+            {data.progress.downloadedEpisodes > 0 && <span>已下载 {data.progress.downloadedEpisodes} 话</span>}
+          </p>
           <div className="work__actions">
+            {next && (
+              <Link className="btn btn--play btn--lg" to={`/play/${next.lights.playFile}`}>
+                <Icon name="play" size={16} />
+                播放{next.titleCn === data.name ? '' : `《${next.titleCn}》`}第 {epNumber(next.lights.playEp)} 话
+              </Link>
+            )}
             <button
               type="button"
-              className="btn btn--primary"
+              className={`btn btn--lg ${next || allDoing ? 'btn--ghost' : 'btn--primary'}`}
               onClick={() => doingAll.mutate(!allDoing)}
               disabled={doingAll.isPending}
             >
-              {allDoing ? '整系列取消在看' : '整系列设为在看'}
+              <Icon name={allDoing ? 'check' : 'plus'} size={16} />
+              {allDoing ? '都在看' : '全部在看'}
             </button>
-            <button type="button" className="btn btn--ghost" onClick={() => setBatchOpen(true)}>
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => setBatchOpen(true)}>
+              <Icon name="tasks" size={17} />
               批量下载
             </button>
-            <button type="button" className="btn btn--ghost" onClick={() => (editing ? setEditing(false) : startEdit())}>
-              {editing ? '取消编辑' : '编辑系列'}
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => (editing ? setEditing(false) : startEdit())}>
+              {editing ? '取消编辑' : '编辑'}
             </button>
-            {lastWork && (
-              <Link className="btn btn--ghost" to={`/works/${lastWork.id}`}>
-                跳到上次那部
-              </Link>
-            )}
           </div>
         </div>
       </section>
 
       {editing && (
-        <section className="card series-edit" aria-label="编辑系列">
+        <section className="card work__section series-edit" aria-label="编辑系列">
           <div className="field">
             <label className="field__label" htmlFor="series-name">
               系列名
@@ -206,7 +208,7 @@ export function SeriesPage() {
                     {i + 1}. {w.titleCn}
                   </span>
                   <button type="button" className="btn btn--subtle btn--sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="上移">
-                    ↑
+                    <Icon name="arrow-up" size={15} />
                   </button>
                   <button
                     type="button"
@@ -215,7 +217,7 @@ export function SeriesPage() {
                     disabled={i === order.length - 1}
                     aria-label="下移"
                   >
-                    ↓
+                    <Icon name="arrow-down" size={15} />
                   </button>
                   <button type="button" className="btn btn--subtle btn--sm" onClick={() => removeWork.mutate(wid)}>
                     移出
@@ -256,51 +258,48 @@ export function SeriesPage() {
 
       <SeriesBatchSheet series={data} open={batchOpen} onClose={() => setBatchOpen(false)} />
 
-      <section className="timeline" aria-label="系列时间线">
-        {data.works.map((w, i) => (
-          <div
-            key={w.id}
-            className={`timeline__item ${w.id === data.progress.lastWorkId ? 'timeline__item--current' : ''}`}
-          >
-            <span className="timeline__dot" aria-hidden />
-            <Link className="timeline__card" to={`/works/${w.id}`}>
-              {/* 系列没有横幅时，点进来的海报落在第一部上 */}
-              <div
-                className="timeline__poster"
-                data-zoom={`work-${w.id}`}
-                data-zoom-hero={i === 0 && !w.bannerUrl ? `series-${seriesId}` : undefined}
-              >
-                <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" eager={i === 0} />
-              </div>
-              <div className="timeline__body">
-                <span className="eyebrow">
-                  {i === 0 ? '最早' : i === data.works.length - 1 ? '最新' : `第 ${i + 1} 部`}
-                </span>
-                <span className="timeline__title">{w.titleCn}</span>
-                <div className="timeline__meta">
-                  <span>{formatDateFull(w.airDate) || seasonLabel(w.season, w.year)}</span>
-                  <span>{w.stat.totalMain} 话</span>
-                  <span>已下载 {w.stat.downloadedMain}</span>
-                  <span>已看 {w.stat.watchedMain}</span>
-                  {w.collection && <span className="chip chip--pref">{COLLECTION_LABEL[w.collection]}</span>}
-                </div>
-                <div className="meter" style={{ maxWidth: 260 }}>
-                  <span
-                    className="meter__fill"
-                    style={{ width: `${pct(w.stat.watchedMain, w.stat.totalMain)}%` }}
-                  />
-                </div>
-                {w.stat.lastEpisodeId > 0 && (
-                  <span className="dim" style={{ fontSize: 12.5 }}>
-                    上次看到这一部 ·{' '}
-                    {Math.round(pct(w.stat.lastPositionSec, w.stat.lastDurationSec))}%
+      <ul className="work__section rows" aria-label="系列里的作品">
+        {data.works.map((w) => (
+          <li key={w.id} className="row">
+            <WithCollectionMenu work={w}>
+              <article className="row__body">
+                <Link className="row__link" to={`/works/${w.id}`} aria-label={w.titleCn}>
+                  <span className="row__cover" data-zoom={`work-${w.id}`}>
+                    <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} />
                   </span>
-                )}
-              </div>
-            </Link>
-          </div>
+                  <span className="row__text">
+                    <span className="row__title">
+                      <span className="clamp-1">{w.titleCn}</span>
+                    </span>
+                    <span className="row__status clamp-1">
+                      {[
+                        seasonLabel(w.season, w.year) || formatDateFull(w.airDate),
+                        w.stat.totalMain > 0 && `${w.stat.totalMain} 话`,
+                        w.collection && COLLECTION_LABEL[w.collection],
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                  <Lights lights={w.lights} />
+                </Link>
+                <span className="row__action">
+                  {w.lights.playFile > 0 && (
+                    <Link
+                      className="playbtn"
+                      to={`/play/${w.lights.playFile}`}
+                      aria-label={`播放 ${w.titleCn} 第 ${epNumber(w.lights.playEp)} 话`}
+                    >
+                      <Icon name="play" size={13} />
+                      <span className="num">{epNumber(w.lights.playEp)}</span>
+                    </Link>
+                  )}
+                </span>
+              </article>
+            </WithCollectionMenu>
+          </li>
         ))}
-      </section>
+      </ul>
     </div>
   )
 }

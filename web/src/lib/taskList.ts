@@ -47,6 +47,17 @@ export function sortTasks<T extends Pick<Task, 'id' | 'progress'>>(tasks: T[], s
   }
 }
 
+/** 同一部番的任务收在一起；番的先后按各自排在最前的那个任务 */
+export function groupByWork<T extends Pick<Task, 'workId'>>(tasks: T[]): T[][] {
+  const groups = new Map<number, T[]>()
+  for (const t of tasks) {
+    const group = groups.get(t.workId)
+    if (group) group.push(t)
+    else groups.set(t.workId, [t])
+  }
+  return [...groups.values()]
+}
+
 /** 批量操作对哪些任务有效；和服务端 tasks/bulk.go 的判断一致。 */
 export const BULK_FITS = {
   pause: ({ status }: Pick<Task, 'status'>) => status === 'waiting' || status === 'downloading',

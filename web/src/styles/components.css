@@ -19,14 +19,56 @@
 }
 
 .btn--primary {
-  background: linear-gradient(180deg, #ff8d5a, var(--accent));
+  background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: var(--shadow-glow);
 }
 
 .btn--primary:hover:not(:disabled) {
-  transform: translateY(-1px) scale(1.02);
-  box-shadow: 0 18px 46px -16px var(--accent-glow);
+  background: var(--white);
+}
+
+/* 灯色按钮只用在「现在就能看」上 */
+.btn--play {
+  background: var(--lamp);
+  color: var(--lamp-ink);
+  box-shadow: var(--shadow-lamp);
+}
+
+.btn--play:hover:not(:disabled) {
+  background: var(--lamp-hover);
+}
+
+/* 播放键自己就是进度条：看过的那一截暗下去，和灯串里看到一半的格子一样 */
+.btn--play[style] {
+  background: linear-gradient(90deg, oklch(0.75 0.14 86) calc(var(--at, 0) * 100%), var(--lamp) 0);
+}
+
+.btn--play[style]:hover {
+  background: linear-gradient(90deg, oklch(0.79 0.14 88) calc(var(--at, 0) * 100%), var(--lamp-hover) 0);
+}
+
+/* 小的播放键：三角 + 集数 */
+.playbtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 58px;
+  height: 34px;
+  padding: 0 13px 0 11px;
+  border-radius: var(--radius-pill);
+  background: var(--lamp);
+  color: var(--lamp-ink);
+  font-size: 17px;
+  line-height: 1;
+  transition:
+    background var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+
+.playbtn:hover {
+  background: var(--lamp-hover);
 }
 
 .btn--ghost {
@@ -61,6 +103,7 @@
 /* 按下反馈：按得快、松开回得慢一点 */
 .btn:active:not(:disabled),
 .icon-btn:active:not(:disabled),
+.playbtn:active,
 .rail__btn:active:not(:disabled),
 .pill:active,
 .navitem:active,
@@ -82,15 +125,14 @@
   font-size: 15.5px;
 }
 
+.btn--round {
+  width: 48px;
+  padding: 0;
+}
+
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.btn--active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .icon-btn {
@@ -111,18 +153,6 @@
 .icon-btn:hover {
   background: var(--tint-hover);
   color: var(--text);
-}
-
-.icon-btn--floating {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  background: var(--glass);
-  backdrop-filter: blur(var(--blur-sm));
-  opacity: 0;
-  transition:
-    opacity var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
 }
 
 /* ---------- 悬浮说明：data-tip 写图标的含义（和 aria-label 一致） ---------- */
@@ -174,6 +204,13 @@
 @media (hover: hover) {
   [data-tip]:hover::after {
     opacity: 1;
+  }
+}
+
+/* 触屏上看不到悬停提示，留着只会把页面撑宽 */
+@media (hover: none) {
+  [data-tip]::after {
+    display: none;
   }
 }
 
@@ -271,6 +308,75 @@
 .pill--active .pill__count {
   color: inherit;
   opacity: 0.6;
+}
+
+/* ---------- 灯串（components/Lights.tsx）：一集一格 ---------- */
+.lights {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lights .cell {
+  flex: 1 1 0;
+  min-width: 3px;
+  max-width: var(--cell-w, 9px);
+  height: 14px;
+  border-radius: var(--radius-2xs);
+}
+
+/* 长番前后还有很多集 */
+.lights__more {
+  flex: none;
+  width: 9px;
+  height: 14px;
+  background: radial-gradient(circle, var(--cell-dim) 1px, transparent 1.5px) 0 50% / 4.5px 4px repeat-x;
+}
+
+.cell {
+  box-sizing: border-box;
+}
+
+.cell--s {
+  background: var(--cell-seen);
+}
+
+.cell--r {
+  background: var(--lamp);
+  box-shadow: 0 0 9px -1px var(--lamp-glow);
+}
+
+/* 看到一半：看过的部分已经暗了，剩下的还亮着 */
+.cell--p {
+  background: linear-gradient(90deg, var(--cell-seen) calc(var(--at, 0.5) * 100%), var(--lamp) 0);
+  box-shadow: 0 0 9px -1px var(--lamp-glow);
+}
+
+.cell--d {
+  background: var(--cell-line);
+  animation: loading 1.5s ease-in-out infinite;
+}
+
+@keyframes loading {
+  50% {
+    opacity: 0.38;
+  }
+}
+
+.cell--a {
+  box-shadow: inset 0 0 0 1.5px var(--cell-line);
+}
+
+.cell--o,
+.cell--w,
+.cell--n {
+  box-shadow: inset 0 0 0 1px var(--cell-dim);
+}
+
+/* 未放送：只剩一个小点 */
+.lights .cell--f {
+  background: radial-gradient(circle, var(--cell-dim) 1.6px, transparent 2.1px);
 }
 
 /* ---------- 表单 ---------- */
@@ -523,7 +629,7 @@
   background:
     radial-gradient(120% 90% at 18% 0%, color-mix(in oklab, var(--accent-work) 58%, transparent), transparent 62%),
     radial-gradient(90% 80% at 100% 100%, color-mix(in oklab, var(--accent-work) 26%, transparent), transparent 66%),
-    linear-gradient(160deg, #1b1e27, #0f1116);
+    linear-gradient(160deg, var(--surface-3), var(--surface));
 }
 
 .poster__glyph {
@@ -557,7 +663,7 @@
 .poster__scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(13, 14, 18, 0) 42%, rgba(13, 14, 18, 0.78) 100%);
+  background: linear-gradient(180deg, transparent 60%, rgba(8, 16, 12, 0.55) 100%);
   pointer-events: none;
 }
 
@@ -585,27 +691,14 @@
   border: 1px solid var(--tint-active);
 }
 
-.badge--accent {
-  left: 10px;
-  top: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.badge--danger {
-  left: 10px;
-  top: 10px;
-  background: var(--danger-solid);
-  color: var(--white);
-}
-
-.badge--check {
-  right: 10px;
-  top: 10px;
-  width: 22px;
-  padding: 0;
-  background: var(--ok-solid);
-  color: var(--ok-ink);
+.badge--time {
+  left: 8px;
+  top: 8px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--glass-strong);
+  color: var(--on-image);
+  font-size: 16px;
 }
 
 .badge--count {
@@ -616,33 +709,6 @@
   border: 1px solid var(--tint-active);
 }
 
-/* 「在看」是状态标记，不是主操作：底色保持中性，只用一个强调色圆点 */
-.badge--follow {
-  left: 10px;
-  top: 10px;
-  background: var(--glass);
-  color: var(--on-image);
-  border: 1px solid var(--tint-active);
-}
-
-.badge--follow::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  margin-right: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-}
-
-/* 「我的追番」右上角：本组集数 */
-.badge--corner {
-  right: 8px;
-  top: 8px;
-  background: var(--glass-strong);
-  color: var(--on-image);
-  border: 1px solid var(--tint-active);
-}
-
 .badge--fav {
   right: 8px;
   bottom: 10px;
@@ -650,12 +716,6 @@
   padding: 0;
   background: var(--glass);
   color: var(--on-image);
-}
-
-.badge--inline {
-  position: static;
-  height: 20px;
-  font-size: 11px;
 }
 
 /* ---------- rail ---------- */
@@ -769,11 +829,11 @@
 }
 
 .workcard:hover .workcard__tilt,
-.workcard:focus-visible .workcard__tilt {
+.workcard__link:focus-visible .workcard__tilt {
   box-shadow: var(--shadow-card-hover);
 }
 
-.workcard:focus-visible .workcard__tilt {
+.workcard__link:focus-visible .workcard__tilt {
   scale: var(--scale-hover);
 }
 
@@ -784,6 +844,44 @@
   padding: 10px 2px 0;
 }
 
+.workcard__link {
+  display: block;
+}
+
+/* 卡片窄，28 集也要放得下 */
+.workcard__meta .lights {
+  gap: 1.5px;
+  margin-top: 6px;
+}
+
+.workcard__meta .cell {
+  min-width: 2px;
+  height: 9px;
+}
+
+.workcard__meta .lights__more {
+  width: 5px;
+  height: 9px;
+}
+
+/* 播放键浮在海报右下角，不跟着海报倾斜 */
+.workcard__over {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  aspect-ratio: 2 / 3;
+  padding: var(--space-2);
+  pointer-events: none;
+}
+
+.workcard__over .playbtn {
+  pointer-events: auto;
+  box-shadow: var(--shadow-card);
+}
+
 .workcard__title {
   font-size: 14px;
   font-weight: 600;
@@ -791,182 +889,8 @@
 }
 
 .workcard__sub {
-  font-size: 12.5px;
-}
-
-.workcard__bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--tint-active);
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
-  overflow: hidden;
-  z-index: 2;
-}
-
-.workcard__fill {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-}
-
-/* ---------- 剧集卡 ---------- */
-.epcard {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.epcard__media {
-  position: relative;
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  transition:
-    transform var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
-}
-
-.epcard:hover .epcard__media,
-.epcard:focus-within .epcard__media {
-  transform: scale(1.05);
-}
-
-.epcard:hover .poster img {
-  transform: scale(1.04);
-}
-
-.epcard:hover .icon-btn--floating,
-.epcard:focus-within .icon-btn--floating {
-  opacity: 1;
-}
-
-.epcard__hit {
-  display: block;
-  width: 100%;
-  position: relative;
-  border-radius: var(--radius-card);
-  overflow: hidden;
-}
-
-.epcard__hit:disabled {
-  cursor: default;
-}
-
-.epcard--missing .poster img {
-  filter: brightness(0.42) saturate(0.55);
-}
-
-.epcard--locked .poster img {
-  filter: brightness(0.28) saturate(0.25);
-}
-
-.epcard--downloading .poster img {
-  filter: brightness(0.62) saturate(0.75);
-}
-
-.epcard__num {
-  position: absolute;
-  left: 12px;
-  bottom: 14px;
-  z-index: 1;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--on-image);
-  text-shadow: var(--shadow-text);
-}
-
-/* 浮在封面里、不贴边：贴着底边的话两端会被卡片圆角切掉，刚开始看的那一点几乎看不见 */
-.epcard__bar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--tint-strong);
-  z-index: 2;
-}
-
-.epcard__fill {
-  display: block;
-  height: 100%;
-  min-width: 4px;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  transition: width var(--dur-slow) var(--ease);
-}
-
-.epcard__fill--dl {
-  background: linear-gradient(90deg, #ffb547, #ffd88a);
-}
-
-.epcard__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.epcard__link {
-  display: block;
-  border-radius: var(--radius-xs);
-}
-
-.epcard__link:hover .epcard__title {
-  text-decoration: underline;
-}
-
-.epcard__line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.epcard__label {
-  flex: none;
-  font-size: 12px;
   color: var(--text-dim);
-}
-
-.epcard__title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.epcard__sub {
   font-size: 12.5px;
-}
-
-.epcard__orig {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-
-.epcard__summary {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  line-height: 1.5;
-  color: var(--text-faint);
-}
-
-.epcard--highlight .epcard__media {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    var(--shadow-glow);
-}
-
-.epcard__menu {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: var(--z-rail);
-}
-
-.epcard--compact .epcard__num {
-  font-size: 20px;
 }
 
 /* ---------- 菜单 ---------- */
@@ -1036,6 +960,12 @@
 .menu__item--active {
   color: var(--accent);
   font-weight: 650;
+}
+
+.menu__label {
+  padding: 6px 12px 8px;
+  color: var(--text-dim);
+  font-size: var(--text-sm);
 }
 
 .menu__sep {
@@ -1245,12 +1175,8 @@
   display: block;
   height: 100%;
   border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   transition: width var(--dur-slow) var(--ease);
-}
-
-.meter__fill--dl {
-  background: linear-gradient(90deg, #ffb547, #ffd88a);
 }
 
 /* ---------- 媒体规格（剧集详情页 / 播放信息共用） ---------- */
@@ -1555,5 +1481,158 @@
     left: 0;
     width: auto;
     border-left: 0;
+  }
+}
+
+/* ---------- 一部番一行：海报、标题、灯串、一个动作 ---------- */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  border-radius: var(--radius-card);
+}
+
+/* 分隔线画在两行之间；指到哪行，上下两条都收起来 */
+.row + .row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 68px;
+  height: 1px;
+  background: var(--line);
+}
+
+.row__body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0 calc(-1 * var(--space-3));
+  padding-right: var(--space-3);
+  border-radius: var(--radius-card);
+  transition: background var(--dur) var(--ease);
+}
+
+.row__body:hover {
+  background: var(--tint-subtle);
+}
+
+.row__link {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: 9px 0 9px var(--space-3);
+  border-radius: inherit;
+}
+
+.row__cover .poster {
+  border-radius: var(--radius-xs);
+}
+
+.row__cover .poster__scrim {
+  display: none;
+}
+
+/* 每部番的第 N 集都在同一列上，竖着看也对得齐 */
+.row__link .lights {
+  --cell-w: 14px;
+  gap: 4px;
+}
+
+.row__link .cell,
+.row__link .lights__more {
+  height: 20px;
+}
+
+.row__text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.row__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+
+.row__new {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.row__status {
+  color: var(--text-dim);
+  font-size: 13.5px;
+}
+
+.row--soon .row__title,
+.row--done .row__title {
+  color: var(--text-dim);
+}
+
+.row__action {
+  flex: none;
+  width: 116px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.row__when {
+  color: var(--text-dim);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .row__link {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 6px var(--space-3);
+  }
+
+  .row__cover {
+    grid-row: 1 / 3;
+  }
+
+  .row__text {
+    align-self: end;
+  }
+
+  .row__link .lights {
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .row__link .lights {
+    --cell-w: 9px;
+    gap: 3px;
+  }
+
+  .row__link .cell,
+  .row__link .lights__more {
+    height: 11px;
+  }
+
+  .row__body {
+    gap: var(--space-3);
+  }
+
+  .row__action {
+    width: auto;
+    max-width: 104px;
   }
 }

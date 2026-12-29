@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { api } from '../api/client'
 import type { Downloaders, ProbeResult, Proxy, Settings, SetupStep } from '../api/types'
 import { Pills } from '../components/Pills'
+import { Logo } from '../components/Logo'
 import { useAuth } from '../lib/auth'
 import { PAGE_RISE } from '../lib/motion'
 
@@ -28,7 +29,7 @@ export function SetupPage() {
         transition={PAGE_RISE}
       >
         <div className="auth__brand">
-          <span className="brand__mark" aria-hidden />
+          <Logo size={34} />
           <h1 className="auth__title">{STEPS[index].title}</h1>
           <span className="auth__step mono" aria-label={`第 ${index + 1} 步，共 ${STEPS.length} 步`}>
             {index + 1} / {STEPS.length}

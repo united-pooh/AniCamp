@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { Logo } from '../components/Logo'
 import { useAuth } from '../lib/auth'
 
 export function LoginPage() {
@@ -30,7 +31,7 @@ export function LoginPage() {
     <div className="auth">
       <div className="auth__card">
         <div className="auth__brand">
-          <span className="brand__mark" aria-hidden />
+          <Logo size={34} />
           <span className="auth__title">登录 AniCamp</span>
         </div>
 

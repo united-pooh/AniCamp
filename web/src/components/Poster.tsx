@@ -18,6 +18,8 @@ type Props = {
   fallbackBackdrop?: boolean
   /** 页面过渡的落点：图片立刻解码，飞过来时不会先空一下 */
   eager?: boolean
+  /** 没有图时放什么，默认是标题 */
+  blank?: React.ReactNode
   children?: React.ReactNode
 }
 
@@ -36,6 +38,7 @@ export function Poster({
   fallbackSrc,
   fallbackBackdrop = false,
   eager = false,
+  blank,
   children,
 }: Props) {
   const [failures, setFailures] = useState(0)
@@ -68,8 +71,12 @@ export function Poster({
         />
       ) : (
         <div className="poster__fallback" aria-hidden>
-          <span className="poster__glyph">{title.slice(0, 1)}</span>
-          <span className="poster__name">{title}</span>
+          {blank ?? (
+            <>
+              <span className="poster__glyph">{title.slice(0, 1)}</span>
+              <span className="poster__name">{title}</span>
+            </>
+          )}
         </div>
       )}
       <div className="poster__scrim" aria-hidden />

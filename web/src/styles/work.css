@@ -1,0 +1,535 @@
+/* ---------- 作品页 ---------- */
+.work {
+  position: relative;
+  padding-bottom: var(--space-14);
+  transition: --ambient var(--dur-slow) var(--ease);
+}
+
+.work__hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-8);
+  padding: var(--space-14) var(--gutter) var(--space-8);
+  isolation: isolate;
+}
+
+.work__hero--banner {
+  padding-top: clamp(120px, 20vh, 220px);
+}
+
+/* 氛围色比首屏再往下漫一截，和剧集接上 */
+.work__hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -120px;
+  z-index: -2;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--ambient) 62%, var(--bg)), color-mix(in oklab, var(--ambient) 26%, var(--bg)));
+  mask-image: linear-gradient(#000 20%, transparent);
+  pointer-events: none;
+}
+
+.work__art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.7) 50%, #000), linear-gradient(#000 40%, transparent 96%);
+  mask-composite: intersect;
+}
+
+.work__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 28%;
+}
+
+.work__cover {
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-pop);
+}
+
+.work__cover.skeleton {
+  aspect-ratio: 2 / 3;
+}
+
+.work__cover .poster__scrim {
+  display: none;
+}
+
+.work__body {
+  min-width: 0;
+}
+
+.work__title {
+  max-width: 22em;
+  font-size: var(--text-title);
+  text-shadow: var(--shadow-text);
+}
+
+.work__orig {
+  margin-top: var(--space-1);
+  color: var(--text-soft);
+  font-size: var(--text-md);
+}
+
+.work__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin-top: var(--space-4);
+  color: var(--text-soft);
+  font-size: var(--text-base);
+}
+
+.work__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.work__section {
+  position: relative;
+  margin: var(--space-10) var(--gutter) 0;
+}
+
+.work__hero + .work__section {
+  margin-top: 0;
+}
+
+.work__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.work__filters .select {
+  width: auto;
+  min-width: 132px;
+}
+
+.work__busy {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+/* ---------- 整部的灯串：点哪格跳到哪集 ---------- */
+.epmap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: var(--space-6);
+}
+
+.epmap .cell {
+  width: 44px;
+  height: 36px;
+  border-radius: var(--radius-xs);
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.epmap .cell:hover {
+  transform: translateY(-2px);
+}
+
+.epmap .cell--s {
+  color: var(--text-soft);
+}
+
+.epmap .cell--r {
+  color: var(--lamp-ink);
+}
+
+/* 底色左暗右亮，数字跟着在同一处换色，两边都看得清 */
+.epmap .cell--p {
+  color: transparent;
+  background:
+    linear-gradient(90deg, var(--text) calc(var(--at, 0.5) * 100%), var(--lamp-ink) 0) text,
+    linear-gradient(90deg, var(--cell-seen) calc(var(--at, 0.5) * 100%), var(--lamp) 0);
+}
+
+.epmap .cell--d {
+  color: var(--accent-ink);
+}
+
+.epmap .cell--a {
+  color: var(--text);
+}
+
+.epmap .cell--f {
+  color: var(--text-faint);
+}
+
+.epmap--mini {
+  gap: 3px;
+}
+
+.epmap--mini .cell {
+  width: 11px;
+  height: 15px;
+  border-radius: var(--radius-2xs);
+}
+
+.epmap--mini .cell--f {
+  background: radial-gradient(circle, var(--cell-dim) 1.6px, transparent 2.1px);
+}
+
+/* ---------- 剧集 ---------- */
+.eplist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-2) var(--space-5);
+}
+
+.epcard {
+  position: relative;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  scroll-margin: 120px;
+  transition: background var(--dur) var(--ease);
+}
+
+.epcard:hover {
+  background: var(--tint-subtle);
+}
+
+.epcard--highlight {
+  background: var(--tint);
+}
+
+.epcard__hit {
+  display: block;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.epcard__hit:disabled {
+  cursor: default;
+}
+
+.epcard__hit .poster {
+  border-radius: inherit;
+}
+
+.epcard__hit .poster__scrim {
+  display: none;
+}
+
+/* 没有剧照：只写集数，不拿整部的海报充数 */
+.epcard .poster__fallback {
+  background: color-mix(in oklab, var(--ambient) 34%, var(--surface-2));
+}
+
+.epcard__plate {
+  color: var(--text-soft);
+  font-size: 34px;
+  line-height: 1;
+}
+
+.epcard--locked .poster__fallback {
+  background: var(--surface);
+}
+
+.epcard--locked .epcard__plate {
+  color: var(--text-faint);
+}
+
+.epcard--watched .poster {
+  opacity: 0.55;
+}
+
+.epcard--watched:hover .poster {
+  opacity: 1;
+}
+
+.epcard__play {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lamp);
+  color: var(--lamp-ink);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--dur) var(--ease);
+}
+
+.epcard__hit .badge--count {
+  inset: 6px 6px auto auto;
+}
+
+.epcard__play .icon {
+  translate: 1px 0;
+}
+
+.epcard__hit:hover .epcard__play {
+  transform: scale(1.12);
+}
+
+/* 看过的还能重看，但不再亮灯 */
+.epcard--watched .epcard__play {
+  background: var(--glass-strong);
+  color: var(--on-image);
+}
+
+.epcard__bar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: 4px;
+  background: var(--glass);
+}
+
+.epcard__fill {
+  display: block;
+  height: 100%;
+  background: var(--lamp);
+}
+
+.epcard__fill--dl {
+  background: var(--accent);
+}
+
+.epcard__meta {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  border-radius: var(--radius-xs);
+}
+
+.epcard__title {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+
+.epcard__num {
+  flex: none;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.epcard__sub {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.epcard--watched .epcard__title,
+.epcard--locked .epcard__title {
+  color: var(--text-dim);
+}
+
+.epcard--failed .epcard__sub {
+  color: var(--danger-text);
+}
+
+.epcard__side {
+  display: flex;
+}
+
+.epcard__get {
+  color: var(--text);
+}
+
+.epcard__more {
+  opacity: 0;
+}
+
+.epcard:hover .epcard__more,
+.epcard:focus-within .epcard__more,
+.epcard__more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .epcard__more {
+    opacity: 1;
+  }
+}
+
+/* ---------- 同系列的其它作品 ---------- */
+.siblings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: var(--space-2);
+}
+
+.sibling {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-card);
+  transition: background var(--dur) var(--ease);
+}
+
+.sibling:hover {
+  background: var(--tint-subtle);
+}
+
+.sibling[aria-current] {
+  background: var(--tint);
+}
+
+.sibling__cover {
+  flex: none;
+  width: 52px;
+}
+
+.sibling__cover .poster {
+  border-radius: var(--radius-xs);
+}
+
+.sibling__cover .poster__scrim {
+  display: none;
+}
+
+.sibling__text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.sibling__title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sibling__sub {
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+}
+
+.sibling .cell,
+.sibling .lights__more {
+  height: 9px;
+}
+
+/* ---------- 介绍 ---------- */
+.about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: start;
+  gap: var(--space-8) var(--space-14);
+}
+
+.about .tagrow {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 860px) {
+  .work__hero,
+  .work__hero--banner {
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: end;
+    gap: var(--space-4);
+    padding: var(--space-10) var(--gutter) var(--space-5);
+  }
+
+  .work__hero--banner {
+    padding-top: 150px;
+  }
+
+  .work__hero .work__actions {
+    margin-top: var(--space-4);
+  }
+
+  /* 按钮单独占一整行：文字区和封面并排，下面是操作 */
+  .work__body {
+    display: contents;
+  }
+
+  .work__title,
+  .work__orig,
+  .work__meta {
+    grid-column: 2;
+  }
+
+  .work__cover {
+    grid-row: 1 / 4;
+  }
+
+  .work__hero {
+    grid-template-rows: 1fr auto auto;
+    row-gap: 0;
+  }
+
+  .work__title {
+    align-self: end;
+    font-size: 26px;
+  }
+
+  .work__orig {
+    font-size: var(--text-sm);
+  }
+
+  .work__meta {
+    gap: 2px var(--space-3);
+    margin-top: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .work__actions {
+    grid-column: 1 / -1;
+    gap: var(--space-2);
+  }
+
+  /* 播放单独一整行，拇指好按 */
+  .work__actions > .btn:first-child:not(.btn--round) {
+    flex: 1 1 100%;
+  }
+
+  .work__actions .statusbtn {
+    flex: 1;
+  }
+
+  .work__actions .statusbtn__main {
+    flex: 1;
+  }
+
+  .epmap .cell {
+    width: calc((100% - 7 * 5px) / 8);
+    height: 34px;
+  }
+
+  .epmap--mini .cell {
+    width: 7px;
+    height: 10px;
+  }
+
+  .epmap--mini {
+    gap: 2px;
+  }
+
+  .epcard {
+    grid-template-columns: 124px minmax(0, 1fr) auto;
+  }
+
+  .about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

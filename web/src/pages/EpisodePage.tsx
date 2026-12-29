@@ -1,21 +1,25 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { EpisodeDetail, FileVersion, SkipSegment, Task } from '../api/types'
 import { Collapse } from '../components/Collapse'
+import { Icon } from '../components/Icon'
 import { MediaSpec } from '../components/MediaSpec'
 import { MetadataDialogs } from '../components/MetadataDialogs'
 import type { MetadataAction } from '../components/MetadataDialogs'
+import { PortalMenu } from '../components/PortalMenu'
 import { Poster } from '../components/Poster'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
 import { VersionsSheet } from '../components/VersionsSheet'
-import { wideArt } from '../lib/art'
+import { ambientStyle, useAmbient } from '../lib/ambient'
 import { episodeQuery, workQuery } from '../lib/pageQueries'
 import { keepsVideo } from '../lib/playback'
 import {
   epLabel,
+  epNumber,
   episodeSubtitle,
   episodeTitle,
   formatAir,
@@ -68,7 +72,8 @@ function FileCard({ f, onPlay }: { f: FileVersion; onPlay: () => void }) {
           {rel?.source && <span className="chip">{rel.source}</span>}
           {rel?.lang && <span className="chip">{langLabel(rel.lang)}</span>}
         </div>
-        <button type="button" className="btn btn--primary btn--sm" onClick={onPlay}>
+        <button type="button" className="playbtn" onClick={onPlay}>
+          <Icon name="play" size={13} />
           播放
         </button>
       </div>
@@ -105,6 +110,8 @@ export function EpisodePage() {
   const [pickOpen, setPickOpen] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [dialog, setDialog] = useState<MetadataAction | null>(null)
+  const [more, setMore] = useState(false)
+  const moreRef = useRef<HTMLButtonElement>(null)
 
   const { data, error } = useQuery({
     ...episodeQuery(epId),
@@ -112,6 +119,7 @@ export function EpisodePage() {
     refetchInterval: (q) => (q.state.data?.tasks.some((t) => t.status === 'downloading' || t.status === 'waiting') ? 3000 : false),
   })
   const workId = data?.work.id
+  const color = useAmbient(data?.work.coverUrl)
   const { data: workDetail } = useQuery({
     ...workQuery(workId as number),
     enabled: versionsOpen && !!workId,
@@ -164,7 +172,6 @@ export function EpisodePage() {
   const { episode, work, files, subtitles, tasks, prev, next } = data as EpisodeDetail
   const label = epLabel(episode.type, episode.epNo)
   const sub = episodeSubtitle(episode)
-  const art = wideArt(work.bannerUrl, work.coverUrl)
   const progress = episode.progress
   const watched = Boolean(progress?.finished)
   const watchPct = progress ? pct(progress.positionSec, progress.durationSec) : 0
@@ -172,110 +179,115 @@ export function EpisodePage() {
   const active = tasks.some((t) => t.status === 'downloading' || t.status === 'waiting')
 
   return (
-    <div className="page epdetail">
-      <nav className="epdetail__nav" aria-label="剧集导航">
-        <Link className="epdetail__back" to={`/works/${work.id}`}>
-          ‹ {work.titleCn}
-        </Link>
-        <span className="epdetail__pn">
-          {prev ? (
-            <Link to={`/episodes/${prev.id}`} className="btn btn--subtle btn--sm">
-              ‹ 上一集
-            </Link>
-          ) : null}
-          {next ? (
-            <Link to={`/episodes/${next.id}`} className="btn btn--subtle btn--sm">
-              下一集 ›
-            </Link>
-          ) : null}
-        </span>
-      </nav>
-
+    <div className="page epdetail" style={ambientStyle(color)}>
       <header className="epdetail__hero">
         <div className="epdetail__still" data-zoom-hero={`ep-${epId}`}>
           <Poster
             src={episode.coverUrl || undefined}
-            fallbackSrc={art.src}
-            fallbackBackdrop={art.backdrop}
             title={work.titleCn}
             accent={work.accentColor}
             ratio="wide"
-            focus={Math.round(episode.sort * 13)}
+            eager
+            blank={<span className="epcard__plate num">{episode.type === 0 ? epNumber(episode.epNo) : label}</span>}
           />
         </div>
         <div className="epdetail__info">
-          <span className="epdetail__label mono">{label}</span>
-          <h1 className="page__title">{episodeTitle(episode)}</h1>
-          {sub && <p className="page__sub">{sub}</p>}
-          <div className="epdetail__chips">
-            <span className="chip">首播 {formatAir(episode.airAt, episode.airDate) || '未知'}</span>
-            {episode.durationSec > 0 && <span className="chip">时长 {formatDuration(episode.durationSec)}</span>}
-            {!episode.aired && files.length === 0 && <span className="chip">未放送</span>}
-            {watched && <span className="chip chip--ok">已看</span>}
-            {!watched && watchPct > 0 && <span className="chip">看到 {Math.round(watchPct)}%</span>}
-            {active && <span className="chip chip--pref">下载中</span>}
-          </div>
-          <div className="epdetail__actions">
+          <nav className="epdetail__nav" aria-label="剧集导航">
+            <Link className="epdetail__back" to={`/works/${work.id}`}>
+              {work.titleCn}
+            </Link>
+            {prev && (
+              <Link to={`/episodes/${prev.id}`} className="icon-btn" aria-label="上一集" data-tip="上一集">
+                <Icon name="chevron-left" size={18} />
+              </Link>
+            )}
+            {next && (
+              <Link to={`/episodes/${next.id}`} className="icon-btn" aria-label="下一集" data-tip="下一集">
+                <Icon name="chevron-right" size={18} />
+              </Link>
+            )}
+          </nav>
+          <h1 className="epdetail__title">
+            <span className="num">{episode.type === 0 ? epNumber(episode.epNo) : label}</span>
+            {episodeTitle(episode)}
+          </h1>
+          {sub && <p className="work__orig">{sub}</p>}
+          <p className="work__meta">
+            {[
+              formatAir(episode.airAt, episode.airDate) || '放送日未知',
+              episode.durationSec > 0 && formatDuration(episode.durationSec),
+              !episode.aired && files.length === 0 && '未放送',
+              watched ? '看过' : watchPct > 0 && progress && `剩 ${formatDuration(progress.durationSec - progress.positionSec)}`,
+              active && '下载中',
+            ]
+              .filter(Boolean)
+              .map((t) => (
+                <span key={String(t)}>{t}</span>
+              ))}
+          </p>
+          <div className="work__actions">
             {firstFile ? (
-              <button type="button" className="btn btn--primary" onClick={() => navigate(`/play/${firstFile.id}`)}>
-                播放
+              <button
+                type="button"
+                className={`btn btn--lg ${watched ? 'btn--ghost' : 'btn--play'}`}
+                style={!watched && watchPct > 0 ? ({ '--at': watchPct / 100 } as React.CSSProperties) : undefined}
+                onClick={() => navigate(`/play/${firstFile.id}`)}
+              >
+                <Icon name="play" size={16} />
+                {watched ? '重看' : watchPct > 0 ? '继续播放' : '播放'}
               </button>
             ) : (
               <button
                 type="button"
-                className="btn btn--primary"
+                className="btn btn--primary btn--lg"
                 disabled={!episode.aired || episode.releases.length === 0}
                 onClick={() => setPickOpen(true)}
               >
-                选择字幕组下载
+                <Icon name="tasks" size={17} />
+                下载
               </button>
             )}
-            <button type="button" className="btn btn--ghost" onClick={() => mark.mutate(!watched)} disabled={mark.isPending}>
+            <button type="button" className="btn btn--ghost btn--lg" onClick={() => mark.mutate(!watched)} disabled={mark.isPending}>
               {watched ? '标为未看' : '标为已看'}
             </button>
-            {progress && (
-              <button type="button" className="btn btn--subtle" onClick={() => reset.mutate()} disabled={reset.isPending}>
-                重置进度
-              </button>
-            )}
-          </div>
-          <div className="epdetail__actions epdetail__actions--meta">
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDialog('refresh')}>
-              获取元数据…
+            <button
+              type="button"
+              ref={moreRef}
+              className="btn btn--ghost btn--lg btn--round"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={more}
+              onClick={() => setMore((v) => !v)}
+            >
+              <Icon name="more" size={19} />
             </button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDialog('images')}>
-              编辑图片…
-            </button>
+            <AnimatePresence>
+              {more && (
+                <PortalMenu anchor={moreRef} onClose={() => setMore(false)} label="这一集的操作">
+                  {progress && (
+                    <button type="button" className="menu__item" role="menuitem" onClick={() => { setMore(false); reset.mutate() }}>
+                      重置进度
+                    </button>
+                  )}
+                  <button type="button" className="menu__item" role="menuitem" onClick={() => { setMore(false); setDialog('refresh') }}>
+                    获取元数据…
+                  </button>
+                  <button type="button" className="menu__item" role="menuitem" onClick={() => { setMore(false); setDialog('images') }}>
+                    编辑图片…
+                  </button>
+                </PortalMenu>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       </header>
 
       <div className="epdetail__body">
-        <section className="card">
-          <h2 className="card__title">简介</h2>
-          <p className="epdetail__summary">{episode.summary || '这一集还没有简介。'}</p>
-        </section>
-
-        <section className="card">
-          <h2 className="card__title">观看进度</h2>
-          {progress ? (
-            <>
-              <div className="epdetail__bar" aria-hidden>
-                <span style={{ width: `${watched ? 100 : watchPct}%` }} />
-              </div>
-              <p className="note">
-                {watched ? '已看完' : `看到 ${formatDuration(progress.positionSec)} / ${formatDuration(progress.durationSec)}`}
-                {' · '}更新于 {relativeTime(progress.updatedAt)}
-              </p>
-            </>
-          ) : (
-            <p className="note">还没开始看</p>
-          )}
-        </section>
+        {episode.summary && <p className="epdetail__summary">{episode.summary}</p>}
 
         <div className="epdetail__section">
           <div className="epdetail__sectionhead">
-            <h2 className="card__title">文件与版本{files.length > 0 ? `（${files.length}）` : ''}</h2>
+            <h2 className="section__title">文件</h2>
             <span className="epdetail__sectionactions">
               {episode.releases.length > 0 && (
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPickOpen(true)}>
