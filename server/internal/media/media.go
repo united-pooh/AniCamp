@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/united-pooh/anicamp/server/internal/fonts"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/trace"
@@ -46,6 +47,9 @@ type Service struct {
 
 	// CustomDir 放用户自己上传的剧照 / 海报 / 背景图（不在 cache 里，缓存可以随时清）。
 	CustomDir string
+
+	// Fonts 给特效字幕找字体。
+	Fonts *fonts.Index
 
 	ffmpeg, ffprobe, fpcalc string
 
@@ -72,6 +76,7 @@ type Service struct {
 	keyCache map[string][]float64
 
 	pgsRuns singleflight.Group // 同一段图形字幕同时只取一次
+	assRuns singleflight.Group // 同一条内封字幕同时只取一次
 
 	previews     singleflight.Group // 同一张预览图同时只截一次
 	previewSlots chan struct{}
@@ -85,6 +90,11 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		keyCache: map[string][]float64{}, hwFailed: map[string]bool{}, previewSlots: make(chan struct{}, previewRuns),
 		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
 	}
+	m.Fonts = fonts.New(filepath.Join(cacheDir, "fonts", "index.json"), func() fonts.Places {
+		main, _ := st.GetSetting("fontDir")
+		backup, _ := st.GetSetting("fallbackFont")
+		return fonts.Places{Main: main, Backup: backup}
+	})
 	m.ffmpeg, m.ffprobe, m.fpcalc = findTool("ffmpeg"), findTool("ffprobe"), findTool("fpcalc")
 	return m
 }

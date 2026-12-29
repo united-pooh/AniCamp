@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/fonts"
 	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -316,48 +317,51 @@ func (s *Server) handlePlayed(w http.ResponseWriter, r *http.Request) {
 
 // ---- E5 字幕 ----
 
-// handleSubtitle：track = e<N> 内封第 N 条字幕；f<ID> 外挂字幕文件。
+// subtitleSource 找到字幕在哪个文件里：track = e<N> 内封第 N 条字幕；f<ID> 外挂字幕文件（index 为 -1）。
+func (s *Server) subtitleSource(id int64, track string) (src string, index, code int, err error) {
+	bad := func(msg string) (string, int, int, error) { return "", 0, http.StatusBadRequest, errors.New(msg) }
+	if num, ok := strings.CutPrefix(track, "e"); ok {
+		n, err := strconv.Atoi(num)
+		if err != nil || n < 0 {
+			return bad("字幕轨道无效")
+		}
+		_, full, code, err := s.filePath(id)
+		return full, n, code, err
+	}
+	num, ok := strings.CutPrefix(track, "f")
+	if !ok {
+		return bad("字幕轨道无效")
+	}
+	subID, err := strconv.ParseInt(num, 10, 64)
+	if err != nil {
+		return bad("字幕文件无效")
+	}
+	sf, full, code, err := s.filePath(subID)
+	if err != nil {
+		return "", 0, code, err
+	}
+	if sf.Role != "sub" {
+		return bad("不是字幕文件")
+	}
+	return full, -1, 0, nil
+}
+
+// handleSubtitle 把文字字幕转成 WebVTT。
 func (s *Server) handleSubtitle(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	track := r.PathValue("track")
-	var src, key string
-	index := -1
-	switch {
-	case strings.HasPrefix(track, "e"):
-		n, err := strconv.Atoi(strings.TrimSuffix(track[1:], ".vtt"))
-		if err != nil || n < 0 {
-			writeErr(w, http.StatusBadRequest, "字幕轨道无效")
-			return
-		}
-		_, full, code, err := s.filePath(id)
-		if err != nil {
-			writeErr(w, code, err.Error())
-			return
-		}
-		src, index, key = full, n, strconv.FormatInt(id, 10)+"-e"+strconv.Itoa(n)
-	case strings.HasPrefix(track, "f"):
-		subID, err := strconv.ParseInt(strings.TrimSuffix(track[1:], ".vtt"), 10, 64)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, "字幕文件无效")
-			return
-		}
-		sf, full, code, err := s.filePath(subID)
-		if err != nil {
-			writeErr(w, code, err.Error())
-			return
-		}
-		if sf.Role != "sub" {
-			writeErr(w, http.StatusBadRequest, "不是字幕文件")
-			return
-		}
-		src, key = full, "f"+strconv.FormatInt(subID, 10)
-	default:
-		writeErr(w, http.StatusBadRequest, "字幕轨道无效")
+	track := strings.TrimSuffix(r.PathValue("track"), ".vtt")
+	src, index, code, err := s.subtitleSource(id, track)
+	if err != nil {
+		writeErr(w, code, err.Error())
 		return
+	}
+	key := track
+	if index >= 0 {
+		key = strconv.FormatInt(id, 10) + "-" + track
 	}
 	p, err := s.media.Subtitle(r.Context(), key, src, index)
 	if err != nil {
@@ -366,6 +370,114 @@ func (s *Server) handleSubtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	http.ServeFile(w, r, p)
+}
+
+type fontRef struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// handleASS 给出 ASS / SSA 字幕的原文和画它要用的字体，由网页里的 libass 画。
+func (s *Server) handleASS(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "id 无效")
+		return
+	}
+	src, index, code, err := s.subtitleSource(id, r.PathValue("track"))
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	var text string
+	if index >= 0 {
+		text, err = s.media.EmbeddedASS(r.Context(), src, index)
+	} else {
+		text, err = media.ReadASS(src)
+	}
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	used, own := fonts.InASS(text)
+	if _, video, _, err := s.filePath(id); err == nil {
+		own = append(own, s.media.AttachedFonts(video)...)
+	}
+	m := s.media.Fonts.Find(r.Context(), used, own)
+	link := func(f fonts.Font) string {
+		if f.Path == "" { // 夹在视频里的
+			return fmt.Sprintf("/api/v1/files/%d/fonts/%s?v=%d", id, f.ID, f.ModTime)
+		}
+		return "/api/v1/fonts/" + f.ID
+	}
+	out := struct {
+		Content  string   `json:"content"`
+		Fonts    []string `json:"fonts"`
+		Fallback *fontRef `json:"fallback"` // 缺字体、缺字时用的；null = 服务器上没有中文字体
+		Missing  []string `json:"missing"`
+	}{text, []string{}, nil, m.Missing}
+	for _, f := range m.Fonts {
+		out.Fonts = append(out.Fonts, link(f))
+	}
+	if m.Substitute != nil {
+		out.Fallback = &fontRef{m.Name, link(*m.Substitute)}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// 地址里带着文件的大小和修改时间，内容变了地址就变，可以一直缓存。
+const fontCache = "private, max-age=31536000, immutable"
+
+func (s *Server) handleFont(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.media.Fonts.Path(r.PathValue("fid"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, media.ErrNoFont.Error())
+		return
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, media.ErrNoFont.Error())
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", fontCache)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
+// handleAttachedFont 发视频里附带的第 n 个字体。
+func (s *Server) handleAttachedFont(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	n, nerr := strconv.Atoi(r.PathValue("n"))
+	if err != nil || nerr != nil {
+		writeErr(w, http.StatusBadRequest, "字体编号无效")
+		return
+	}
+	_, full, code, err := s.filePath(id)
+	if err != nil {
+		writeErr(w, code, err.Error())
+		return
+	}
+	f, err := s.media.OpenAttachedFont(full, n)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Cache-Control", fontCache)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, "", f.ModTime, f)
+}
+
+// handleFontState 报告「字体路径」和「备用字体路径」各找到多少字体（设置 → 播放）。
+func (s *Server) handleFontState(w http.ResponseWriter, r *http.Request) {
+	main, backup, scanning := s.media.Fonts.State()
+	writeJSON(w, http.StatusOK, map[string]any{"main": main, "backup": backup, "scanning": scanning})
 }
 
 // handlePGS 取内封 PGS 图形字幕在 at 秒附近的一段（.sup 原始数据），由网页解码。

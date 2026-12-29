@@ -204,6 +204,8 @@ func settingsChanges(a, b settingsPayload) changes {
 	c.secret("TMDB key", a.TmdbKey, b.TmdbKey)
 	c.secret("代理", a.Proxy, b.Proxy)
 	c.add("自动跳过片头片尾", onOff(a.AutoSkip), onOff(b.AutoSkip))
+	c.add("字体路径", a.FontDir, b.FontDir)
+	c.add("备用字体路径", a.FallbackFont, b.FallbackFont)
 	return c
 }
 

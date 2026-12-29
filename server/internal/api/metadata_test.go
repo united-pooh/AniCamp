@@ -40,6 +40,7 @@ type env struct {
 	st     *store.Store
 	logs   *logx.Store
 	client *http.Client
+	media  *media.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -98,6 +99,7 @@ func newEnv(t *testing.T) *env {
 	bd.URL = bgmSrv.URL + "/bd.json"
 	ms := media.New(st, hub, status, filepath.Join(dir, "cache"), func() string { return "" })
 	ms.CustomDir = filepath.Join(dir, "custom")
+	ms.Fonts.System = nil // 不去翻本机的字体
 
 	logs, err := logx.New(logx.Options{Dir: filepath.Join(dir, "logs")})
 	if err != nil {
@@ -143,7 +145,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("登录失败：%v %v", err, resp)
 	}
-	return &env{srv: srv, st: st, logs: logs, client: c}
+	return &env{srv: srv, st: st, logs: logs, client: c, media: ms}
 }
 
 type cookieJar struct{ cookies []*http.Cookie }

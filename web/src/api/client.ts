@@ -1,4 +1,5 @@
 import type {
+  AssTrack,
   AssistantConfig,
   AssistantForm,
   Backup,
@@ -14,6 +15,7 @@ import type {
   Diagnostics,
   Downloaders,
   FileInfo,
+  FontState,
   HomePayload,
   McpToken,
   MediaProbe,
@@ -98,6 +100,10 @@ export const api = {
   logout: () => post<{ ok: boolean }>('/auth/logout'),
 
   settings: () => req<Settings>('/settings'),
+  /** 两个字体路径各找到多少字体 */
+  fontState: () => req<FontState>('/fonts'),
+  /** track 同 subtitleUrl：e0 内封第一条，f12 外挂文件 */
+  ass: (fileId: number, track: string) => req<AssTrack>(`/files/${fileId}/subtitles/${track}/ass`),
   /** mod 只取某个模块的日志，空 = 全部 */
   logs: (mod = '', limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}&mod=${mod}`),
   /** missingFiles：换了归档根目录，新目录里找不到的视频数 */

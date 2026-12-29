@@ -31,7 +31,7 @@ var (
 		"files", "trash", "progress", "board_marks", "skip_segments", "skip_compares",
 	}
 	offsiteSettings = []string{
-		"archiveRoot", "archiveId", installKey, "setupStep", "mikanDomain", "pollMinutes", "autoSkip",
+		"archiveRoot", "archiveId", installKey, "setupStep", "mikanDomain", "pollMinutes", "autoSkip", "fontDir", "fallbackFont",
 		"globalExcludes", "transcode", "catalogSyncedAt",
 	}
 )

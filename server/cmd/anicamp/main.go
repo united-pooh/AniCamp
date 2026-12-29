@@ -160,6 +160,7 @@ func main() {
 	syncer.OnImport, ppl.OnImported = refill, refill
 	go keepLibraryFilled(ctx, changed, st, mediaSvc, ppl)
 	go mediaSvc.WarmHardware()
+	mediaSvc.Fonts.Refresh()
 	svc.Start(ctx)
 	syncer.Start(ctx)
 	trk.Start(ctx)

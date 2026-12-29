@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/fonts"
 	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -202,6 +204,8 @@ type settingsPayload struct {
 	PollMinutes    int                `json:"pollMinutes"`
 	GlobalExcludes []string           `json:"globalExcludes"`
 	AutoSkip       bool               `json:"autoSkip"`
+	FontDir        string             `json:"fontDir"`      // 特效字幕的字体目录
+	FallbackFont   string             `json:"fallbackFont"` // 备用：目录或一个字体文件
 }
 
 func (s *Server) loadSettings() settingsPayload {
@@ -220,6 +224,8 @@ func (s *Server) loadSettings() settingsPayload {
 	}
 	auto, _ := s.st.GetSetting("autoSkip")
 	p.AutoSkip = auto == "true"
+	p.FontDir, _ = s.st.GetSetting("fontDir")
+	p.FallbackFont, _ = s.st.GetSetting("fallbackFont")
 	_ = s.st.GetJSON("downloaders", &p.Downloaders)
 	_ = s.st.GetJSON("proxy", &p.Proxy)
 	_ = s.st.GetJSON("globalExcludes", &p.GlobalExcludes)
@@ -272,6 +278,8 @@ func (s *Server) settingsJSON() map[string]any {
 		"pollMinutes":    p.PollMinutes,
 		"globalExcludes": p.GlobalExcludes,
 		"autoSkip":       p.AutoSkip,
+		"fontDir":        p.FontDir,
+		"fallbackFont":   p.FallbackFont,
 		"hasData":        files > 0,
 		"archiveError":   s.archive.Err(),
 	}
@@ -322,6 +330,20 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	before := s.loadSettings()
+	p.FontDir, p.FallbackFont = cleanPath(p.FontDir), cleanPath(p.FallbackFont)
+	// 没改就不查：放字体的盘没挂上时，别的设置照样能存
+	if p.FontDir != before.FontDir {
+		if err := fonts.CheckPath(p.FontDir, false); err != nil {
+			writeErr(w, http.StatusBadRequest, "字体路径："+err.Error())
+			return
+		}
+	}
+	if p.FallbackFont != before.FallbackFont {
+		if err := fonts.CheckPath(p.FallbackFont, true); err != nil {
+			writeErr(w, http.StatusBadRequest, "备用字体路径："+err.Error())
+			return
+		}
+	}
 	missing := 0
 	if root := strings.TrimSpace(p.ArchiveRoot); root != before.ArchiveRoot {
 		var err error
@@ -337,6 +359,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		{"mikanDomain", domain},
 		{"pollMinutes", strconv.Itoa(p.PollMinutes)},
 		{"autoSkip", strconv.FormatBool(p.AutoSkip)},
+		{"fontDir", p.FontDir},
+		{"fallbackFont", p.FallbackFont},
 	}
 	for _, kv := range sets {
 		if err := s.st.SetSetting(kv.k, kv.v); err != nil {
@@ -356,6 +380,9 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if before.Proxy != after.Proxy {
 		s.syncer.ProxyChanged(context.Background())
 	}
+	if before.FontDir != after.FontDir || before.FallbackFont != after.FallbackFont {
+		s.media.Fonts.Refresh()
+	}
 	note(r, "changed", settingsChanges(before, after))
 	out := s.settingsJSON()
 	if missing > 0 {
@@ -363,6 +390,13 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		out["missingFiles"] = missing
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func cleanPath(p string) string {
+	if p = strings.TrimSpace(p); p == "" {
+		return ""
+	}
+	return filepath.Clean(p)
 }
 
 func checkDownloaderURL(raw string) error {

@@ -18,6 +18,7 @@
     "@tanstack/react-query": "^5.108.7",
     "framer-motion": "^15.0.3",
     "hls.js": "^1.7.5",
+    "jassub": "2.5.41",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-parallax-tilt": "^1.7.366",
