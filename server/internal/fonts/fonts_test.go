@@ -408,6 +408,17 @@ func TestFindAfterPathChange(t *testing.T) {
 	if got := ids(x.Find(ctx, []string{"甲"}, nil).Fonts); !slices.Equal(got, []string{"old.ttf"}) {
 		t.Errorf("旧的扫描完了没有再扫：%q", got)
 	}
+
+	// 等到时间了还没扫到新路径：宁可说缺，也不给旧路径的字体
+	gate = make(chan struct{})
+	defer close(gate)
+	x.runs.DoChan("", func() (any, error) { <-gate; return nil, nil })
+	p.Main = filepath.Join(dir, "new")
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if m := x.Find(ctx, []string{"甲"}, nil); len(m.Fonts) > 0 || m.Substitute != nil || len(m.Missing) != 1 {
+		t.Errorf("没扫到新路径时给了旧字体：%+v", m)
+	}
 }
 
 func TestCheckPath(t *testing.T) {

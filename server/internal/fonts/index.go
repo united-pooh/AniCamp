@@ -395,12 +395,25 @@ func (x *Index) Find(ctx context.Context, names []string, own []Font) Match {
 	return m
 }
 
-func (x *Index) find(names []string, own []Font) Match {
+// usable 是和设置对得上的那几处。换了路径还没扫到的不能用：扫完后旧字体的地址就失效了。
+func (x *Index) usable() [sources]source {
+	want := x.wanted(x.places())
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	found := x.found
+	for i := range found {
+		if !slices.Equal(want[i], found[i].roots) {
+			found[i] = source{}
+		}
+	}
+	return found
+}
+
+func (x *Index) find(names []string, own []Font) Match {
+	found := x.usable()
 	m := Match{Missing: []string{}}
 	groups := [][]Font{own}
-	for _, s := range x.found {
+	for _, s := range found {
 		groups = append(groups, s.fonts)
 	}
 	sent := map[string]bool{}
@@ -421,7 +434,7 @@ func (x *Index) find(names []string, own []Font) Match {
 			}
 		}
 	}
-	m.Substitute, m.Name = x.substitute()
+	m.Substitute, m.Name = substitute(found)
 	return m
 }
 
@@ -472,12 +485,12 @@ func equalName(a, b string) bool {
 var commonChinese = []string{"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Source Han Sans CN", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei"}
 
 // substitute 挑代替用的字体：备用字体 → 系统字体 → 字体路径。
-func (x *Index) substitute() (*Font, string) {
-	if s := x.found[fromBackup]; s.single && len(s.fonts) > 0 {
+func substitute(found [sources]source) (*Font, string) {
+	if s := found[fromBackup]; s.single && len(s.fonts) > 0 {
 		return &s.fonts[0], s.fonts[0].Faces[0].Names[0]
 	}
 	for _, i := range []int{fromBackup, fromSystem, fromMain} {
-		list := x.found[i].fonts
+		list := found[i].fonts
 		if i != fromBackup {
 			for _, name := range commonChinese {
 				if f, face := regular(list, func(f Face) bool { return f.named(name) }); f != nil {
