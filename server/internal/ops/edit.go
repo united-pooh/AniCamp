@@ -212,8 +212,11 @@ func mikanOf(w *store.Work) mikanState {
 
 func (m mikanState) text(cands []store.SourceCandidate) string {
 	if m.ID == 0 {
-		if m.State == "pending" {
+		switch m.State {
+		case "pending":
 			return "待确认"
+		case store.SourceByName:
+			return "按名字找"
 		}
 		return ""
 	}

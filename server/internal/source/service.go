@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,7 +74,11 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 		}
 	}
 	if len(cands) == 0 && lastErr != nil {
-		_ = s.st.SetWorkSource(w.ID, 0, "", nil, "搜索蜜柑失败："+lastErr.Error())
+		state := ""
+		if w.SourceState == store.SourceByName {
+			state = w.SourceState // 只是这次没连上，之前找到的发布还算数
+		}
+		_ = s.st.SetWorkSource(w.ID, 0, state, nil, "搜索蜜柑失败："+lastErr.Error())
 		return lastErr
 	}
 	want := map[string]bool{}
@@ -97,11 +102,47 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 	for _, c := range cands {
 		sc = append(sc, store.SourceCandidate{MikanID: c.MikanID, Title: c.Title})
 	}
-	msg := "蜜柑上有多个同名番剧，请选一个"
 	if len(sc) == 0 {
-		msg = "蜜柑上没搜到这部番，可以手动填蜜柑番剧 ID 或加一条自定义 RSS"
+		if w.SourceState == store.SourceByName {
+			return nil // 还没有番剧页，继续按名字搜
+		}
+		return s.st.SetWorkSource(w.ID, 0, "pending", nil, notOnMikan)
 	}
-	return s.st.SetWorkSource(w.ID, 0, "pending", sc, msg)
+	return s.st.SetWorkSource(w.ID, 0, "pending", sc, "蜜柑上有多个同名番剧，请选一个")
+}
+
+const notOnMikan = "蜜柑上没搜到这部番，可以手动填蜜柑番剧 ID 或加一条自定义 RSS"
+
+// ReleaseTitles 按名字在蜜柑搜发布，只给标题。
+func (s *Service) ReleaseTitles(ctx context.Context, name string) ([]string, error) {
+	items, err := s.mikan.SearchReleases(ctx, name)
+	titles := make([]string, len(items))
+	for i, it := range items {
+		titles[i] = it.Title
+	}
+	return titles, err
+}
+
+// searchByName 按这部番的各个名字在蜜柑搜发布，只留标题里写的就是它的。
+func (s *Service) searchByName(ctx context.Context, w *store.Work) ([]Item, error) {
+	names := uniqueNonEmpty(w.TitleAuto, w.TitleCN, w.TitleOrig, w.TitleRomaji)
+	found := make([][]Item, len(names))
+	errs := make([]error, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() { found[i], errs[i] = s.mikan.SearchReleases(ctx, name) })
+	}
+	wg.Wait()
+	// 比首播早一个多月的是同名的老番；提前一两周放先行版的还收
+	aired, _ := time.Parse("2006-01-02", w.AirDate)
+	out := slices.DeleteFunc(slices.Concat(found...), func(it Item) bool {
+		older := !aired.IsZero() && !it.PublishedAt.IsZero() && it.PublishedAt.Before(aired.AddDate(0, 0, -45))
+		return older || !titleNames(it.Title, names)
+	})
+	if len(out) == 0 {
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
 }
 
 // ConfirmSource 用户在待确认里选定（或手动填）蜜柑番剧 ID。mikanID = 0 表示清除对应。
@@ -213,6 +254,12 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		feeds = append(feeds, &feed{origin: "mikan", name: "蜜柑", fetch: func() ([]Item, error) { return s.mikan.Bangumi(ctx, w.MikanID) }})
 	}
 	custom, _ := s.st.ListWorkRSS(workID)
+	// 蜜柑没有它的番剧页就按名字搜；自己加过 RSS 的只听 RSS 的
+	var byName *feed
+	if w.MikanID == 0 && len(w.SourceCandidates) == 0 && len(custom) == 0 {
+		byName = &feed{origin: "search", name: "蜜柑", fetch: func() ([]Item, error) { return s.searchByName(ctx, w) }}
+		feeds = append(feeds, byName)
+	}
 	for _, f := range custom {
 		feeds = append(feeds, &feed{origin: fmt.Sprintf("rss:%d", f.ID), name: RSSSourceName(f.URL), fetch: func() ([]Item, error) { return s.rss.Fetch(ctx, f.URL) }})
 	}
@@ -231,6 +278,22 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		}
 	}
 	res.Items = len(all)
+	reason := "" // 待确认的原因，没有别的错误时留着给人看
+	if w.SourceState == "pending" && len(custom) == 0 {
+		reason = w.SourceError
+	}
+	if byName != nil && byName.err == nil {
+		state := store.SourceByName
+		reason = ""
+		if len(byName.items) == 0 {
+			state, reason = "pending", notOnMikan
+		}
+		if state != w.SourceState {
+			if err := s.st.SetWorkSource(workID, 0, state, nil, reason); err != nil {
+				return nil, err
+			}
+		}
+	}
 
 	excludes := compileExcludes(append(append([]string{}, s.globalExcludes()...), w.Excludes...))
 	eps, err := s.st.ListEpisodes(workID)
@@ -321,7 +384,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 	if err != nil {
 		return nil, err
 	}
-	errMsg := ""
+	errMsg := reason
 	if len(res.Errors) > 0 {
 		errMsg = strings.Join(res.Errors, "；")
 	}

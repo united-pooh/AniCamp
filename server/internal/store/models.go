@@ -48,6 +48,9 @@ type Series struct {
 	Works  []Work `json:"works,omitempty"`
 }
 
+// SourceByName：蜜柑还没有这部番的番剧页，但按名字搜得到发布，更新从那里来。
+const SourceByName = "search"
+
 type Work struct {
 	ID            int64    `json:"id"`
 	SeriesID      int64    `json:"seriesId"`
@@ -88,7 +91,7 @@ type Work struct {
 	AutoEpFrom       float64           `json:"autoEpFrom"` // 自动下载只管这个集数区间（D5），0 = 不限
 	AutoEpTo         float64           `json:"autoEpTo"`
 	Excludes         []string          `json:"excludes"`
-	SourceState      string            `json:"sourceState"` // '' 未对应 / ok / pending 待确认
+	SourceState      string            `json:"sourceState"` // '' 未对应 / ok / pending 待确认 / SourceByName
 	SourceCandidates []SourceCandidate `json:"sourceCandidates"`
 	SourceError      string            `json:"sourceError"`
 	ReleasesAt       string            `json:"releasesAt"`

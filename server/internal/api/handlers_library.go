@@ -751,7 +751,7 @@ func (s *Server) handleMikanSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	cands, err := s.sources.SearchMikan(r.Context(), q)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
+		writeErr(w, http.StatusBadGateway, "搜索蜜柑失败："+err.Error())
 		return
 	}
 	type hit struct {

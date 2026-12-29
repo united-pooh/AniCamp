@@ -3,9 +3,11 @@ package source
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"github.com/united-pooh/anicamp/server/internal/meta"
 )
 
 // Parsed 是从一条发布标题里解析出的信息。
@@ -173,22 +175,37 @@ func episodeNumber(s string, names []string) (float64, int) {
 
 // endsWithName 判断 s 是不是正好停在某个番名上，标点、空格、大小写不同也算。
 func endsWithName(s string, names []string) bool {
-	s = lettersAndDigits(s)
+	s = meta.LettersAndDigits(s)
 	for _, name := range names {
-		if name = lettersAndDigits(name); name != "" && strings.HasSuffix(s, name) {
+		if name = meta.LettersAndDigits(name); name != "" && strings.HasSuffix(s, name) {
 			return true
 		}
 	}
 	return false
 }
 
-func lettersAndDigits(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return unicode.ToLower(r)
+var (
+	reNameBreak = regexp.MustCompile(`[\[\]【】()（）/／|｜★]|\s[-–]\s`)
+	reOnlyDigit = regexp.MustCompile(`^\d*$`)
+	// 第二季往后的写法，配去掉标点空格的文字用
+	reLaterSeason = regexp.MustCompile(`(s0*[2-9]|season0*[2-9]|[2-9](nd|rd|th)season|第?[2-9二三四五六七八九][季期])$`)
+)
+
+// titleNames 判断发布标题里写的是不是这部番：拆出来的某一段正好是它的名字。
+// 按名字搜会带出别的季（「某番 第二季」「[某番][S02]」），只是包含名字的不算。纯数字的番名（「86」）会跟集数混，不拿来认。
+func titleNames(title string, names []string) bool {
+	parts := reNameBreak.Split(title, -1)
+	for i := range parts {
+		parts[i] = meta.LettersAndDigits(parts[i])
+	}
+	return slices.ContainsFunc(names, func(name string) bool {
+		name = meta.LettersAndDigits(name)
+		if reOnlyDigit.MatchString(name) || !slices.Contains(parts, name) {
+			return false
 		}
-		return -1
-	}, s)
+		return reLaterSeason.MatchString(name) ||
+			!slices.ContainsFunc(parts, func(p string) bool { return p != "" && reLaterSeason.FindString(p) == p })
+	})
 }
 
 func plausibleEpisode(n float64) bool {
