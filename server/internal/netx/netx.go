@@ -85,10 +85,11 @@ type Hub struct {
 	proxy  Proxy
 	client *http.Client
 	long   *http.Client // 同一条线路，没有总时限
+	lan    *http.Client // 内网直连，不受代理设置影响
 }
 
 func NewHub() *Hub {
-	h := &Hub{}
+	h := &Hub{lan: newLANClient()}
 	_ = h.SetProxy(Proxy{})
 	return h
 }
