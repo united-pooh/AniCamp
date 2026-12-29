@@ -35,18 +35,18 @@ func WorkDir(seriesName, workTitle string) string {
 	return Sanitize(seriesName) + "/" + work
 }
 
-// Rel 把完整路径换成数据库里的写法：相对归档根目录、用 / 分隔；不在根目录里的保留绝对路径。
+// Rel 把完整路径换成数据库里的写法：相对归档根目录、用 / 分隔；不在根目录里的保留绝对路径，也用 / 分隔。
 func Rel(root, full string) string {
 	if abs, err := filepath.Abs(full); err == nil {
 		full = abs
 	}
 	if !Within(root, full) || root == "" {
-		return full
+		return filepath.ToSlash(full)
 	}
 	root, _ = filepath.Abs(root)
 	rel, err := filepath.Rel(root, full)
 	if err != nil {
-		return full
+		return filepath.ToSlash(full)
 	}
 	return filepath.ToSlash(rel)
 }

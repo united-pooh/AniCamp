@@ -90,6 +90,7 @@ func look(st *store.Store) (root string, marked bool, id string, err error) {
 	if err != nil {
 		return "", false, "", err
 	}
+	files = own(root, files) // 其他视频目录在，不说明归档目录也在
 	if (want == "" && len(files) == 0) || countMissing(root, files) < len(files) {
 		return root, false, want, nil
 	}
@@ -192,7 +193,7 @@ func Move(st *store.Store, to string) (missing int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	return countMissing(to, files), nil
+	return countMissing(to, own(to, files)), nil
 }
 
 // EnsureWritable 建好目录并试写一个文件：目录存在但没有写入权限时，等到入库才失败就晚了。

@@ -105,6 +105,9 @@ func Classify(relPath string, names ...string) Classified {
 	}
 	// 外挂字幕（E5）：按集号绑到正片，播放时作为字幕轨道；外挂的图形字幕（sub/idx/sup）播放器还不认，仍忽略。
 	if subtitleExt[ext] {
+		if strings.HasSuffix(strings.ToLower(stem), ".danmu") { // Jellyfin 弹幕插件写的，不是字幕
+			return c
+		}
 		switch ext {
 		case ".ass", ".ssa", ".srt", ".vtt":
 			c.Role, c.Kind = "sub", KindMain

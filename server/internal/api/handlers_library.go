@@ -632,7 +632,9 @@ func (s *Server) handleRemoveWork(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, f := range files {
-			trashed = append(trashed, f.ID)
+			if !f.ReadOnly {
+				trashed = append(trashed, f.ID)
+			}
 		}
 	}
 	if err := s.tasks.RemoveWork(r.Context(), id, deleteFiles); err != nil {

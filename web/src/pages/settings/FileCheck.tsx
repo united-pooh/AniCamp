@@ -16,7 +16,7 @@ const SHOWN = 50
 function summary(r: FileReport): string {
   const parts = [`${r.checked} 个文件`]
   if (r.moved) parts.push(`${r.moved} 个换了位置，已经认回来`)
-  if (!r.missing.length && !r.extra.length && !r.doubt.length) parts.push('没有问题')
+  if (!r.missing.length && !r.extra.length && !r.doubt.length && !r.offline.length) parts.push('没有问题')
   return parts.join('，')
 }
 
@@ -77,6 +77,12 @@ export function FileCheck() {
           </span>
         )}
       </div>
+
+      {r?.offline.map((dir) => (
+        <p key={dir} className="note">
+          <span className="probe__dot" aria-hidden /> <span className="mono">{dir}</span> 打不开或是空的，里面的视频这次没检查
+        </p>
+      ))}
 
       {r && groups.length > 0 && (
         <section className="fcheck" aria-label="没在媒体库里的文件">

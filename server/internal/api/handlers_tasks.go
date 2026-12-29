@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -279,8 +280,8 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 	subs := []store.File{}
 	for _, v := range all {
 		if v.Role == "sub" {
-			// 外挂字幕只配同一个任务（同一版本）下载下来的那些
-			if v.TaskID == f.TaskID {
+			// 外挂字幕只配同一个任务（同一版本）下载下来的那些；自己放进来的没有任务，按文件名配
+			if v.TaskID == f.TaskID && (v.TaskID != 0 || namedAlike(f, v, all)) {
 				subs = append(subs, v)
 			}
 			continue
@@ -336,6 +337,26 @@ func (s *Server) handleFileInfo(w http.ResponseWriter, r *http.Request) {
 		"subFiles": subs,
 		"autoSkip": s.loadSettings().AutoSkip,
 	})
+}
+
+// namedAlike 判断字幕是不是配这个视频的：同一集有几个视频时，配名字对得上的；都对不上，配同一个目录里的。
+func namedAlike(video *store.File, sub store.File, all []store.File) bool {
+	fit := func(v store.File) int {
+		stem := strings.TrimSuffix(path.Base(v.Path), path.Ext(v.Path))
+		switch {
+		case path.Dir(v.Path) != path.Dir(sub.Path):
+			return 0
+		case strings.HasPrefix(path.Base(sub.Path), stem):
+			return 2
+		}
+		return 1
+	}
+	for _, v := range all {
+		if v.Role != store.RoleSub && v.TaskID == 0 && fit(v) > fit(*video) {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- E1 播放（直放）----

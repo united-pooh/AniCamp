@@ -136,8 +136,10 @@ export type FileItem = {
   episodeId: number
   releaseId: number
   role: 'main' | 'sp' | 'extra' | 'sub'
-  /** 相对归档根目录 */
+  /** 相对归档目录；在其他视频目录里的是完整路径 */
   path: string
+  /** 在其他视频目录里：能放，不能删 */
+  readOnly: boolean
   logicalName: string
   sizeBytes: number
   hash: string
@@ -323,6 +325,8 @@ export type FileReport = {
     suggestId: number
     suggest: string
   }[]
+  /** 没挂上的其他视频目录，这次没查 */
+  offline: string[]
 }
 
 /** 回收站里的一个文件 */
@@ -415,6 +419,8 @@ export type Downloaders = {
 
 export type Settings = {
   archiveRoot: string
+  /** 归档目录以外的视频目录，只读 */
+  mediaDirs: string[]
   downloaders: Downloaders
   available: string[]
   bgmToken: string

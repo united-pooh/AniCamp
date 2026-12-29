@@ -206,6 +206,7 @@ type settingsPayload struct {
 	AutoSkip       bool               `json:"autoSkip"`
 	FontDir        string             `json:"fontDir"`      // 特效字幕的字体目录
 	FallbackFont   string             `json:"fallbackFont"` // 备用：目录或一个字体文件
+	MediaDirs      []string           `json:"mediaDirs"`    // 归档目录以外的视频目录，只读
 }
 
 func (s *Server) loadSettings() settingsPayload {
@@ -231,6 +232,9 @@ func (s *Server) loadSettings() settingsPayload {
 	_ = s.st.GetJSON("globalExcludes", &p.GlobalExcludes)
 	if p.GlobalExcludes == nil {
 		p.GlobalExcludes = []string{}
+	}
+	if p.MediaDirs, _ = s.st.MediaDirs(); p.MediaDirs == nil {
+		p.MediaDirs = []string{}
 	}
 	if p.Downloaders.Active == "" {
 		p.Downloaders.Active = "fake"
@@ -280,6 +284,7 @@ func (s *Server) settingsJSON() map[string]any {
 		"autoSkip":       p.AutoSkip,
 		"fontDir":        p.FontDir,
 		"fallbackFont":   p.FallbackFont,
+		"mediaDirs":      p.MediaDirs,
 		"hasData":        files > 0,
 		"archiveError":   s.archive.Err(),
 	}
@@ -344,8 +349,17 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	root := strings.TrimSpace(p.ArchiveRoot)
+	if p.MediaDirs == nil { // 升级前就开着的页面不会带上这一项
+		p.MediaDirs = before.MediaDirs
+	}
+	mediaDirs, err := library.CheckMediaDirs(root, p.MediaDirs, before.MediaDirs)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "其他视频目录："+err.Error())
+		return
+	}
 	missing := 0
-	if root := strings.TrimSpace(p.ArchiveRoot); root != before.ArchiveRoot {
+	if root != before.ArchiveRoot {
 		var err error
 		if missing, err = library.Move(s.st, root); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -368,7 +382,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for k, v := range map[string]any{"downloaders": p.Downloaders, "proxy": p.Proxy, "globalExcludes": excludes} {
+	for k, v := range map[string]any{"downloaders": p.Downloaders, "proxy": p.Proxy, "globalExcludes": excludes, "mediaDirs": mediaDirs} {
 		if err := s.st.SetJSON(k, v); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

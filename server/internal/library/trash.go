@@ -30,11 +30,13 @@ func Discard(st *store.Store, files []store.File) error {
 	if err != nil {
 		return err
 	}
+	for _, f := range files { // 先都看一遍，不删到一半才停
+		if full := archive.Abs(root, f.Path); !archive.Within(root, full) {
+			return fmt.Errorf("%s 不在归档目录里，不能删，只能移出媒体库", full)
+		}
+	}
 	for _, f := range files {
 		full := archive.Abs(root, f.Path)
-		if !archive.Within(root, full) {
-			return fmt.Errorf("%s 不在归档根目录里，没有删除", full)
-		}
 		at, err := moveToTrash(root, full, f.ID)
 		if os.IsNotExist(err) {
 			if err := st.DeleteFile(f.ID); err != nil {

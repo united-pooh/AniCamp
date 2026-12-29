@@ -228,7 +228,13 @@ func redactTree(v any) any {
 func (s *Server) cleanError(msg string) string {
 	msg = logx.RedactLinks(msg)
 	root, _ := s.Store.GetSetting("archiveRoot")
-	for _, dir := range []struct{ path, name string }{{root, "归档目录"}, {s.DataDir, "数据目录"}} {
+	type named struct{ path, name string }
+	dirs := []named{{root, "归档目录"}, {s.DataDir, "数据目录"}}
+	more, _ := s.Store.MediaDirs()
+	for _, dir := range more {
+		dirs = append(dirs, named{dir, "其他视频目录"})
+	}
+	for _, dir := range dirs {
 		if len(dir.path) > 1 {
 			msg = strings.ReplaceAll(msg, dir.path, dir.name)
 		}

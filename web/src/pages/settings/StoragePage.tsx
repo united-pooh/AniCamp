@@ -80,6 +80,21 @@ export function StoragePage() {
           />
         </div>
         {saved.archiveError && <ArchiveOffline reason={saved.archiveError} />}
+        <div className="field" style={{ marginTop: 14 }}>
+          <label className="field__label" htmlFor="media-dirs">
+            其他视频目录
+          </label>
+          <textarea
+            id="media-dirs"
+            className="input textarea"
+            rows={2}
+            value={form.mediaDirs.join('\n')}
+            onChange={(e) => set({ mediaDirs: e.target.value.split('\n') })}
+            placeholder="/data/old-anime"
+            spellCheck={false}
+          />
+          <span className="field__hint">每行一个，只读取，不改动里面的文件；用 Docker 要先把目录挂进容器</span>
+        </div>
       </section>
 
       <section className="card">

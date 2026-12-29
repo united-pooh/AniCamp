@@ -22,6 +22,7 @@ type Report struct {
 	Missing []Missing `json:"missing"`
 	Extra   []Extra   `json:"extra"`
 	Doubt   []Doubt   `json:"doubt"`
+	Offline []string  `json:"offline"` // 没挂上的其他视频目录，这次没查
 }
 
 // Missing 在库里、盘上找不到。
@@ -35,7 +36,7 @@ type Missing struct {
 
 // Extra 在盘上、不在库里。
 type Extra struct {
-	Path      string `json:"path"` // 相对归档根目录
+	Path      string `json:"path"` // 写法和 store.File 一样
 	SizeBytes int64  `json:"sizeBytes"`
 	WorkID    int64  `json:"workId"` // 0 = 认不出是哪部番
 	WorkTitle string `json:"workTitle"`
@@ -62,13 +63,18 @@ var systemDirs = []string{"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found"}
 // shelf 是对照时要用的作品资料，章节用到才读。
 type shelf struct {
 	st       *store.Store
+	places   places
 	works    map[int64]*store.Work
 	names    archive.NameIndex
 	dirs     map[string]int64 // 目录 → 作品；几部番共用的目录是 0
 	episodes map[int64][]store.Episode
 }
 
-func newShelf(st *store.Store, files []store.File) (*shelf, error) {
+func newShelf(st *store.Store, root string, files []store.File) (*shelf, error) {
+	p, err := placesOf(st, root)
+	if err != nil {
+		return nil, err
+	}
 	works, err := st.ListWorks(store.WorkFilter{Removed: true})
 	if err != nil {
 		return nil, err
@@ -77,7 +83,7 @@ func newShelf(st *store.Store, files []store.File) (*shelf, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &shelf{st: st, works: map[int64]*store.Work{}, names: archive.NameIndex{}, dirs: dirs, episodes: map[int64][]store.Episode{}}
+	s := &shelf{st: st, places: p, works: map[int64]*store.Work{}, names: archive.NameIndex{}, dirs: dirs, episodes: map[int64][]store.Episode{}}
 	for i := range works {
 		s.works[works[i].ID] = &works[i]
 		if !works[i].Removed {
@@ -118,6 +124,7 @@ func (s *shelf) workOf(file string) int64 {
 			return id
 		}
 	}
+	file = s.places.inner(file)
 	for part := strings.TrimSuffix(file, path.Ext(file)); part != "." && part != "/"; part = path.Dir(part) {
 		if id := s.names.Find(path.Base(part)); id > 0 {
 			return id
@@ -142,7 +149,7 @@ func (s *shelf) describe(file string, size, workID int64) (Extra, error) {
 	if err != nil {
 		return x, err
 	}
-	c := archive.Classify(file, w.Names()...)
+	c := archive.Classify(s.places.inner(file), w.Names()...)
 	ep := store.MatchEpisode(eps, episodeType(c), episodeNo(c))
 	if ep == nil && c.EpisodeNo == 0 {
 		ep = onlyMain(eps, episodeType(c)) // 剧场版不写集数
@@ -186,17 +193,27 @@ func Scan(st *store.Store) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := newShelf(st, files)
+	s, err := newShelf(st, root, files)
 	if err != nil {
 		return nil, err
 	}
-	r := &Report{Checked: len(files), Missing: []Missing{}, Extra: []Extra{}, Doubt: []Doubt{}}
-	known, same := map[string]bool{}, map[string]int{}
-	var lost []store.File
+	r := &Report{Missing: []Missing{}, Extra: []Extra{}, Doubt: []Doubt{}, Offline: []string{}}
+	known, same, there := map[string]bool{}, map[string]int{}, map[int64]bool{}
 	for _, f := range files {
 		known[f.Path] = true
 		same[f.Hash]++
-		if _, err := os.Stat(archive.Abs(root, f.Path)); err != nil {
+		_, err := os.Stat(archive.Abs(root, f.Path))
+		there[f.ID] = err == nil
+	}
+	r.Offline = append(r.Offline, s.places.offline(files, there)...)
+	var lost []store.File
+	for _, f := range files {
+		dir := s.places.of(archive.Abs(root, f.Path))
+		if slices.Contains(r.Offline, dir) {
+			continue // 和归档目录一样，没挂上时不能算丢了
+		}
+		r.Checked++
+		if dir == "" || !there[f.ID] { // 目录从设置里去掉了，里面的也放不了
 			lost = append(lost, f)
 			continue
 		}
@@ -210,6 +227,16 @@ func Scan(st *store.Store) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, dir := range s.places.more {
+		if slices.Contains(r.Offline, dir) {
+			continue
+		}
+		more, err := s.unlisted(dir, known)
+		if err != nil {
+			return nil, err
+		}
+		extra = append(extra, more...)
+	}
 	inTrash, err := strays(st, root) // 数据库恢复过备份的话，那之后删掉的还在回收站里
 	if err != nil {
 		return nil, err
@@ -217,7 +244,7 @@ func Scan(st *store.Store) (*Report, error) {
 	for _, f := range lost {
 		twins := same[f.Hash] > 1
 		at := findMoved(root, f, extra, twins)
-		if back := findMoved(root, f, inTrash, twins); at < 0 && back >= 0 {
+		if back := findMoved(root, f, inTrash, twins); at < 0 && back >= 0 && !f.ReadOnly {
 			if err := putBack(archive.Abs(root, inTrash[back].Path), archive.Abs(root, f.Path)); err != nil {
 				return nil, err
 			}
@@ -244,28 +271,30 @@ func Scan(st *store.Store) (*Report, error) {
 	return r, nil
 }
 
-// unlisted 列出归档目录里没登记的视频和字幕。
-func (s *shelf) unlisted(root string, known map[string]bool) ([]Extra, error) {
+// unlisted 列出一处目录里没登记的视频和字幕。
+func (s *shelf) unlisted(top string, known map[string]bool) ([]Extra, error) {
+	root := s.places.root
 	busy, err := s.downloading(root)
 	if err != nil {
 		return nil, err
 	}
 	var out []Extra
-	err = filepath.WalkDir(root, func(full string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(top, func(full string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if full == root {
+			if full == top {
 				return err
 			}
 			return nil // 个别没有权限的目录跳过
 		}
 		rel := archive.Rel(root, full)
 		if d.IsDir() {
-			if full != root && (strings.HasPrefix(d.Name(), ".") || slices.Contains(systemDirs, d.Name()) || busy[rel]) {
+			if full != top && (full == root || strings.HasPrefix(d.Name(), ".") || strings.HasSuffix(d.Name(), ".trickplay") ||
+				slices.Contains(systemDirs, d.Name()) || busy[rel]) { // 归档目录可以放在其他视频目录里面，它单独查
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if known[rel] || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") || archive.Classify(rel).Role == "ignored" {
+		if known[rel] || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") || archive.Classify(s.places.inner(rel)).Role == "ignored" {
 			return nil
 		}
 		if _, err := os.Stat(full + ".aria2"); err == nil {
@@ -333,7 +362,7 @@ func (s *shelf) doubt(f store.File) (*Doubt, error) {
 		return nil, err
 	}
 	at := slices.IndexFunc(eps, func(e store.Episode) bool { return e.ID == f.EpisodeID })
-	c := archive.Classify(f.Path, w.Names()...)
+	c := archive.Classify(s.places.inner(f.Path), w.Names()...)
 	should := store.MatchEpisode(eps, store.EpMain, c.EpisodeNo)
 	if should == nil || at < 0 || should.ID == f.EpisodeID || eps[at].EpNo == c.EpisodeNo || eps[at].Sort == c.EpisodeNo {
 		return nil, nil
@@ -352,9 +381,13 @@ func Guess(st *store.Store, dir string, workID int64) ([]Extra, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, err := newShelf(st, files)
+	s, err := newShelf(st, root, files)
 	if err != nil {
 		return nil, err
+	}
+	top := s.places.of(archive.Abs(root, dir))
+	if top == "" {
+		return nil, errors.New("目录不在归档目录里，也不在其他视频目录里")
 	}
 	if s.works[workID] == nil {
 		return nil, errors.New("没有这部作品")
@@ -363,7 +396,7 @@ func Guess(st *store.Store, dir string, workID int64) ([]Extra, error) {
 	for _, f := range files {
 		known[f.Path] = true
 	}
-	all, err := s.unlisted(root, known)
+	all, err := s.unlisted(top, known)
 	if err != nil {
 		return nil, err
 	}
@@ -395,8 +428,12 @@ func Adopt(st *store.Store, p Pick) (*store.File, error) {
 	}
 	full := archive.Abs(root, path.Clean(p.Path))
 	rel := archive.Rel(root, full)
-	if !archive.Within(root, full) || archive.Within(MetaDir(root), full) {
-		return nil, errors.New("文件不在归档目录里")
+	at, err := placesOf(st, root)
+	if err != nil {
+		return nil, err
+	}
+	if at.of(full) == "" || archive.Within(MetaDir(root), full) {
+		return nil, errors.New("文件不在归档目录里，也不在其他视频目录里")
 	}
 	info, err := os.Lstat(full)
 	if err != nil || !info.Mode().IsRegular() {
@@ -417,7 +454,7 @@ func Adopt(st *store.Store, p Pick) (*store.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := archive.Classify(rel, w.Names()...)
+	c := archive.Classify(at.inner(rel), w.Names()...)
 	if c.Role == "ignored" {
 		return nil, fmt.Errorf("%s 不是视频，也不是能用的字幕", path.Base(rel))
 	}
