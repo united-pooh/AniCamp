@@ -78,7 +78,7 @@ func (s *Store) PendingTasks() ([]Task, error) {
 
 // MarkTaskSubmitted 记下下载器给的编号和种子里的文件清单；状态等下次轮询再更新。
 func (s *Store) MarkTaskSubmitted(t *Task) error {
-	_, err := s.db.Exec(`UPDATE tasks SET external_id = ?, files_json = ?, is_collection = ?, updated_at = ? WHERE id = ?`,
+	_, err := s.db.Exec(`UPDATE tasks SET external_id = ?, files_json = ?, is_collection = ?, error = '', updated_at = ? WHERE id = ?`,
 		t.ExternalID, marshalJSON(t.Files), boolInt(t.IsCollection), now(), t.ID)
 	return err
 }
@@ -180,4 +180,10 @@ func (s *Store) TaskForRelease(releaseID int64) (*Task, error) {
 		return nil, ErrNotFound
 	}
 	return t, err
+}
+
+// CountSubmittedTasks 数一数交给了下载器、还没下完的任务（含暂停的）。
+func (s *Store) CountSubmittedTasks() (n int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE external_id <> '' AND status IN ('waiting','downloading','paused')`).Scan(&n)
+	return n, err
 }

@@ -33,6 +33,41 @@ func (s *Store) LocateFile(id int64) (*File, string, error) {
 	return f, archive.Abs(root, f.Path), nil
 }
 
+// RebaseArchive 把归档根目录从 from 换成 to。文件记的是相对路径，不用改；
+// 任务要交给下载器的是绝对路径，跟着换；以前在根目录外、现在在里面的文件改记相对路径。
+func (s *Store) RebaseArchive(from, to string) error {
+	if err := s.SetSetting(archiveRootKey, to); err != nil {
+		return err
+	}
+	if from != "" {
+		tasks, err := s.ListTasks("")
+		if err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			dir := archive.Abs(to, archive.Rel(from, t.SavePath))
+			if t.SavePath == "" || dir == t.SavePath {
+				continue
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET save_path = ? WHERE id = ?`, dir, t.ID); err != nil {
+				return err
+			}
+		}
+	}
+	files, err := s.ListFiles()
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if path := archive.Rel(to, archive.Abs(to, f.Path)); path != f.Path {
+			if _, err := s.db.Exec(`UPDATE files SET path = ? WHERE id = ?`, path, f.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // WorkDir 返回这部作品的归档目录（相对归档根目录），还没下过时是空串。
 func (s *Store) WorkDir(workID int64) (string, error) {
 	var dir string

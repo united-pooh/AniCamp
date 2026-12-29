@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -30,7 +31,10 @@ func (s *Server) filePath(id int64) (*store.File, string, int, error) {
 		return nil, "", http.StatusForbidden, errors.New("文件不在归档根目录内")
 	}
 	if _, err := os.Stat(full); err != nil {
-		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上（索引与文件不一致）")
+		if _, err := library.Check(s.st); err != nil {
+			return nil, "", http.StatusServiceUnavailable, err
+		}
+		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上")
 	}
 	return f, full, 0, nil
 }

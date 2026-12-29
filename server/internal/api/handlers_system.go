@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/backup"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
@@ -164,6 +166,10 @@ func (s *Server) handleCatalogSync(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
 	res, err := s.ops.VerifyFiles()
+	if errors.Is(err, library.ErrOffline) {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

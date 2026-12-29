@@ -24,6 +24,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/mcpserver"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -150,13 +151,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	changed := make(chan struct{}, 1)
-	library := func() {
+	refill := func() {
 		select {
 		case changed <- struct{}{}:
 		default:
 		}
 	}
-	syncer.OnImport, ppl.OnImported = library, library
+	syncer.OnImport, ppl.OnImported = refill, refill
 	go keepLibraryFilled(ctx, changed, st, mediaSvc, ppl)
 	go mediaSvc.WarmHardware()
 	svc.Start(ctx)
@@ -169,6 +170,8 @@ func main() {
 
 	backups := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
 	backups.Start(ctx)
+	root := library.NewWatcher(st)
+	root.Start(ctx)
 	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, Backups: backups})
 	mcpSrv := mcpserver.New(mcpserver.Deps{
 		Store: st, Ops: op, People: ppl, Status: status, Reg: reg, Syncer: syncer, Tracker: trk, Account: acct,
@@ -177,7 +180,7 @@ func main() {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
 		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
-		Ops: op, Backups: backups, MCP: mcpSrv,
+		Ops: op, Backups: backups, Archive: root, MCP: mcpSrv,
 	})
 	httpSrv := &http.Server{
 		Handler:           trace.Handler(srv.Handler()),

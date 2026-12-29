@@ -97,7 +97,10 @@ export const api = {
   settings: () => req<Settings>('/settings'),
   /** mod 只取某个模块的日志，空 = 全部 */
   logs: (mod = '', limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}&mod=${mod}`),
-  putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
+  /** missingFiles：换了归档根目录，新目录里找不到的视频数 */
+  putSettings: (b: Partial<Settings>) =>
+    req<Settings & { missingFiles?: number }>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
+  confirmArchive: () => post<Settings>('/archive/confirm'),
   /** 测的是传进来的连接，不必先保存 */
   testDownloader: (name: string, { qbittorrent, aria2 }: Downloaders) =>
     post<{ ok: boolean; error?: string }>('/downloaders/test', { name, qbittorrent, aria2 }),

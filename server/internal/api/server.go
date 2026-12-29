@@ -16,6 +16,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/llm"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/mcpserver"
@@ -55,6 +56,7 @@ type Deps struct {
 	Logs    *logx.Store
 	Ops     *ops.Service
 	Backups *backup.Service
+	Archive *library.Watcher
 	MCP     *mcpserver.Server
 }
 
@@ -75,6 +77,7 @@ type Server struct {
 	logs    *logx.Store
 	ops     *ops.Service
 	backups *backup.Service
+	archive *library.Watcher
 	mux     *http.ServeMux
 
 	assistant *assistant.Service
@@ -83,7 +86,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops, backups: d.Backups,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops, backups: d.Backups, archive: d.Archive,
 		mux: http.NewServeMux(),
 	}
 	s.assistant = assistant.New(assistant.Deps{Stream: llm.New(d.Hub).Stream, Connect: d.MCP.Connect, Config: s.assistantConfig})
@@ -113,6 +116,7 @@ func (s *Server) routes() {
 	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
 	s.op("PUT /api/v1/settings", "保存设置", s.handlePutSettings)
+	s.op("POST /api/v1/archive/confirm", "确认归档目录", s.handleConfirmArchive)
 	m.Handle("GET /api/v1/transcode", s.auth(http.HandlerFunc(s.handleGetTranscode)))
 	s.op("PUT /api/v1/transcode", "保存转码设置", s.handlePutTranscode)
 	s.op("DELETE /api/v1/transcode/cache", "清空转码缓存", s.handleClearTranscodeCache)

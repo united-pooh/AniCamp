@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -64,25 +63,6 @@ func TestFirstAdminIsCreatedOnce(t *testing.T) {
 	}
 	if v, _ := st.GetSetting(setupStepKey); v != setupProxy {
 		t.Fatalf("进度没一起写入：%q", v)
-	}
-}
-
-func TestArchiveDirMustBeWritable(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "archive")
-	if err := ensureWritable(dir); err != nil {
-		t.Fatal(err)
-	}
-	if left, _ := os.ReadDir(dir); len(left) != 0 {
-		t.Fatalf("试写的文件没删掉：%v", left)
-	}
-	if os.Getuid() == 0 {
-		t.Skip("root 不受权限限制")
-	}
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureWritable(dir); err == nil {
-		t.Fatal("没有写入权限时应该报错")
 	}
 }
 

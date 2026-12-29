@@ -2,12 +2,14 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -185,5 +187,93 @@ func TestIndexResumesAfterCrash(t *testing.T) {
 	}
 	if n, _ := st.CountFiles(); n != 2 || status(t, st, task.ID).Status != store.TaskCompleted {
 		t.Fatalf("登记了 %d 个文件，状态 %q", n, status(t, st, task.ID).Status)
+	}
+}
+
+// unplug 模拟归档盘没挂上：挂载点还在，里面是空的。返回的函数把盘挂回来。
+func unplug(t *testing.T, st *store.Store) (plug func()) {
+	t.Helper()
+	root, err := library.Check(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(root, root+"-盘"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Remove(root); err != nil { // 不是空的就删不掉：说明往挂载点里写了东西
+			t.Fatal(err)
+		}
+		if err := os.Rename(root+"-盘", root); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// 归档盘没挂上：下完的先不入库、不算失败，挂回来自动入库。
+func TestIndexWaitsForArchiveRoot(t *testing.T) {
+	svc, _, st, task := newDone(t, "[某组] 某番 - 01.mkv")
+	ctx := context.Background()
+	plug := unplug(t, st)
+	_ = svc.Tick(ctx)
+	if got := status(t, st, task.ID); got.Status != store.TaskDownloading || got.Error == "" {
+		t.Fatalf("盘没挂上时任务 = %q %q", got.Status, got.Error)
+	}
+	plug()
+	_ = svc.Tick(ctx)
+	if got := status(t, st, task.ID); got.Status != store.TaskCompleted || got.Error != "" {
+		t.Fatalf("挂回来以后任务 = %q %q", got.Status, got.Error)
+	}
+}
+
+// 归档盘没挂上：新下载留着不交给下载器，免得下到系统盘里；挂回来自动接着交。
+func TestSubmitWaitsForArchiveRoot(t *testing.T) {
+	svc, adapter, st, req := newSlowService(t)
+	ctx := context.Background()
+	plug := unplug(t, st)
+	task, err := svc.Create(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SubmitPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, st, task.ID); adapter.adds.Load() != 0 || got.Status != store.TaskWaiting || got.Error == "" {
+		t.Fatalf("交了 %d 次，任务 = %q %q", adapter.adds.Load(), got.Status, got.Error)
+	}
+	plug()
+	if err := svc.SubmitPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(t, st, task.ID); adapter.adds.Load() != 1 || got.Error != "" {
+		t.Fatalf("交了 %d 次，任务报错 = %q", adapter.adds.Load(), got.Error)
+	}
+}
+
+// 归档盘没挂上时删视频：什么都不能动，不然记录没了、视频还在盘上。
+func TestDeleteRefusedWhileOffline(t *testing.T) {
+	svc, _, st, task := newDone(t, "[某组] 某番 - 01.mkv")
+	ctx := context.Background()
+	_ = svc.Tick(ctx)
+	files, _ := st.ListFiles()
+	unplug(t, st)
+	if err := svc.Remove(ctx, task.ID, true); !errors.Is(err, library.ErrOffline) {
+		t.Errorf("删任务和视频：%v", err)
+	}
+	if err := svc.DeleteFile(&files[0]); !errors.Is(err, library.ErrOffline) {
+		t.Errorf("删视频：%v", err)
+	}
+	if _, err := svc.Clear(ctx); !errors.Is(err, library.ErrOffline) {
+		t.Errorf("清空：%v", err)
+	}
+	if n, _ := st.CountFiles(); n != 1 {
+		t.Errorf("记录剩 %d 条，want 1", n)
+	}
+	_ = status(t, st, task.ID)
+	if err := svc.Remove(ctx, task.ID, false); err != nil {
+		t.Errorf("只删任务不碰盘，应当可以：%v", err)
 	}
 }

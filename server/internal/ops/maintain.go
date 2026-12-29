@@ -8,6 +8,7 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/backup"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -74,7 +75,7 @@ type VerifyResult struct {
 
 // VerifyFiles 逐个核对登记的文件还在不在。只看，不改磁盘也不改库。
 func (s *Service) VerifyFiles() (*VerifyResult, error) {
-	root, err := s.st.ArchiveRoot()
+	root, err := library.Check(s.st) // 盘没挂上时不能把整个库都算成丢了
 	if err != nil {
 		return nil, err
 	}

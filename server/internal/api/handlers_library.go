@@ -254,6 +254,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		"week":         week,
 		"pendingCount": len(pending),
 		"failing":      s.status.Failing(),
+		"archiveError": s.archive.Err(),
 		"tracker":      s.tracker.State(),
 		"catalog":      s.syncer.State(),
 		"catalogEmpty": len(airing) == 0,

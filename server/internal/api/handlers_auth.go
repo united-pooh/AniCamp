@@ -5,11 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -84,19 +84,6 @@ func (s *Server) handleSetupNext(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"setupStep": next})
 }
 
-// ensureWritable 建好目录并试写一个文件：目录存在但没有写入权限时，等到入库才失败就晚了。
-func ensureWritable(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".anicamp-*")
-	if err != nil {
-		return err
-	}
-	f.Close()
-	return os.Remove(f.Name())
-}
-
 type setupReq struct {
 	Username    string `json:"username"`
 	Password    string `json:"password"`
@@ -129,7 +116,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "请填写归档根目录")
 		return
 	}
-	if err := ensureWritable(req.ArchiveRoot); err != nil {
+	if err := library.EnsureWritable(req.ArchiveRoot); err != nil {
 		writeErr(w, http.StatusBadRequest, "归档根目录不可用："+err.Error())
 		return
 	}
@@ -146,6 +133,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "创建管理员失败："+err.Error())
 		return
 	}
+	s.archive.Refresh() // 趁目录在，把标记放好
 	if err := s.setSession(w, u.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -267,9 +255,13 @@ func (s *Server) ReloadProxy() {
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.settingsJSON())
+}
+
+func (s *Server) settingsJSON() map[string]any {
 	p := s.loadSettings()
 	files, _ := s.st.CountFiles()
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"archiveRoot":    p.ArchiveRoot,
 		"downloaders":    p.Downloaders,
 		"available":      s.reg.Names(),
@@ -281,7 +273,24 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"globalExcludes": p.GlobalExcludes,
 		"autoSkip":       p.AutoSkip,
 		"hasData":        files > 0,
-	})
+		"archiveError":   s.archive.Err(),
+	}
+}
+
+// handleConfirmArchive 归档目录被判成「没挂上」，但用户确认就是它。
+func (s *Server) handleConfirmArchive(w http.ResponseWriter, r *http.Request) {
+	root, err := s.st.ArchiveRoot()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	note(r, "archiveRoot", root)
+	if _, err := library.Move(s.st, root); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.archive.Refresh()
+	writeJSON(w, http.StatusOK, s.settingsJSON())
 }
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
@@ -289,13 +298,6 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(r, &p); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
-	}
-	p.ArchiveRoot = strings.TrimSpace(p.ArchiveRoot)
-	if p.ArchiveRoot != "" {
-		if err := os.MkdirAll(p.ArchiveRoot, 0o755); err != nil {
-			writeErr(w, http.StatusBadRequest, "归档根目录不可用："+err.Error())
-			return
-		}
 	}
 	p.Proxy.URL = strings.TrimSpace(p.Proxy.URL)
 	if _, err := p.Proxy.Parse(); err != nil {
@@ -320,8 +322,16 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	before := s.loadSettings()
+	missing := 0
+	if root := strings.TrimSpace(p.ArchiveRoot); root != before.ArchiveRoot {
+		var err error
+		if missing, err = library.Move(s.st, root); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.archive.Refresh()
+	}
 	sets := []struct{ k, v string }{
-		{"archiveRoot", p.ArchiveRoot},
 		{"bgmToken", strings.TrimSpace(p.BgmToken)},
 		{"tmdbKey", strings.TrimSpace(p.TmdbKey)},
 		{"mikanDomain", domain},
@@ -347,7 +357,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		s.syncer.ProxyChanged(context.Background())
 	}
 	note(r, "changed", settingsChanges(before, after))
-	s.handleGetSettings(w, r)
+	out := s.settingsJSON()
+	if missing > 0 {
+		note(r, "missing", missing)
+		out["missingFiles"] = missing
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func checkDownloaderURL(raw string) error {

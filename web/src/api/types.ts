@@ -285,6 +285,8 @@ export type HomePayload = {
   week: WeekDay[]
   pendingCount: number
   failing: SourceStatus[] | null
+  /** 归档目录没挂上时的原因，正常时为空 */
+  archiveError: string
   tracker: TrackerState
   catalog: CatalogState
   catalogEmpty: boolean
@@ -379,6 +381,8 @@ export type Settings = {
   globalExcludes: string[]
   autoSkip: boolean
   hasData: boolean
+  /** 归档目录没挂上时的原因，正常时为空 */
+  archiveError: string
 }
 
 export type ProbeResult = {

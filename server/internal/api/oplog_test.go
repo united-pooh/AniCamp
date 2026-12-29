@@ -66,7 +66,8 @@ func TestFailedOperationIsLoggedWithReason(t *testing.T) {
 // 设置里有密码和 token：写明改了哪几项，但值不能进日志。
 func TestSettingsLogNamesChangesWithoutSecrets(t *testing.T) {
 	e := newEnv(t)
-	body := `{"archiveRoot":"","pollMinutes":15,"mikanDomain":"mikanime.tv","bgmToken":"tok-very-private","downloaders":{"active":"fake","qbittorrent":{"password":"pw-very-private"}}}`
+	root, _ := e.st.ArchiveRoot()
+	body := `{"archiveRoot":"` + root + `","pollMinutes":15,"mikanDomain":"mikanime.tv","bgmToken":"tok-very-private","downloaders":{"active":"fake","qbittorrent":{"password":"pw-very-private"}}}`
 	got := e.send(t, "PUT", "/api/v1/settings", body, http.StatusOK)
 	changed := attr(got, "changed")
 	for _, want := range []string{"检测间隔 30 分钟 → 15 分钟", "蜜柑域名 mikanani.me → mikanime.tv", "bgm token", "qBittorrent"} {

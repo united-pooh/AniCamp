@@ -20,6 +20,7 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/trace"
@@ -29,6 +30,9 @@ const hashSizeCap = 64 << 20
 
 // listGrace 是刚交出去的任务在下载器里还查不到时的等待时间：qBittorrent 自己去下种子文件，下完才列出任务。
 const listGrace = 2 * time.Minute
+
+// resubmitEvery 是隔多久看一次还有没有没交给下载器的任务。
+const resubmitEvery = time.Minute
 
 type Service struct {
 	st  *store.Store
@@ -69,6 +73,7 @@ func (s *Service) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-s.wake:
+			case <-time.After(resubmitEvery): // 归档目录没挂上时留着没交的
 			}
 		}
 	}()
@@ -199,6 +204,17 @@ func (s *Service) SubmitPending(ctx context.Context) error {
 		return err
 	}
 	if len(list) == 0 {
+		return nil
+	}
+	if _, err := library.Check(s.st); err != nil {
+		for _, t := range list { // 先不交，免得下到系统盘里；目录回来了再交
+			if t.Error != err.Error() {
+				t.Error = err.Error()
+				if err := s.st.UpdateTaskState(&t); err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	}
 	ctx, span := trace.Start(ctx, "提交等待中的任务", "tasks", len(list))
@@ -422,7 +438,7 @@ func apply(t *store.Task, remote *downloader.Task) {
 	t.Error = remote.Error
 }
 
-// finish 把下完的任务入库。入库成功才写成「完成」：中途断电或重启，任务还是「下载中」，下次轮询接着入库。
+// finish 把下完的任务入库。入库成功才写成「完成」：中途断电、重启或归档目录没挂上，任务还是「下载中」，下次轮询接着入库。
 func (s *Service) finish(ctx context.Context, id int64, remote *downloader.Task, adapter downloader.Adapter) {
 	t, unlock, err := s.lockTask(id)
 	if err != nil {
@@ -437,7 +453,10 @@ func (s *Service) finish(ctx context.Context, id int64, remote *downloader.Task,
 	if ctx.Err() != nil {
 		return // 正在退出，下次启动接着入库
 	}
-	if err != nil {
+	if errors.Is(err, library.ErrOffline) {
+		t.Status = string(downloader.StatusDownloading)
+		t.Error = err.Error() // 目录回来了再入库
+	} else if err != nil {
 		t.Status = string(downloader.StatusFailed)
 		t.Error = "入库失败：" + err.Error()
 		logx.L("tasks").Warn("入库失败", "taskId", t.ID, "err", err)
@@ -467,7 +486,7 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 	if err != nil {
 		return err
 	}
-	root, err := s.st.ArchiveRoot()
+	root, err := library.Check(s.st)
 	if err != nil {
 		return err
 	}
@@ -749,18 +768,24 @@ func (s *Service) Remove(ctx context.Context, id int64, deleteFiles bool) error 
 }
 
 func (s *Service) remove(ctx context.Context, t *store.Task, deleteFiles bool) error {
-	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
-		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
-	}
+	var files []store.File
 	if deleteFiles {
-		files, err := s.st.ListFilesByWork(t.WorkID)
+		all, err := s.st.ListFilesByWork(t.WorkID)
 		if err != nil {
 			return err
 		}
-		files = slices.DeleteFunc(files, func(f store.File) bool { return f.TaskID != t.ID })
-		if err := s.deleteFiles(files); err != nil {
-			return err
+		files = slices.DeleteFunc(all, func(f store.File) bool { return f.TaskID != t.ID })
+		if len(files) > 0 { // 先确认目录在，再去动下载器
+			if _, err := library.Check(s.st); err != nil {
+				return err
+			}
 		}
+	}
+	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
+		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
+	}
+	if err := s.deleteFiles(files); err != nil {
+		return err
 	}
 	return s.st.DeleteTask(t.ID)
 }
@@ -770,7 +795,7 @@ func (s *Service) deleteFiles(files []store.File) error {
 	if len(files) == 0 {
 		return nil
 	}
-	root, err := s.st.ArchiveRoot()
+	root, err := library.Check(s.st)
 	if err != nil {
 		return err
 	}

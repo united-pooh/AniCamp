@@ -1,3 +1,4 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { Select } from '../../components/Select'
 import { useToast } from '../../components/Toast'
@@ -38,8 +39,29 @@ function TestDownloader({ name, label, subtle }: { name: string; label: string; 
   )
 }
 
+/** 归档目录被判成没挂上：盘其实在、只是里面被清空过时，由用户确认接着用。 */
+function ArchiveOffline({ reason }: { reason: string }) {
+  const toast = useToast()
+  const qc = useQueryClient()
+  const confirm = useMutation({
+    mutationFn: api.confirmArchive,
+    onSuccess: () => qc.invalidateQueries(),
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+  return (
+    <div className="settings__row" style={{ marginTop: 12 }}>
+      <span className="note">
+        <span className="probe__dot" aria-hidden /> {reason}
+      </span>
+      <button type="button" className="btn btn--ghost btn--sm" onClick={() => confirm.mutate()} disabled={confirm.isPending}>
+        盘已经挂好，就用这个目录
+      </button>
+    </div>
+  )
+}
+
 export function StoragePage() {
-  const { form, set, setDl } = useSettingsForm()
+  const { form, saved, set, setDl } = useSettingsForm()
 
   return (
     <>
@@ -57,6 +79,7 @@ export function StoragePage() {
             placeholder="/data/archive"
           />
         </div>
+        {saved.archiveError && <ArchiveOffline reason={saved.archiveError} />}
       </section>
 
       <section className="card">

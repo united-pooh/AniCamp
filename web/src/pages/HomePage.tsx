@@ -203,7 +203,7 @@ function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
 function Notices({ data }: { data: HomePayload }) {
   const failing = data.failing ?? []
   const syncing = data.catalog.running && !data.catalogEmpty // 还是空库时，舞台上已经在说了
-  if (!syncing && !data.pendingCount && !failing.length) return null
+  if (!syncing && !data.pendingCount && !failing.length && !data.archiveError) return null
   return (
     <div className="notices">
       {syncing && (
@@ -216,6 +216,13 @@ function Notices({ data }: { data: HomePayload }) {
         <Link className="notice notice--action" to="/pending">
           <span className="notice__dot" aria-hidden />
           {data.pendingCount} 部番没对上蜜柑番剧，查不到更新
+          <Icon name="chevron-right" size={15} />
+        </Link>
+      )}
+      {data.archiveError && (
+        <Link className="notice notice--danger notice--action" to="/settings/storage" title={data.archiveError}>
+          <span className="notice__dot" aria-hidden />
+          归档目录没挂上，视频暂时放不了
           <Icon name="chevron-right" size={15} />
         </Link>
       )}
