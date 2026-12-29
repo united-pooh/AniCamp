@@ -2,7 +2,7 @@
 // docs/superpowers/specs/2026-12-24-web-motion-design.md §7）。
 //
 // 用法：node scripts/motion.mjs [baseUrl] [只跑名字里含这个词的用例]
-// 需要：库里有放送表；首页至少有一部「待看」的番（先跑一遍 e2e.mjs 就有）。
+// 需要：库里有放送表和几部收藏过的番（媒体库的筛选至少四项）；首页「在追」里至少有一部能看的番（先跑一遍 e2e.mjs 就有）。
 import { chromium } from 'playwright-core'
 
 const BASE = process.argv[2] ?? 'http://localhost:8099'
@@ -80,7 +80,7 @@ const settled = async (page) => {
 }
 const home = async (page) => {
   await page.goto(BASE, { waitUntil: 'load' })
-  await page.waitForSelector('.calendar .workcard')
+  await page.waitForSelector('.week__grid .workcard')
 }
 
 
@@ -117,7 +117,7 @@ const test = (name, run) => cases.push([name, run])
 test('按下：按钮略微缩小，松开恢复', async () => {
   const page = await open()
   await home(page)
-  const btn = page.locator('.page__head .btn').first()
+  const btn = page.locator('.stage__actions .btn').first()
   await btn.hover()
   const scale = () => btn.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)
   await page.mouse.down()
@@ -141,7 +141,7 @@ const menuOrigin = (page) =>
 test('菜单：从指针处展开，关闭时有收起过程', async () => {
   const page = await open()
   await home(page)
-  const card = page.locator('.calendar .workcard').first()
+  const card = page.locator('.week__grid .workcard').first()
   await card.scrollIntoViewIfNeeded()
   const b = await card.boundingBox()
   const at = { x: Math.round(b.x + 40), y: Math.round(b.y + 60) }
@@ -166,7 +166,7 @@ test('菜单：靠近右下角时整块留在屏幕里，原点仍在指针处',
   const page = await open()
   await home(page)
   const at = await page.evaluate(() => {
-    const cards = [...document.querySelectorAll('.calendar .workcard')]
+    const cards = [...document.querySelectorAll('.week__grid .workcard')]
     const right = cards.reduce((a, c) => (c.getBoundingClientRect().right > a.getBoundingClientRect().right ? c : a))
     window.scrollBy(0, right.getBoundingClientRect().bottom - window.innerHeight + 10)
     const r = right.getBoundingClientRect()
@@ -184,7 +184,7 @@ test('菜单：靠近右下角时整块留在屏幕里，原点仍在指针处',
 test('菜单：收起途中再次右键，新菜单出现在新位置', async () => {
   const page = await open()
   await home(page)
-  const card = page.locator('.calendar .workcard').first()
+  const card = page.locator('.week__grid .workcard').first()
   await card.scrollIntoViewIfNeeded()
   const b = await card.boundingBox()
   await page.mouse.click(b.x + 20, b.y + 20, { button: 'right' })
@@ -204,7 +204,7 @@ test('菜单：收起途中再次右键，新菜单出现在新位置', async ()
 test('弹窗：朝触发处放大，关闭时有收起过程', async () => {
   const page = await open()
   await home(page)
-  const card = page.locator('.calendar .workcard').first()
+  const card = page.locator('.week__grid .workcard').first()
   await card.scrollIntoViewIfNeeded()
   const b = await card.boundingBox()
   await page.mouse.click(b.x + 20, b.y + 20, { button: 'right' })
@@ -236,25 +236,34 @@ test('弹窗：朝触发处放大，关闭时有收起过程', async () => {
 })
 
 // ---------- 选中与展开 ----------
+/** 媒体库的筛选：有内容的才显示，至少要有四个才看得出滑动 */
+const filters = async (page) => {
+  await page.goto(`${BASE}/library`)
+  const pills = page.locator('.library__filters .pill')
+  await pills.nth(1).waitFor()
+  await page.waitForTimeout(300)
+  const last = (await pills.count()) - 1
+  assert(last >= 3, '筛选不够四个，无法测试')
+  return { pills, last }
+}
+
 test('胶囊：选中底块滑到新位置', async () => {
   const page = await open()
-  await home(page)
-  const pills = page.locator('.calendar .pill')
-  await pills.first().scrollIntoViewIfNeeded()
+  const { pills, last } = await filters(page)
   await pills.nth(0).click()
   await page.waitForTimeout(600)
   const from = await pills.nth(0).boundingBox()
-  const to = await pills.nth(5).boundingBox()
-  await watch(page, '.calendar .trail path')
-  await pills.nth(5).click()
+  const to = await pills.nth(last).boundingBox()
+  await watch(page, '.library__filters .trail path')
+  await pills.nth(last).click()
   const seen = (await frames(page)).filter((f) => f.d)
   const middle = seen.filter((f) => f.x + f.w > from.x + from.width + 20 && f.x + f.w < to.x + to.width - 20)
   assert(middle.length >= 2, `没有滑动过程，只有 ${seen.length} 帧`)
   assert(seen.some((f) => pieces(f) === 3 && f.w > from.width * 1.5), '没有拉出丝')
   assert(seen.some((f) => pieces(f) === 2), '丝没有扯断')
   assert(seen.at(-1).ms - seen[0].ms < 600, `拖了 ${Math.round(seen.at(-1).ms - seen[0].ms)} 毫秒`)
-  assert(!(await page.locator('.calendar .trail path').getAttribute('d')), '停下后拉丝层没有清空')
-  const end = await box(page, '.calendar .pill__thumb')
+  assert(!(await page.locator('.library__filters .trail path').getAttribute('d')), '停下后拉丝层没有清空')
+  const end = await box(page, '.library__filters .pill__thumb')
   assert(near(end.x, to.x) && near(end.w, to.width), `终点 ${JSON.stringify(end)}，应为 ${JSON.stringify(to)}`)
 })
 
@@ -263,8 +272,8 @@ test('侧栏：页面滚动过再切换，底块仍沿侧栏滑动', async () =>
   await home(page)
   await page.evaluate(() => window.scrollTo(0, 900))
   const from = await page.locator('.navitem').nth(0).boundingBox()
-  const to = await page.locator('.navitem').nth(3).boundingBox()
-  await page.locator('.navitem').nth(3).click()
+  const to = await page.locator('.navitem').nth(2).boundingBox()
+  await page.locator('.navitem').nth(2).click()
   const ys = []
   for (let i = 0; i < 12; i++) {
     const thumb = await box(page, '.sidebar .trail path')
@@ -278,29 +287,29 @@ test('侧栏：页面滚动过再切换，底块仍沿侧栏滑动', async () =>
 })
 
 /** 导航的底块都是果冻：始终一整块，走的时候沿移动方向拉长 */
-async function jelly(page, row, item, thumb, along) {
+async function jelly(page, row, item, thumb, along, n = 3) {
   const rest = await box(page, thumb)
   await watch(page, `${row} .trail path`)
-  await page.locator(item).nth(3).click()
+  await page.locator(item).nth(n).click()
   const seen = (await frames(page)).filter((f) => f.d)
   assert(seen.length >= 5, `没有过程，只有 ${seen.length} 帧`)
   assert(seen.every((f) => pieces(f) === 1), '还在拉丝')
   assert(seen.some((f) => f[along] > rest[along] + 4), `没有拉长：${seen.map((f) => Math.round(f[along]))}`)
   const end = await box(page, thumb)
-  const to = await page.locator(item).nth(3).boundingBox()
+  const to = await page.locator(item).nth(n).boundingBox()
   assert(near(end.x, to.x) && near(end.y, to.y), '没有停在点中的那一项')
 }
 
 test('侧栏：底块是一整块果冻，不拉丝', async () => {
   const page = await open()
   await home(page)
-  await jelly(page, '.sidebar', '.navitem', '.navitem__thumb', 'h')
+  await jelly(page, '.sidebar', '.navitem', '.navitem__thumb', 'h', 2)
 })
 
 test('手机标签栏：底块是一整块果冻，不拉丝', async () => {
   const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   await home(page)
-  await jelly(page, '.tabbar', '.tabitem', '.tabitem__thumb', 'w')
+  await jelly(page, '.tabbar', '.tabitem', '.tabitem__thumb', 'w', 2)
 })
 
 test('设置分类：底块是一整块果冻，不拉丝', async () => {
@@ -359,9 +368,9 @@ test('设置分类：页面滚动过再切换，底块仍在栏内滑动', async
 test('折叠栏：高度平滑撑开与收拢', async () => {
   const page = await open()
   await page.goto(`${BASE}/works/${await anyWork(page)}`)
-  const trigger = page.locator('.accordion__trigger').nth(1)
+  const trigger = page.locator('.accordion__trigger').nth(2)
   await trigger.scrollIntoViewIfNeeded()
-  const height = () => page.locator('.accordion__item').nth(1).evaluate((el) => el.offsetHeight)
+  const height = () => page.locator('.accordion__item').nth(2).evaluate((el) => el.offsetHeight)
   const closed = await height()
   await trigger.click()
   await page.waitForTimeout(90)
@@ -380,13 +389,11 @@ test('折叠栏：高度平滑撑开与收拢', async () => {
 // ---------- 粘黏 ----------
 test('底块：连着点几个，不等上一次走完，停在最后点的那个', async () => {
   const page = await open()
-  await home(page)
-  const pills = page.locator('.calendar .pill')
-  await pills.first().scrollIntoViewIfNeeded()
+  const { pills, last } = await filters(page)
   await pills.nth(0).click()
   await page.waitForTimeout(600)
-  await watch(page, '.calendar .trail path')
-  for (const n of [6, 2, 5]) {
+  await watch(page, '.library__filters .trail path')
+  for (const n of [last, 1, last - 1]) {
     await pills.nth(n).click()
     await page.waitForTimeout(70)
   }
@@ -395,10 +402,10 @@ test('底块：连着点几个，不等上一次走完，停在最后点的那�
     const jump = Math.abs(seen[i].x + seen[i].w - seen[i - 1].x - seen[i - 1].w)
     assert(jump < 200, `底块跳了 ${Math.round(jump)}px`)
   }
-  const to = await pills.nth(5).boundingBox()
-  const end = await box(page, '.calendar .pill__thumb')
+  const to = await pills.nth(last - 1).boundingBox()
+  const end = await box(page, '.library__filters .pill__thumb')
   assert(near(end.x, to.x) && near(end.w, to.width), '没有停在最后点的那个')
-  const hidden = await page.locator('.calendar .pill__thumb').evaluate((el) => getComputedStyle(el).visibility)
+  const hidden = await page.locator('.library__filters .pill__thumb').evaluate((el) => getComputedStyle(el).visibility)
   assert(hidden === 'visible', '停下后底块没有露出来')
 })
 
@@ -425,7 +432,7 @@ test('按钮菜单：从按钮里挤出、拉丝、扯断，收起时被吸回�
 test('右键菜单：从指针处的一小滴摊开', async () => {
   const page = await open()
   await home(page)
-  const card = page.locator('.calendar .workcard').first()
+  const card = page.locator('.week__grid .workcard').first()
   await card.scrollIntoViewIfNeeded()
   const b = await card.boundingBox()
   await watch(page, '.menu')
@@ -469,7 +476,7 @@ test('下拉框：从框里挤出，能用键盘选，收起后藏好，再开�
 test('选集：相邻的融成一块，取消中间一集就断成两块', async () => {
   const page = await open()
   await page.goto(`${BASE}/works/${await batchWork(page)}`)
-  await page.getByRole('button', { name: '批量下载' }).click()
+  await page.locator('.work__actions').getByRole('button', { name: '下载' }).click()
   await page.waitForSelector('.epick__cell')
   await page.getByRole('button', { name: '清空' }).click()
   await page.waitForTimeout(600)
@@ -499,14 +506,14 @@ test('选集：相邻的融成一块，取消中间一集就断成两块', async
 
 test('粘黏：减弱动态效果时直接到位', async () => {
   const page = await open({ reducedMotion: 'reduce' })
-  await home(page)
-  const pills = page.locator('.calendar .pill')
-  await pills.first().scrollIntoViewIfNeeded()
+  const { pills, last } = await filters(page)
   await pills.nth(0).click()
-  await watch(page, '.calendar .trail path')
-  await pills.nth(5).click()
+  await watch(page, '.library__filters .trail path')
+  await pills.nth(last).click()
   assert((await frames(page)).every((f) => !f.d), '底块仍在拉丝')
-  const card = page.locator('.calendar .workcard').first()
+  await home(page)
+  const card = page.locator('.week__grid .workcard').first()
+  await card.scrollIntoViewIfNeeded()
   const b = await card.boundingBox()
   await watch(page, '.menu')
   await page.mouse.click(b.x + 20, b.y + 20, { button: 'right' })
@@ -542,18 +549,17 @@ async function anyWork(page) {
 
 /** 把日历里第 n 张卡片滚到屏幕中间，返回它的位置 */
 async function calendarCard(page, n = 0) {
-  const card = page.locator('.calendar .workcard').nth(n)
+  const card = page.locator('.week__grid .workcard').nth(n)
   await card.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.waitForTimeout(250)
-  const href = await card.getAttribute('href')
-  return { card, href, media: await card.locator('.workcard__media').boundingBox() }
+  return { card, media: await card.locator('.workcard__media').boundingBox() }
 }
 
 test('海报：飞进作品页，后退缩回原卡片并还原滚动与星期', async () => {
   const page = await open()
   await home(page)
   const day = 2
-  await page.locator('.calendar .pill').nth(day).click()
+  await page.locator('.week .day__head').nth(day).click()
   await page.waitForTimeout(400)
   const { card, media } = await calendarCard(page, 3)
   const y = await page.evaluate(() => window.scrollY)
@@ -561,21 +567,21 @@ test('海报：飞进作品页，后退缩回原卡片并还原滚动与星期',
   await page.waitForSelector('.work__title')
   await settled(page)
   const [go] = await zooms(page)
-  const poster = await box(page, '.hero__poster')
+  const poster = await box(page, '.work__cover')
   assert(go, '没有海报飞行')
   assert(near(go.from.w, media.width, 14), `起点宽 ${go.from.w}，卡片宽 ${media.width}`)
   assert(near(go.to.w, poster.w), `终点宽 ${go.to.w}，落点宽 ${poster.w}`)
   assert((await page.evaluate(() => window.scrollY)) === 0, '作品页没有从顶部开始')
 
   await page.goBack()
-  await page.waitForSelector('.calendar')
+  await page.waitForSelector('.week')
   await settled(page)
   const back = (await zooms(page)).at(-1)
   assert((await zooms(page)).length === 2, '后退没有海报飞行')
   assert(near(back.to.w, media.width), `缩回宽 ${back.to.w}，卡片宽 ${media.width}`)
   assert(near(await page.evaluate(() => window.scrollY), y, 1), '竖向位置没有还原')
   assert(
-    await page.locator('.calendar .pill').nth(day).evaluate((el) => el.classList.contains('pill--active')),
+    (await page.locator('.week .day__head').nth(day).getAttribute('aria-selected')) === 'true',
     '选中的星期没有还原',
   )
 })
@@ -584,7 +590,7 @@ test('海报：媒体库的筛选、搜索词在返回后还在', async () => {
   const page = await open()
   await page.goto(`${BASE}/library`)
   await page.waitForSelector('.library__grid .workcard')
-  await page.locator('.pill', { hasText: '在看' }).click()
+  await page.locator('.library__filters .pill', { hasText: '在看' }).click()
   await page.waitForTimeout(500)
   await page.locator('.library__grid .workcard').first().click()
   await page.waitForSelector('.work__title')
@@ -592,7 +598,7 @@ test('海报：媒体库的筛选、搜索词在返回后还在', async () => {
   await page.goBack()
   await page.waitForSelector('.library__grid .workcard')
   await settled(page)
-  assert((await page.locator('.pill--active').innerText()) === '在看', '筛选没有还原')
+  assert((await page.locator('.library__filters .pill--active').innerText()).startsWith('在看'), '筛选没有还原')
   assert((await zooms(page)).length === 2, '后退没有缩回卡片')
 })
 
@@ -600,31 +606,33 @@ test('海报：横排滚动过，返回后横向位置还原', async () => {
   const page = await open({ viewport: { width: 900, height: 900 } })
   const id = await playable(page)
   await page.goto(`${BASE}/works/${id}`)
-  await page.waitForSelector('.rail__track .epcard')
+  await page.locator('.accordion__trigger').first().click()
+  await page.waitForSelector('.rail__track a.credit', { timeout: 20000 })
+  await page.waitForTimeout(600)
   const track = page.locator('.rail__track').first()
   await track.evaluate((el) => {
     el.scrollIntoView({ block: 'center', behavior: 'instant' })
-    el.scrollTo({ left: 620, behavior: 'instant' })
+    el.scrollTo({ left: 320, behavior: 'instant' })
   })
   await page.waitForTimeout(300)
   const left = await track.evaluate((el) => el.scrollLeft)
   assert(left > 100, '横排没有滚动，无法测试')
   await page.evaluate(() => {
     const mid = window.innerWidth / 2
-    const link = [...document.querySelectorAll('.epcard__link')].find((a) => {
+    const link = [...document.querySelectorAll('a.credit')].find((a) => {
       const r = a.getBoundingClientRect()
       return r.left < mid && r.right > mid
     })
-    ;(link ?? document.querySelector('.epcard__link')).click()
+    ;(link ?? document.querySelector('a.credit')).click()
   })
-  await page.waitForSelector('.epdetail__still')
+  await page.waitForSelector('.person')
   await settled(page)
   await page.goBack()
-  await page.waitForSelector('.rail__track .epcard')
+  await page.waitForSelector('.rail__track a.credit')
   await settled(page)
   const after = await track.evaluate((el) => el.scrollLeft)
   assert(near(after, left, 3), `横向位置 ${after}，原来 ${left}`)
-  assert((await zooms(page)).length === 2, '剧照没有往返飞行')
+  assert((await zooms(page)).length === 2, '头像没有往返飞行')
 })
 
 test('海报：同一部番出现两次，缩回当初点的那张', async () => {
@@ -639,12 +647,14 @@ test('海报：同一部番出现两次，缩回当初点的那张', async () =>
   await page.setViewportSize({ width: 1440, height: 2400 })
   await page.waitForTimeout(300)
   const second = page.locator(`[data-zoom="${twice}"]`).last()
+  await second.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(300)
   const target = await second.boundingBox()
-  await second.click({ position: { x: 60, y: 60 } })
+  await second.click()
   await page.waitForSelector('.work__title')
   await settled(page)
   await page.goBack()
-  await page.waitForSelector('.calendar')
+  await page.waitForSelector('.week')
   const marked = await page.waitForFunction(() => {
     const el = document.querySelector('[data-zoom-to]')
     return el && el.getBoundingClientRect().toJSON()
@@ -663,7 +673,7 @@ test('海报：离开前把落点滚出屏幕，返回只淡入淡出', async ()
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await page.waitForTimeout(150)
   await page.goBack()
-  await page.waitForSelector('.calendar')
+  await page.waitForSelector('.week')
   await settled(page)
   assert((await views(page)).length === 2, '后退没有过渡')
   assert((await zooms(page)).length === 1, '落点不在屏幕里仍有海报飞行')
@@ -685,11 +695,11 @@ test('打断：过渡中立刻点别处，停在最后点的那页', async () =>
   const page = await open()
   await home(page)
   const { card } = await calendarCard(page)
-  const nav = await page.locator('.navitem', { hasText: '任务' }).boundingBox()
+  const nav = await page.locator('.navitem', { hasText: '下载' }).boundingBox()
   await card.click({ position: { x: 60, y: 90 } })
   await page.waitForTimeout(140)
   await page.mouse.click(nav.x + 40, nav.y + 15)
-  await page.waitForFunction(() => document.querySelector('.page__title')?.textContent === '任务', null, { timeout: 1500 })
+  await page.waitForFunction(() => document.querySelector('.page__title')?.textContent === '下载', null, { timeout: 1500 })
   await settled(page)
   assert(new URL(page.url()).pathname === '/tasks', `停在 ${page.url()}`)
 })
@@ -704,7 +714,7 @@ test('接口慢：不等数据，先切到骨架', async () => {
   const { card } = await calendarCard(page)
   await card.click({ position: { x: 60, y: 90 } })
   const t0 = Date.now()
-  await page.waitForSelector('.calendar', { state: 'detached', timeout: 1000 })
+  await page.waitForSelector('.week', { state: 'detached', timeout: 1000 })
   const took = Date.now() - t0
   assert(took < 400, `切换用了 ${took}ms`)
   await page.waitForSelector('.work__title', { timeout: 4000 })
@@ -724,7 +734,7 @@ async function playable(page) {
 test('剧集卡：放大成播放画面，返回缩回卡片', async () => {
   const page = await open()
   await page.goto(`${BASE}/works/${await playable(page)}`)
-  const hit = page.locator('.epcard--downloaded .epcard__hit, .epcard--watching .epcard__hit, .epcard--watched .epcard__hit').first()
+  const hit = page.locator('.epcard:has(.epcard__play) .epcard__hit').first()
   await hit.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.waitForTimeout(250)
   await hit.click({ position: { x: 40, y: 40 } })
@@ -742,15 +752,14 @@ test('剧集卡：放大成播放画面，返回缩回卡片', async () => {
 test('带 ?eps= 进作品页：过渡结束后才滚到那一集，返回后不再抢滚动', async () => {
   const page = await open()
   await home(page)
-  const card = page.locator('.rail--board .workcard').first()
-  await card.click({ position: { x: 60, y: 90 } })
+  await page.locator('.rows .row__link').first().click()
   await page.waitForSelector('.epcard--highlight')
   await settled(page)
   await page.waitForTimeout(900)
   assert((await page.evaluate(() => window.scrollY)) > 100, '没有滚到高亮的集')
   await page.evaluate(() => window.scrollTo({ top: 60, behavior: 'instant' }))
-  await page.locator('.navitem', { hasText: '任务' }).click()
-  await page.waitForFunction(() => document.querySelector('.page__title')?.textContent === '任务')
+  await page.locator('.navitem', { hasText: '下载' }).click()
+  await page.waitForFunction(() => document.querySelector('.page__title')?.textContent === '下载')
   await settled(page)
   await page.goBack()
   await page.waitForSelector('.work__title')
@@ -775,18 +784,83 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
       }
     })
     // 直接触发点击：Playwright 的 click 自己也会调用 scrollIntoView
-    await page.evaluate(() => document.querySelector('.rail--board .workcard').click())
+    await page.evaluate(() => document.querySelector('.rows .row__link').click())
     await page.waitForFunction(() => window.__leftEarly, null, { timeout: 4000 })
-    await page.waitForSelector('.calendar')
+    await page.waitForSelector('.week')
     await page.waitForTimeout(1000)
     assert((await page.evaluate(() => window.scrollY)) === 0, `首页偏了 ${await page.evaluate(() => window.scrollY)}px`)
   })
 }
 
+// ---------- 搜索与灯串 ----------
+test('搜索：快捷键打开，方向键选，回车进页面，Esc 关掉', async () => {
+  const page = await open()
+  await home(page)
+  const title = await page.locator('.rows .row__title .clamp-1').first().innerText()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.waitForSelector('.finder input')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  assert((await page.locator('.finder').count()) === 0, 'Esc 没有关掉')
+  await page.keyboard.press('/')
+  await page.waitForSelector('.finder input')
+  assert(await page.evaluate(() => document.activeElement?.matches('.finder input')), '焦点不在搜索框里')
+  await page.keyboard.type(title)
+  await page.waitForFunction((t) => document.querySelector('.finder [aria-selected="true"]')?.textContent.includes(t), title)
+  const first = await page.locator('.finder [aria-selected="true"]').getAttribute('id')
+  await page.keyboard.press('ArrowDown')
+  assert((await page.locator('.finder [aria-selected="true"]').getAttribute('id')) !== first, '方向键没有移动')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.work__title')
+  assert((await page.locator('.work__title').innerText()) === title, '没有进到选中的番')
+  assert((await page.locator('.finder').count()) === 0 || (await page.waitForTimeout(500), await page.locator('.finder').count()) === 0, '进了页面还开着')
+})
+
+test('灯串：一集一格，点哪格就滚到哪集', async () => {
+  const page = await open({ viewport: { width: 1440, height: 520 } })
+  await page.goto(`${BASE}/works/${await batchWork(page)}`)
+  await page.waitForSelector('.epmap .cell')
+  await page.waitForTimeout(500)
+  const cells = page.locator('.epmap .cell')
+  const total = await page.evaluate(async () => {
+    const { episodes } = await (await fetch(`/api/v1/works/${location.pathname.split('/').pop()}`)).json()
+    return episodes.filter((e) => e.type === 0).length
+  })
+  assert((await cells.count()) === total, `${await cells.count()} 格，正片 ${total} 集`)
+  await cells.last().click()
+  await page.waitForSelector('.epcard--highlight')
+  await page.waitForTimeout(900)
+  const at = await box(page, '.epcard--highlight')
+  assert(at.y >= 0 && at.y + at.h <= 520, `那一集不在屏幕里：${JSON.stringify(at)}`)
+})
+
+test('助手：还没连上就发消息，等连上了再送出去', async () => {
+  const page = await open()
+  const order = []
+  await page.route('**/api/v1/assistant/stream', async (route) => {
+    await new Promise((r) => setTimeout(r, 800))
+    order.push('连上')
+    await route.fulfill({ contentType: 'text/event-stream', body: 'data: {"full":true,"state":"idle","from":0,"items":[]}\n\n' })
+  })
+  await page.route('**/api/v1/assistant/messages', async (route) => {
+    order.push('发送')
+    await route.fulfill({ json: { ok: true } })
+  })
+  await home(page)
+  const entry = page.locator('.sidebar__assistant')
+  assert(await entry.count(), '没有设置助手的模型，无法测试')
+  await entry.click()
+  await page.fill('.assistant__input', '你好')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.assistant__input').value === '')
+  assert(order[0] === '连上' && order[1] === '发送', `先后不对：${order}`)
+})
+
 // ---------- 倾斜 ----------
 const tilt = (page) =>
   page.evaluate(() => {
-    const el = document.querySelector('.calendar .workcard .workcard__tilt')
+    const el = document.querySelector('.week__grid .workcard .workcard__tilt')
     const m = new DOMMatrix(getComputedStyle(el).transform)
     const deg = (r) => (Math.asin(Math.max(-1, Math.min(1, r))) * 180) / Math.PI
     const scale = Math.hypot(m.m11, m.m12, m.m13) || 1
@@ -827,9 +901,9 @@ test('减弱动态效果：没有页面过渡、倾斜和位移', async () => {
   await page.waitForSelector('.work__title')
   assert((await views(page)).length === 0, '仍触发了页面过渡')
   assert((await page.evaluate(() => window.scrollY)) === 0, '没有从顶部开始')
-  const trigger = page.locator('.accordion__trigger').nth(1)
+  const trigger = page.locator('.accordion__trigger').nth(2)
   await trigger.scrollIntoViewIfNeeded()
-  const item = page.locator('.accordion__item').nth(1)
+  const item = page.locator('.accordion__item').nth(2)
   await trigger.click()
   await page.waitForTimeout(60)
   const early = await item.evaluate((el) => el.offsetHeight)
@@ -840,12 +914,12 @@ test('减弱动态效果：没有页面过渡、倾斜和位移', async () => {
 // ---------- 执行 ----------
 const login = await open()
 await login.goto(BASE, { waitUntil: 'load' })
-await login.waitForSelector('#username, .calendar')
+await login.waitForSelector('#username, .week')
 if (await login.locator('#username').count()) {
   await login.fill('#username', USER)
   await login.fill('#password', PASS)
   await login.click('button[type=submit]')
-  await login.waitForSelector('.calendar', { timeout: 15000 })
+  await login.waitForSelector('.week', { timeout: 15000 })
 }
 storage = await login.context().storageState()
 await login.context().close()
