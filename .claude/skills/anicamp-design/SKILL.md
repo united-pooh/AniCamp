@@ -8,17 +8,17 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 完整契约见 `docs/design-system.md`；取值唯一来源是 `web/src/styles/tokens.css`。
 **改样式前先跑一遍 `npm run check:design`（在 `web/` 下），它会拦下绕过 token 的裸值。**
 
-## 概念：夜晚营地
+## 概念：夜里的营地，亮着的灯
 
-深色底是夜色，强调色是篝火暖橙。**强调色只用在主操作与进度上。**
+底色是夜里的松林，**亮着的灯就是现在能看的那一集**。
 
 ## 五条硬规则
 
-1. **一个强调色**：`--accent` 只给主按钮 / 进度条 / 选中态 / 状态点。别的元素用 `--text-dim` 或 `--tint-*`。
+1. **灯色只有一个意思**：`--lamp`（黄）只表示「现在就能看」：播放按钮、亮着的格子、看到哪了。主按钮、选中态、焦点环、普通进度条用纸色 `--accent`，其余用 `--text-dim` 或 `--tint-*`。
 2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
 3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
 4. **动效走 token**：CSS 位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`，按下 `--scale-press`；弹簧等 JS 参数只来自 `web/src/lib/motion.ts`。换页动画由 `<PageStage>` 统一管，**页面里不要再写入场动画**（配对与还原的写法见 `docs/design-system.md` §4）。`prefers-reduced-motion` 下位移降为瞬时。
-5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
+5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/tent/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
 
 ## 常用取值
 
@@ -32,7 +32,11 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 一屏只有一个主操作 → `.btn.btn--primary`；图片上的次操作 → `.btn--ghost`；列表内 → `.btn--subtle`
 - 任何封面/剧照位 → `<Poster>`；只有竖版封面却要 16:9 → 用 `wideArt()` 拿 `{src, backdrop}` 传进去，**不要硬裁**
 - 横向内容条 → `<Rail>`（自带翻页与方向键）
-- 剧集卡 → `<EpisodeCard>`，状态由数据推导，不要手写状态色
+- 一部番看到哪 → `<Lights>`（传 `work.lights`）；作品页的大灯串 → `<EpisodeMap>`；一部番一行 → `.rows` + `.row`
+- 能播就放 `.btn--play` 或 `.playbtn`（里面写集数）；放哪集只看 `lights.playFile`，前端不要自己算
+- 剧集 → `<EpisodeCard>`，状态由灯串字母推导，不要手写状态色
+- 全局搜索 → `<Finder>`（⌘K / `/`），页面里不要再放一个全局搜索框
+- 番名大字 → `.display`；集数、时刻、日期 → `.num`；页面背景的封面色 → `useAmbient()` + `ambientStyle()`
 - 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
 - 一排互斥选项 → `<Pills>`；自己写的导航用 `<ThumbTrail jelly />` + `data-thumb`（只有果冻，不拉丝）；展开收起 → `<Collapse>`
 - 菜单 → `<PortalMenu>`（粘黏的展开和收起自带，不要另写入场动画）
@@ -43,12 +47,13 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 
 ## 文案
 
+用平时说的话：叫「下载」，不叫「任务」「下发」。
 默认不写说明文字：页面标题下不放介绍，分组标题旁不放解释，不讲原理、不教操作。
 只留填错的原因、删除前的警告、当前状态，和不说就会配错的限制（一行以内，写在控件旁边）。
 
 ## 禁止
 
-- 第二种强调色；卡片描边；裸 rgba / hex / px 圆角 / ms 时长 / blur 数值 / 应用级 z-index
+- 灯色用在不能播放的东西上；第三种强调色；卡片描边；裸 rgba / hex / px 圆角 / ms 时长 / blur 数值 / 应用级 z-index
 - 把竖版封面硬裁成 16:9
 - 为了好看造假进度或假状态
 

@@ -120,7 +120,7 @@ func (e *env) titles(vals ...string) llm.ToolCall {
 
 func (e *env) send(t *testing.T, text string) {
 	t.Helper()
-	if err := e.Send("c1", e.actor, text); err != nil {
+	if err := e.Send("c1", e.actor, text, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -325,7 +325,7 @@ func TestStopAndNewMessageWhileWaiting(t *testing.T) {
 	e.replies = []reply{hang("我看看"), use(e.titles("甲", "乙")), say("那就不改了")}
 	e.send(t, "第一句")
 	e.answering(t)
-	if err := e.Send("c1", e.actor, "插一句"); !errors.Is(err, ErrBusy) {
+	if err := e.Send("c1", e.actor, "插一句", nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("回答时再发 err = %v", err)
 	}
 	e.Stop("c1", e.actor.UserID)
@@ -402,11 +402,11 @@ func TestFailures(t *testing.T) {
 
 	none := newEnv(t)
 	none.Config = func() llm.Config { return llm.Config{} }
-	if err := none.Send("c1", none.actor, "在吗"); !errors.Is(err, ErrNoModel) {
+	if err := none.Send("c1", none.actor, "在吗", nil); !errors.Is(err, ErrNoModel) {
 		t.Errorf("没设置模型 err = %v", err)
 	}
 	for _, s := range []string{"", " \n", strings.Repeat("长", maxText+1)} {
-		if err := e.Send("c1", e.actor, s); !errors.Is(err, ErrText) {
+		if err := e.Send("c1", e.actor, s, nil); !errors.Is(err, ErrText) {
 			t.Errorf("消息长度 %d err = %v", len(s), err)
 		}
 	}
@@ -420,5 +420,31 @@ func TestInvalidEdit(t *testing.T) {
 	same(t, "对话", show(e.wait(t, Idle)), "user::改\ntool:failed:修改标题和简介\ntext::没有这一集")
 	if r := e.reqs[1].Messages[2].Results[0]; !r.IsError || r.Text == "" {
 		t.Errorf("结果 = %+v", r)
+	}
+}
+
+// 开着哪一页就带上哪一页：模型看得到编号，用户看到的和记录里的还是原话。
+func TestPageGoesWithTheQuestion(t *testing.T) {
+	e := newEnv(t, nil, say("好了"), say("嗯"))
+	e.replies[0] = use(e.titles("出发"))
+	if err := e.Send("c1", e.actor, "补标题", &Page{Name: "某番", Info: "作品《某番》，编号 1"}); err != nil {
+		t.Fatal(err)
+	}
+	items := e.wait(t, Idle)
+	if items[0].Text != "补标题" || items[0].Page != "某番" {
+		t.Errorf("用户看到的 = %+v", items[0])
+	}
+	sent := e.reqs[0].Messages[0].Text
+	if !strings.Contains(sent, "作品《某番》，编号 1") || !strings.HasSuffix(sent, "补标题") {
+		t.Errorf("模型收到的 = %q", sent)
+	}
+	if calls, _, _ := e.st.ListCalls(0, 1); len(calls) != 1 || calls[0].Prompt != "补标题" {
+		t.Errorf("记录里的原话 = %+v", calls)
+	}
+	e.send(t, "谢谢")
+	e.wait(t, Idle)
+	last := e.reqs[2].Messages
+	if last[0].Text != sent || last[len(last)-1].Text != "谢谢" {
+		t.Error("前面的话不能变，没带页面时只发原话")
 	}
 }

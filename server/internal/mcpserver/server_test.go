@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/media"
+	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/ops"
@@ -96,9 +98,27 @@ func newEnv(t *testing.T) *env {
 		Tracker: tracker.New(st, src, svc, func() string { return "fake" }),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 		DataDir: dir,
+		SearchBgm: func(_ context.Context, q string, _ int) ([]meta.Subject, error) {
+			if q == "坏" {
+				return nil, errors.New(`Post "https://api/v0/search?token=bgm-secret": 超时`)
+			}
+			return []meta.Subject{
+				{ID: 500, Name: "Original", NameCN: "某番"},
+				{ID: 718694, Name: "スピリットサークル", NameCN: "魂环", Date: "2026-12-27", TotalEpisodes: 18, Summary: "转世<br>token=bgm-secret"},
+			}, nil
+		},
+		MikanReleases: func(_ context.Context, q string) ([]string, error) {
+			if q == "没有" {
+				return []string{}, nil
+			}
+			return slices.Repeat([]string{"[组] " + q + " [01][passkey=pk-secret]"}, 12), nil
+		},
 		SearchMikan: func(_ context.Context, q string) ([]source.Candidate, error) {
 			if q == "坏" {
 				return nil, errors.New(`Get "https://mikan.example/Home/Search?token=mikan-secret": 超时`)
+			}
+			if q == "魂环" || q == "没有" {
+				return nil, nil
 			}
 			return []source.Candidate{{MikanID: 12, Title: q + " 第二季"}}, nil
 		},
@@ -235,7 +255,7 @@ func TestAccess(t *testing.T) {
 	if got := strings.Count(e.logText(), "WARN mcp 连接被拒绝"); got != 6 {
 		t.Errorf("被拒绝的连接应各记一条，得到 %d 条：\n%s", got, e.logText())
 	}
-	if n := len(toolNames(t, e.connect(t, good))); n != 14 {
+	if n := len(toolNames(t, e.connect(t, good))); n != 16 {
 		t.Errorf("工具数 = %d", n)
 	}
 }
@@ -243,7 +263,7 @@ func TestAccess(t *testing.T) {
 func TestReadOnlyToken(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, e.token(t, false))
-	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_tasks", "search_library", "search_mikan"}
+	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_tasks", "list_watching", "search_bgm", "search_library", "search_mikan"}
 	got := toolNames(t, cs)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -357,7 +377,104 @@ func TestQueries(t *testing.T) {
 	}
 }
 
+// 上千集的番一次给不完：默认只给一段，写明一共多少集，能按集数取后面的。
+func TestGetLongWork(t *testing.T) {
+	e := newEnv(t)
+	for n := 2; n <= maxEpisodes+30; n++ {
+		if _, err := e.st.UpsertEpisode(&store.Episode{WorkID: e.wid, BgmEpID: int64(9000 + n), Type: store.EpMain, Sort: float64(n), EpNo: float64(n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.st.UpsertEpisode(&store.Episode{WorkID: e.wid, BgmEpID: 8000, Type: store.EpSP, Sort: 1, EpNo: 1}); err != nil {
+		t.Fatal(err)
+	}
+	cs := e.connect(t, e.token(t, false))
+	names := func(args m) (out []string, total any) {
+		args["id"] = e.wid
+		w := ok(t, cs, "get_work", args)
+		for _, ep := range w["episodes"].([]any) {
+			out = append(out, ep.(m)["name"].(string))
+		}
+		return out, w["episodesTotal"]
+	}
+	if got, total := names(m{}); len(got) != maxEpisodes || total != float64(maxEpisodes+31) {
+		t.Errorf("默认给了 %d 集，写着一共 %v 集", len(got), total)
+	}
+	if got, _ := names(m{"epFrom": maxEpisodes + 29}); !slices.Equal(got, []string{fmt.Sprintf("第 %d 集", maxEpisodes+29), fmt.Sprintf("第 %d 集", maxEpisodes+30)}) {
+		t.Errorf("最后两集 = %v", got)
+	}
+	if got, _ := names(m{"epFrom": 1, "epTo": 2}); !slices.Equal(got, []string{"第 1 集", "第 2 集"}) {
+		t.Errorf("前两集 = %v", got)
+	}
+}
+
+// 在追的番：能接着看的排前面，写明看哪一集；没在追的不列。
+func TestListWatching(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, e.token(t, false))
+	if out := ok(t, cs, "list_watching", m{}); len(out["works"].([]any)) != 0 {
+		t.Fatalf("没有在追的番，却列出 %v", out)
+	}
+	next := store.Work{BgmSubjectID: 501, TitleCN: "追到一半"}
+	wid, err := e.st.UpsertWork(&next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n <= 3; n++ {
+		ep, err := e.st.UpsertEpisode(&store.Episode{WorkID: wid, BgmEpID: int64(9100 + n), Type: store.EpMain, Sort: float64(n), EpNo: float64(n)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 3 {
+			continue
+		}
+		file, err := e.st.InsertFile(&store.File{WorkID: wid, EpisodeID: ep, Role: store.RoleMain, LogicalName: fmt.Sprint(n), RelPath: fmt.Sprintf("x/%d.mkv", n)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			if err := e.st.UpsertProgress(&store.Progress{UserID: e.user.ID, WorkID: wid, EpisodeID: ep, FileID: file, Finished: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, id := range []int64{e.wid, wid} {
+		if err := e.st.SetCollectionStatus(e.user.ID, id, store.ColDoing); err != nil {
+			t.Fatal(err)
+		}
+	}
+	works := ok(t, cs, "list_watching", m{})["works"].([]any)
+	if len(works) != 2 {
+		t.Fatalf("在追的番 = %v", works)
+	}
+	first, second := works[0].(m), works[1].(m)
+	if first["id"] != float64(wid) || first["nextEp"] != 2.0 || first["ready"] != 1.0 || first["seen"] != 1.0 || first["total"] != 3.0 {
+		t.Errorf("能接着看的 = %v", first)
+	}
+	if _, has := second["nextEp"]; second["id"] != float64(e.wid) || has {
+		t.Errorf("没下载的 = %v", second)
+	}
+}
+
 // 库里到处放上假的凭证，逐个调用全部工具：返回内容、日志、修改记录里一个都不能出现。
+func TestSearchOutsideLibrary(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, e.token(t, false))
+	rows := ok(t, cs, "search_bgm", m{"q": "魂环"})["results"].([]any)
+	if in, out := rows[0].(m), rows[1].(m); len(rows) != 2 || in["workId"] != float64(e.wid) || out["workId"] != nil || out["bgmId"] != 718694.0 || out["title"] != "魂环" {
+		t.Errorf("库里有的要给编号，没有的只给 bgm 编号：%v", rows)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "某番"}); out["releases"] != nil {
+		t.Errorf("有番剧页时不用再搜发布：%v", out)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "魂环"}); len(out["results"].([]any)) != 0 || out["releases"] != 12.0 || len(out["releaseTitles"].([]any)) != 10 {
+		t.Errorf("没有番剧页时要说搜到了多少发布：%v", out)
+	}
+	if out := ok(t, cs, "search_mikan", m{"q": "没有"}); out["releases"] != 0.0 {
+		t.Errorf("都没有时发布数是 0：%v", out)
+	}
+}
+
 func TestNoToolLeaksSecrets(t *testing.T) {
 	e := newEnv(t)
 	rw := e.token(t, true)
@@ -394,9 +511,11 @@ func TestNoToolLeaksSecrets(t *testing.T) {
 		"search_library":  {{"q": "某"}},
 		"get_work":        {{"id": e.wid, "episodeSummaries": true}},
 		"list_gaps":       {{"kind": "episode_title"}, {"kind": "work_summary"}, {"kind": "episode_summary"}, {"kind": "mikan_pending"}, {"kind": "tmdb"}},
-		"search_mikan":    {{"q": "某番"}, {"q": "坏"}},
+		"search_bgm":      {{"q": "魂环"}, {"q": "坏"}},
+		"search_mikan":    {{"q": "某番"}, {"q": "魂环"}, {"q": "坏"}},
 		"list_tasks":      {{}},
 		"get_status":      {{}},
+		"list_watching":   {{}},
 		"update_metadata": {{"reason": "用的 passkey=pk-secret", "items": []m{{"kind": "episode", "id": e.eid, "title": "token=pk-secret"}}}, {"reason": "password=qbit-secret", "items": []m{{"kind": "episode", "id": e.eid, "title": "出发"}}}},
 		"set_mikan":       {{"workId": e.wid, "mikanId": 11, "reason": "x"}},
 		"assign_series":   {{"workIds": []int64{e.wid}, "newSeries": "系列", "reason": "x"}},

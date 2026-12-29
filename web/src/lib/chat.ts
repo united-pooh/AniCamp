@@ -3,6 +3,8 @@ export type ChatChange = { object: string; field: string; before: string; after:
 export type ChatItem = {
   kind: 'user' | 'text' | 'tool' | 'changes' | 'note'
   text?: string
+  /** user 时：提问时开着的页面 */
+  page?: string
   state?: 'running' | 'done' | 'failed' | 'waiting' | 'applied' | 'cancelled'
   changes?: ChatChange[]
   version?: number
@@ -19,18 +21,25 @@ export function applyUpdate(chat: Chat, u: ChatUpdate): Chat {
   return { state: u.state, items }
 }
 
-export type Span = { text: string; style?: 'bold' | 'code' }
+export type Span = { text: string; style?: 'bold' | 'code'; to?: string }
 export type Block =
   | { kind: 'text'; lines: Span[][] }
   | { kind: 'list'; start: number | null; lines: Span[][] }
   | { kind: 'code'; text: string }
 
-function spans(line: string): Span[] {
+// 链接只认站内的作品、剧集、系列、人物页，和库外作品的简介；别的地址照原文显示，点不了
+const MARKS = /(?:\*\*)?\[([^\][]+)\]\((\/(?:works|episodes|series|people|subjects)\/\d+)\)(?:\*\*)?|\*\*(.+?)\*\*|`([^`]+)`/g
+/** 写到一半的链接先只显示名字，免得地址一闪而过 */
+const HALF_LINK = /(?:\*\*)?\[([^\][]+)\]\((?:\/[^)]*)?$/
+
+function spans(raw: string): Span[] {
+  const line = raw.replace(HALF_LINK, '$1')
   const out: Span[] = []
   let from = 0
-  for (const m of line.matchAll(/\*\*(.+?)\*\*|`([^`]+)`/g)) {
+  for (const m of line.matchAll(MARKS)) {
     if (m.index > from) out.push({ text: line.slice(from, m.index) })
-    out.push(m[1] ? { text: m[1], style: 'bold' } : { text: m[2], style: 'code' })
+    if (m[1]) out.push({ text: m[1], to: m[2] })
+    else out.push(m[3] ? { text: m[3], style: 'bold' } : { text: m[4], style: 'code' })
     from = m.index + m[0].length
   }
   if (from < line.length) out.push({ text: line.slice(from) })

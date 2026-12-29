@@ -44,3 +44,23 @@ func TestParseTitleSeasonDashIsNotCollection(t *testing.T) {
 		t.Fatalf("got %+v", p)
 	}
 }
+
+// 番名末尾自带的数字不是集数：「Edgerunners 2 [WebRip]」是整季，不是第 2 集。
+func TestParseTitleIgnoresTheNumberInTheName(t *testing.T) {
+	names := []string{"赛博朋克：边缘行者 2", "Cyberpunk: Edgerunners 2", ""}
+	for _, c := range []struct {
+		title string
+		want  float64
+	}{
+		{"[Zzz睡不醒代发][emm21539] Cyberpunk Edgerunners 2 [WebRip][Ma10p_2160p][x265_2eac3]", 0},
+		{"[组] 赛博朋克：边缘行者 2 [1080p]", 0},
+		{"[组] Cyberpunk Edgerunners 2 02 [1080p]", 2},
+		{"[组] Cyberpunk Edgerunners 2 - 02 [1080p]", 2},
+		{"[组] Cyberpunk Edgerunners 2 [02][1080p]", 2},
+		{"[组] 别的写法 02 [1080p]", 2},
+	} {
+		if got := ParseTitle(c.title, names...).EpNo; got != c.want {
+			t.Errorf("%s：第 %v 集，应为 %v", c.title, got, c.want)
+		}
+	}
+}

@@ -5,30 +5,43 @@
    ========================================================================== */
 
 :root {
-  /* ---------- 底色层级 ---------- */
-  --bg: #0d0e12;
-  --surface: #12141a;
-  --surface-2: #1a1d25;
-  --surface-3: #232733;
+  /* ---------- 底色层级：夜里的松林 ---------- */
+  --bg: oklch(0.198 0.02 168);
+  --surface: oklch(0.228 0.021 168);
+  --surface-2: oklch(0.27 0.022 168);
+  --surface-3: oklch(0.325 0.023 168);
 
-  /* ---------- 文字 ---------- */
-  --text: #f4f1ec;
-  --text-dim: #9da4b4;
-  --text-faint: #6b7385;
+  /* ---------- 文字：灯下的纸 ---------- */
+  --text: oklch(0.957 0.013 95);
+  --text-dim: oklch(0.775 0.018 150);
+  --text-faint: oklch(0.63 0.02 160);
   /* 压在图片上的文字 */
-  --on-image: rgba(255, 255, 255, 0.92);
-  --on-image-dim: rgba(255, 255, 255, 0.72);
+  --on-image: rgba(255, 253, 245, 0.95);
+  --on-image-dim: rgba(255, 253, 245, 0.76);
 
-  /* ---------- 强调色：篝火 ---------- */
-  --accent: #ff7a45;
-  --accent-2: #ffb547;
-  --accent-ink: #1c0d05;
-  --accent-soft: rgba(255, 122, 69, 0.14);
-  --accent-glow: rgba(255, 122, 69, 0.35);
+  /* ---------- 灯：只表示「现在就能看」（播放按钮、亮着的格子、看到哪了） ---------- */
+  --lamp: oklch(0.875 0.162 91);
+  --lamp-hover: oklch(0.915 0.145 95);
+  --lamp-ink: oklch(0.225 0.045 92);
+  --lamp-soft: oklch(0.875 0.162 91 / 0.15);
+  --lamp-glow: oklch(0.83 0.165 84 / 0.42);
+
+  /* ---------- 主操作与选中：纸色，不抢灯的颜色 ---------- */
+  --accent: oklch(0.945 0.016 95);
+  --accent-ink: oklch(0.225 0.025 168);
+  --accent-soft: oklch(0.945 0.016 95 / 0.12);
+
+  /* ---------- 灯串：每集一格 ---------- */
+  --cell-seen: oklch(0.46 0.035 165);
+  --cell-line: oklch(0.72 0.02 150);
+  --cell-dim: oklch(0.45 0.02 160);
+
+  /* 这部番封面的颜色，lib/ambient.ts 写进来；没取到就是底色 */
+  --ambient: var(--surface-3);
 
   /* ---------- 语义色 ---------- */
   --ok: #5bd69b;
-  --warn: #ffb547;
+  --warn: oklch(0.8 0.13 62);
   --danger: #ff6b6b;
   --danger-soft: rgba(255, 107, 107, 0.14);
   --danger-solid: rgba(255, 107, 107, 0.92);
@@ -36,11 +49,10 @@
   --ok-solid: rgba(91, 214, 155, 0.94);
   --ok-soft: rgba(91, 214, 155, 0.16);
   --ok-ink: #06140d;
-  --accent-solid: rgba(255, 122, 69, 0.94);
   --white: #fff;
   --black: #000;
   /* 主文字的弱化版（压在图片上的次要文字） */
-  --text-soft: rgba(244, 241, 236, 0.78);
+  --text-soft: rgba(244, 241, 230, 0.8);
 
   /* ---------- 白色叠加层（透明度只走这一组） ---------- */
   --tint-subtle: rgba(255, 255, 255, 0.04); /* 骨架屏底 */
@@ -53,9 +65,9 @@
   --line-strong: rgba(255, 255, 255, 0.14);
 
   /* ---------- 玻璃与遮罩（图片/浮层上的半透明） ---------- */
-  --glass: rgba(13, 14, 18, 0.55); /* 徽标、浮动按钮 */
-  --glass-strong: rgba(13, 14, 18, 0.82); /* 侧栏、标签栏 */
-  --scrim: rgba(6, 7, 10, 0.72); /* 弹层遮罩 */
+  --glass: rgba(10, 20, 16, 0.58); /* 徽标、浮动按钮 */
+  --glass-strong: rgba(12, 22, 18, 0.88); /* 侧栏、标签栏 */
+  --scrim: rgba(4, 9, 7, 0.72); /* 弹层遮罩 */
   --ink: rgba(0, 0, 0, 0.7); /* 播放器上下渐变 */
 
   --blur-sm: 10px; /* 徽标、浮动按钮 */
@@ -64,6 +76,7 @@
   --blur-hero: 64px; /* hero 模糊铺底 */
 
   /* ---------- 形状 ---------- */
+  --radius-2xs: 3px; /* 灯串的格子 */
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 10px;
@@ -76,7 +89,7 @@
   --shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.7);
   --shadow-card-hover: 0 26px 56px -22px rgba(0, 0, 0, 0.85);
   --shadow-pop: 0 30px 80px -24px rgba(0, 0, 0, 0.9);
-  --shadow-glow: 0 12px 40px -16px var(--accent-glow);
+  --shadow-lamp: 0 0 24px -4px var(--lamp-glow);
   --shadow-text: 0 2px 14px rgba(0, 0, 0, 0.7);
 
   /* ---------- 间距（写新代码时按这档取） ---------- */
@@ -88,6 +101,7 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
+  --space-14: 56px;
 
   /* ---------- 字号 ---------- */
   --text-xs: 11.5px;
@@ -97,6 +111,9 @@
   --text-lg: 17px;
   --text-xl: 20px;
   --text-2xl: 28px;
+  --text-3xl: 40px;
+  --text-hero: clamp(34px, 4.6vw, 68px); /* 番名，首页舞台 */
+  --text-title: clamp(28px, 3.4vw, 48px); /* 番名，作品页 */
 
   /* ---------- 动效 ---------- */
   --dur-fast: 140ms;
@@ -111,25 +128,46 @@
   /* ---------- 层级 ---------- */
   --z-rail: 5;
   --z-sidebar: 20;
+  --z-tent: 25; /* 右下角的帐篷：菜单和弹层都盖得住它 */
   --z-menu: 30;
   --z-tabbar: 40;
   --z-assistant: 50;
   --z-sheet: 60;
+  --z-finder: 70; /* 搜索：弹层开着也能搜 */
   --z-toast: 80;
   --z-player: 100;
   --z-select: 110; /* 下拉选项：弹层和播放器里也会用到，盖在它们上面 */
 
   /* ---------- 布局 ---------- */
-  --sidebar-w: 232px;
+  --sidebar-w: 80px;
   --assistant-w: 420px;
-  --gutter: clamp(20px, 3.2vw, 48px);
+  --tent: 52px; /* 右下角帐篷的大小 */
+  --gutter: clamp(16px, 3vw, 44px);
   --rail-gap: 16px;
 
   /* ---------- 字体 ---------- */
   --font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
     'Microsoft YaHei', system-ui, sans-serif;
+  /* 番名专用：得意黑。只用在大字标题上，正文不用 */
+  --display: 'Smiley Sans Oblique', var(--font);
+  /* 集数、时刻、日期 */
+  --num: 'Barlow Condensed', var(--font);
   --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 
   /* 细颗粒噪点：让大片深色不发死 */
   --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* 换番时氛围色渐变过去，普通变量做不到 */
+@property --ambient {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: oklch(0.325 0.023 168);
+}
+
+/* 电脑上页边正好放得下帐篷，滚到哪里都不压内容 */
+@media (min-width: 861px) {
+  :root {
+    --gutter: calc(var(--tent) + var(--space-1));
+  }
 }

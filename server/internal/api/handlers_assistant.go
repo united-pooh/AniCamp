@@ -14,7 +14,9 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/assistant"
 	"github.com/united-pooh/anicamp/server/internal/llm"
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/ops"
+	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
 // chatCookie 是对话编号。不设有效期，浏览器关掉就没了。
@@ -150,16 +152,82 @@ func (s *Server) handleAssistantStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// pageOf 查出页面上是什么。页面只报类型和编号，名字以库里的为准。
+func pageOf(st *store.Store, kind string, id int64) (*assistant.Page, error) {
+	name := func(s string) string { return logx.Redact(strings.Join(strings.Fields(s), " ")) }
+	work := func(w *store.Work) string { return fmt.Sprintf("作品《%s》，编号 %d", name(w.Name()), w.ID) }
+	switch kind {
+	case "work":
+		w, err := st.GetWork(id)
+		if err != nil {
+			return nil, err
+		}
+		return &assistant.Page{Name: name(w.Name()), Info: work(w)}, nil
+	case "episode":
+		e, err := st.GetEpisode(id)
+		if err != nil {
+			return nil, err
+		}
+		w, err := st.GetWork(e.WorkID)
+		if err != nil {
+			return nil, err
+		}
+		no, title := store.EpisodeName(e.Type, e.EpNo), ""
+		if e.Title != "" {
+			title = "「" + name(e.Title) + "」"
+		}
+		return &assistant.Page{Name: name(w.Name()) + " " + no, Info: fmt.Sprintf("%s%s，剧集编号 %d；%s", no, title, e.ID, work(w))}, nil
+	case "series":
+		sr, err := st.GetSeries(id)
+		if err != nil {
+			return nil, err
+		}
+		works, err := st.WorksInSeries(id)
+		if err != nil {
+			return nil, err
+		}
+		var list []string
+		for i := range works {
+			list = append(list, fmt.Sprintf("《%s》（编号 %d）", name(works[i].Name()), works[i].ID))
+		}
+		return &assistant.Page{Name: name(sr.Name), Info: fmt.Sprintf("系列「%s」，编号 %d，里面有：%s", name(sr.Name), sr.ID, strings.Join(list, "、"))}, nil
+	}
+	return nil, errPage
+}
+
+var errPage = errors.New("页面类型只能是 work、episode、series")
+
 func (s *Server) handleAssistantSend(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text string `json:"text"`
+		Page *struct {
+			Kind string `json:"kind"`
+			ID   int64  `json:"id"`
+		} `json:"page"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
 	note(r, "text", ops.Clip(strings.TrimSpace(req.Text)))
-	assistantDone(w, s.assistant.Send(chatID(w, r), actorOf(r), req.Text))
+	var page *assistant.Page
+	if req.Page != nil {
+		var err error
+		page, err = pageOf(s.st, req.Page.Kind, req.Page.ID)
+		switch {
+		case errors.Is(err, errPage):
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		case errors.Is(err, store.ErrNotFound):
+			writeErr(w, http.StatusNotFound, "这一页的内容已经不在库里了")
+			return
+		case err != nil:
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		note(r, "page", page.Name)
+	}
+	assistantDone(w, s.assistant.Send(chatID(w, r), actorOf(r), req.Text, page))
 }
 
 func (s *Server) handleAssistantStop(w http.ResponseWriter, r *http.Request) {

@@ -46,3 +46,12 @@ export async function preloadPage(qc: QueryClient, pathname: string): Promise<vo
     /* 页面会用同一个查询重试并显示错误 */
   }
 }
+
+/** 在 bgm 上按名字搜，库里没有的也能搜到 */
+export const subjectSearchQuery = (q: string) =>
+  queryOptions({
+    queryKey: ['subject', 'search', q],
+    queryFn: () => api.searchSubjects(q),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })

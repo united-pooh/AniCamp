@@ -1,10 +1,10 @@
 import { img } from '../lib/art'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
+import { AnimatePresence, useReducedMotion } from 'framer-motion'
 import { api } from '../api/client'
-import type { Episode, FileItem, Release } from '../api/types'
+import type { Episode, FileItem } from '../api/types'
 import { CollectionMenu, useCollection } from '../components/CollectionMenu'
 import { Collapse } from '../components/Collapse'
 import { Credits } from '../components/Credits'
@@ -14,35 +14,37 @@ import type { MetadataAction } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
+import { EpisodeMap } from '../components/EpisodeMap'
 import { EpisodePicker } from '../components/EpisodePicker'
 import { Icon } from '../components/Icon'
+import { Lights } from '../components/Lights'
 import { PackList } from '../components/PackList'
 import { Pills } from '../components/Pills'
 import { Poster } from '../components/Poster'
-import { Rail } from '../components/Rail'
 import { Select } from '../components/Select'
 import { Sheet } from '../components/Sheet'
 import { SubgroupSheet } from '../components/SubgroupSheet'
 import { useToast } from '../components/Toast'
 import { pageSettled } from '../components/PageStage'
+import { ambientStyle, useAmbient } from '../lib/ambient'
+import { cellOf, inPack, isLoading as isDownloading } from '../lib/lights'
+import type { Cell } from '../lib/lights'
 import { usePageRestored, usePageState } from '../lib/pageMemory'
 import { workQuery } from '../lib/pageQueries'
 import {
   COLLECTION_LABEL,
-  epLabel,
-  formatAir,
+  epNumber,
   formatDateFull,
-  formatDuration,
-  formatRemain,
+  formatWhen,
   packRange,
-  pct,
   seasonLabel,
   WEEKDAYS,
 } from '../lib/format'
 
 type Category = 'main' | 'sp' | 'extra'
 
-const GRID_STEP = 48
+/** 长番分段显示，一段多少集 */
+const PAGE = 50
 
 export function WorkPage() {
   const { id } = useParams()
@@ -51,7 +53,6 @@ export function WorkPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const reduce = useReducedMotion()
-  const heroRef = useRef<HTMLElement>(null)
   const statusRef = useRef<HTMLDivElement>(null)
 
   const { data, isLoading } = useQuery({
@@ -74,8 +75,8 @@ export function WorkPage() {
   )
 
   const [category, setCategory] = usePageState<Category>('category', 'main')
-  const [showAll, setShowAll] = usePageState('showAll', false)
-  const [gridLimit, setGridLimit] = usePageState('gridLimit', GRID_STEP)
+  const [pagePicked, setPage] = usePageState<number | null>('page', null)
+  const [flash, setFlash] = useState(0)
   const [pickEp, setPickEp] = useState<Episode | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchSel, setBatchSel] = useState<Set<number>>(new Set())
@@ -83,14 +84,10 @@ export function WorkPage() {
   const [batchTab, setBatchTab] = useState<'eps' | 'packs'>('eps')
   const [batchPack, setBatchPack] = useState<number | null>(null)
   const batchSent = useRef(false)
-  const [openInfo, setOpenInfo] = usePageState<Record<string, boolean>>('openInfo', { summary: true })
+  const [openInfo, setOpenInfo] = usePageState<Record<string, boolean>>('openInfo', {})
   const [statusMenu, setStatusMenu] = useState(false)
   const [metaDialog, setMetaDialog] = useState<MetadataAction | null>(null)
   const [versionsEp, setVersionsEp] = useState<Episode | null>(null)
-
-  const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
-  const bgOpacity = useTransform(scrollYProgress, [0, 1], [1, 0.18])
-  const bgY = useTransform(scrollYProgress, [0, 1], ['0%', reduce ? '0%' : '16%'])
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['work', workId] })
@@ -127,6 +124,7 @@ export function WorkPage() {
   })
 
   const work = data?.work
+  const color = useAmbient(work?.coverUrl)
   const episodes = useMemo(() => data?.episodes ?? [], [data])
   const packs = useMemo(() => data?.packs ?? [], [data])
 
@@ -138,35 +136,43 @@ export function WorkPage() {
   }, [episodes])
 
   const current = byCategory[category]
+  const cellsOf = useMemo(() => {
+    const at = new Map<number, Cell>()
+    if (work) for (const e of episodes) at.set(e.id, cellOf(e, packs, work))
+    return at
+  }, [episodes, packs, work])
 
-  // 从首页带着 ?eps= 进来：展开到能看见高亮的集，等海报落稳再滚过去。返回到这一页时位置已经还原，不再滚
-  const scrolled = useRef(usePageRestored())
-  useEffect(() => {
-    if (!data || scrolled.current || highlight.size === 0) return
-    const idx = byCategory.main.findIndex((e) => highlight.has(e.id))
-    if (idx < 0) return
-    scrolled.current = true
-    setCategory('main')
-    if (idx >= 14) {
-      setShowAll(true)
-      setGridLimit(Math.max(GRID_STEP, idx + 8))
-    }
-    void pageSettled().then(() => {
-      document.getElementById(`ep-${byCategory.main[idx].id}`)?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center' })
-    })
-  }, [data, highlight, byCategory.main, reduce, setCategory, setShowAll, setGridLimit])
-
+  // 接着看哪一集由服务端定，和首页、媒体库是同一集；都看过了就从头
   const resume = useMemo(() => {
     const withFiles = byCategory.main.filter((e) => e.files.length > 0)
-    const inProgress = withFiles.find((e) => e.progress && !e.progress.finished)
-    return inProgress ?? withFiles[0] ?? null
-  }, [byCategory.main])
+    return withFiles.find((e) => e.files.some((f) => f.id === work?.lights.playFile)) ?? withFiles[0] ?? null
+  }, [byCategory.main, work?.lights.playFile])
+  const resumeFile = resume?.files.find((f) => f.id === work?.lights.playFile) ?? resume?.files[0]
 
-  const lastSeen = useMemo(() => {
-    return episodes
-      .filter((e) => e.progress && e.progress.positionSec > 0)
-      .sort((a, b) => (a.progress!.updatedAt < b.progress!.updatedAt ? 1 : -1))[0]
-  }, [episodes])
+  const pages = Math.ceil(current.length / PAGE)
+  // 没选过哪一段，就从接着要看的那集所在的一段开始
+  const startAt = useMemo(() => {
+    const at = resume && cellsOf.get(resume.id) !== 's' ? byCategory.main.indexOf(resume) : -1
+    if (at >= 0) return at
+    const seen = byCategory.main.findLastIndex((e) => e.progress?.finished)
+    return Math.min(seen + 1, byCategory.main.length - 1)
+  }, [resume, byCategory.main, cellsOf])
+  const page = Math.min(pagePicked ?? (category === 'main' ? Math.floor(Math.max(0, startAt) / PAGE) : 0), Math.max(0, pages - 1))
+
+  const jumpTo = useCallback(
+    (index: number) => {
+      const target = byCategory.main[index]
+      if (!target) return
+      setCategory('main')
+      setPage(Math.floor(index / PAGE))
+      setFlash(target.id)
+      // 换段之后那张卡下一帧才在页面上
+      requestAnimationFrame(() =>
+        document.getElementById(`ep-${target.id}`)?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center' }),
+      )
+    },
+    [byCategory.main, reduce, setCategory, setPage],
+  )
 
   const undownloaded = useMemo(
     () => byCategory.main.filter((e) => e.aired && e.files.length === 0 && e.releases.length > 0),
@@ -174,11 +180,10 @@ export function WorkPage() {
   )
 
   const downloadingEps = useMemo(() => {
-    const active = (r: Release) => ['waiting', 'downloading', 'paused'].includes(r.taskStatus)
-    const activePacks = packs.filter(active)
-    const inPack = (e: Episode) =>
-      activePacks.some((p) => p.epTo <= p.epFrom || [e.epNo, e.sort].some((n) => n >= p.epFrom && n <= p.epTo))
-    return new Set(undownloaded.filter((e) => e.releases.some(active) || inPack(e)).map((e) => e.id))
+    const active = packs.filter(isDownloading)
+    return new Set(
+      undownloaded.filter((e) => e.releases.some(isDownloading) || active.some((p) => inPack(p, e))).map((e) => e.id),
+    )
   }, [undownloaded, packs])
 
   const knownSubgroups = useMemo(() => {
@@ -193,43 +198,52 @@ export function WorkPage() {
     return [...set]
   }, [undownloaded])
 
-  if (isLoading || !work) {
-    return (
-      <div>
-        <div className="work__hero">
-          <div className="skeleton" style={{ position: 'absolute', inset: 0, borderRadius: 0 }} />
-        </div>
-      </div>
-    )
-  }
-
-  const bg = work.bannerUrl || work.coverUrl
-  const hasBanner = Boolean(work.bannerUrl)
-  const series = data?.series?.[0]
-
-  const primaryLabel = resume
-    ? resume.progress && !resume.progress.finished
-      ? `继续 ${epLabel(resume.type, resume.epNo)} · ${formatRemain(
-          resume.progress.positionSec,
-          resume.progress.durationSec,
-        )}`
-      : `播放 ${epLabel(resume.type, resume.epNo)}`
-    : '选集下载'
-
-  const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
-
-  const openBatch = () => {
+  const openBatch = (only?: Set<number>) => {
     // 默认从看到的下一集开始选；一集都没看过就是全部
     const watchedTo = Math.max(...byCategory.main.filter((e) => e.progress?.finished).map((e) => e.epNo))
-    setBatchSel(new Set(undownloaded.filter((e) => e.epNo > watchedTo && !downloadingEps.has(e.id)).map((e) => e.id)))
-    setBatchSubgroup(work.subgroupPref || batchSubgroups[0] || '')
+    const wanted = (e: Episode) => (only ? only.has(e.id) : e.epNo > watchedTo)
+    setBatchSel(new Set(undownloaded.filter((e) => wanted(e) && !downloadingEps.has(e.id)).map((e) => e.id)))
+    setBatchSubgroup(work?.subgroupPref || batchSubgroups[0] || '')
     // 没有可逐集下载的集、却有合集时（完结番常见），直接打开合集页
     setBatchTab(undownloaded.length === 0 && packs.length > 0 ? 'packs' : 'eps')
-    const pref = packs.find((p) => p.subgroup === work.subgroupPref) ?? packs[0]
+    const pref = packs.find((p) => p.subgroup === work?.subgroupPref) ?? packs[0]
     setBatchPack(pref ? pref.id : null)
     batchSent.current = false
     setBatchOpen(true)
   }
+
+  // ?eps= 是要高亮的集，等海报落稳再滚过去；?get= 直接打开下载弹层。返回到这一页时位置已经还原，都不做
+  const arrived = useRef(usePageRestored())
+  useEffect(() => {
+    if (!data || arrived.current) return
+    arrived.current = true
+    const at = byCategory.main.findIndex((e) => highlight.has(e.id))
+    if (at >= 0) setPage(Math.floor(at / PAGE))
+    const want = params.get('get')
+    if (want === 'all') openBatch(highlight.size > 0 ? highlight : undefined)
+    else if (want) setPickEp(episodes.find((e) => e.id === Number(want)) ?? null)
+    else if (at >= 0 && byCategory.main.length > 1) void pageSettled().then(() => jumpTo(at))
+    // openBatch 每次渲染都是新的，这里只在数据第一次到时跑一遍
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data])
+
+  if (isLoading || !work) {
+    return (
+      <div className="work">
+        <section className="work__hero">
+          <div className="work__cover skeleton" data-zoom-hero="" />
+        </section>
+      </div>
+    )
+  }
+
+  const series = data?.series?.[0]
+  const playing = resume && cellsOf.get(resume.id) === 'p'
+  const lit = resume && cellsOf.get(resume.id) !== 's'
+  const canGet = undownloaded.length + packs.length > 0
+  const airing = [work.weekday > 0 && WEEKDAYS[work.weekday], work.airTime].filter(Boolean).join(' ')
+
+  const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
 
   // 点了就关窗：服务端先建好任务，再自己慢慢交给下载器
   const startBatch = async (items: { episodeId: number; releaseId: number }[], done: string) => {
@@ -259,79 +273,77 @@ export function WorkPage() {
     void startBatch([{ episodeId: pack.episodeId, releaseId: pack.id }], `已加入下载：${packRange(pack)}合集 · ${pack.subgroup}`)
   }
 
-  const visible = showAll ? current.slice(0, gridLimit) : current.slice(0, 14)
+  const info = (key: string, title: React.ReactNode, body: React.ReactNode) => (
+    <div className="accordion__item">
+      <button
+        type="button"
+        className="accordion__trigger"
+        aria-expanded={!!openInfo[key]}
+        onClick={() => setOpenInfo((s) => ({ ...s, [key]: !s[key] }))}
+      >
+        <span>{title}</span>
+        <span className="accordion__chev" aria-hidden>
+          <Icon name="chevron-down" size={16} />
+        </span>
+      </button>
+      <Collapse open={!!openInfo[key]}>
+        <div className="accordion__panel">{body}</div>
+      </Collapse>
+    </div>
+  )
 
   return (
-    <div className="work">
-      <section className="work__hero" ref={heroRef} data-zoom-hero={`work-${workId}`}>
-        <motion.div
-          className={`work__hero-bg ${hasBanner ? '' : 'work__hero-bg--blur'}`}
-          style={{ opacity: bgOpacity, y: bgY }}
-        >
-          {bg ? (
-            <img src={img(bg, hasBanner ? undefined : 'card')} alt="" />
-          ) : (
-            <div
-              style={{
-                width: '100%',
-                height: '100%',
-                background: `radial-gradient(120% 90% at 20% 0%, ${work.accentColor || '#ff7a45'}55, transparent 62%), linear-gradient(160deg,#1b1e27,#0f1116)`,
-              }}
-            />
-          )}
-        </motion.div>
-        <div className="work__hero-scrim" aria-hidden />
-
-        {!hasBanner && work.coverUrl && (
-          <div className="hero__poster" data-zoom-hero={`work-${workId}`}>
-            <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" eager />
+    <div className="work" style={ambientStyle(color)}>
+      <section className={`work__hero ${work.bannerUrl ? 'work__hero--banner' : ''}`}>
+        {work.bannerUrl && (
+          <div className="work__art" aria-hidden>
+            <img src={img(work.bannerUrl)} alt="" />
           </div>
         )}
+        <div className="work__cover" data-zoom-hero={`work-${workId}`}>
+          <Poster src={work.coverUrl} title={work.titleCn} accent={work.accentColor} ratio="poster" eager />
+        </div>
 
-        <div className="work__hero-body">
-          <span className="eyebrow">
-            {seasonLabel(work.season, work.year)}
-            {work.weekday > 0 ? ` · ${WEEKDAYS[work.weekday]}` : ''}
-          </span>
-          <h1 className="work__title">{work.titleCn}</h1>
-          {work.titleOrig && work.titleOrig !== work.titleCn && (
-            <p className="work__orig">{work.titleOrig}</p>
-          )}
-
-          <div className="hero__meta">
-            {work.studio && <span>{work.studio}</span>}
-            {work.rating > 0 && (
-              <>
-                <span className="hero__sep">·</span>
-                <span>★ {work.rating.toFixed(1)}</span>
-              </>
-            )}
-            <span className="hero__sep">·</span>
-            <span>{work.stat.totalMain} 话</span>
-            {work.stat.downloadedMain > 0 && (
-              <>
-                <span className="hero__sep">·</span>
-                <span>已下载 {work.stat.downloadedMain} 话</span>
-              </>
-            )}
-          </div>
+        <div className="work__body">
+          <h1 className="work__title display">{work.titleCn}</h1>
+          {work.titleOrig && work.titleOrig !== work.titleCn && <p className="work__orig">{work.titleOrig}</p>}
+          <p className="work__meta">
+            {[
+              seasonLabel(work.season, work.year),
+              work.status === 'RELEASING' ? airing : work.status === 'NOT_YET_RELEASED' ? '未开播' : '已完结',
+              work.rating > 0 && `★ ${work.rating.toFixed(1)}`,
+              work.stat.totalMain > 0 && `${work.stat.totalMain} 话`,
+            ]
+              .filter(Boolean)
+              .map((t) => (
+                <span key={String(t)}>{t}</span>
+              ))}
+          </p>
 
           <div className="work__actions">
-            <button
-              type="button"
-              className="btn btn--primary btn--lg"
-              onClick={() => {
-                if (resume) onPlay(resume.files[0])
-                else document.getElementById('episodes')?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth' })
-              }}
-            >
-              <Icon name="play" size={16} />
-              {primaryLabel}
-            </button>
-            <div
-              className={`statusbtn ${work.collection ? 'statusbtn--active' : ''}`}
-              ref={statusRef}
-            >
+            {resume ? (
+              <button
+                type="button"
+                className={`btn btn--lg ${lit ? 'btn--play' : 'btn--ghost'}`}
+                style={
+                  playing
+                    ? ({ '--at': resume.progress!.positionSec / resume.progress!.durationSec } as React.CSSProperties)
+                    : undefined
+                }
+                onClick={() => onPlay(resumeFile!)}
+              >
+                <Icon name="play" size={16} />
+                {playing ? '继续' : lit ? '播放' : '重看'}第 {epNumber(resume.epNo)} 话
+              </button>
+            ) : (
+              canGet && (
+                <button type="button" className="btn btn--primary btn--lg" onClick={() => openBatch()}>
+                  <Icon name="tasks" size={17} />
+                  下载
+                </button>
+              )
+            )}
+            <div className={`statusbtn ${work.collection ? 'statusbtn--active' : ''}`} ref={statusRef}>
               <button
                 type="button"
                 className="btn btn--lg statusbtn__main"
@@ -360,327 +372,198 @@ export function WorkPage() {
             </div>
             <button
               type="button"
-              className={`btn btn--ghost btn--lg ${work.favorite ? 'btn--active' : ''}`}
+              className="btn btn--ghost btn--lg btn--round"
               aria-pressed={work.favorite}
               aria-label={work.favorite ? '移出最爱' : '加入最爱'}
+              data-tip={work.favorite ? '移出最爱' : '加入最爱'}
               onClick={() => collection.favorite.mutate(!work.favorite)}
             >
-              {work.favorite ? '♥' : '♡'}
+              <Icon name="heart" size={19} filled={work.favorite} />
             </button>
-            <button type="button" className="btn btn--ghost btn--lg" onClick={openBatch}>
-              <Icon name="tasks" size={16} />
-              批量下载
-            </button>
-          </div>
-
-          <div className="work__progress">
-            <div className="work__progress-line">
-              <span>
-                {lastSeen
-                  ? `上次看到 ${epLabel(lastSeen.type, lastSeen.epNo)} · ${Math.round(
-                      pct(lastSeen.progress!.positionSec, lastSeen.progress!.durationSec),
-                    )}%`
-                  : '从第 1 集开始'}
-              </span>
-              {lastSeen && (
-                <span className="mono">
-                  {formatDuration(lastSeen.progress!.positionSec)} /{' '}
-                  {formatDuration(lastSeen.progress!.durationSec)}
-                </span>
-              )}
-            </div>
-            <div className="meter">
-              <span
-                className="meter__fill"
-                style={{
-                  width: `${
-                    lastSeen
-                      ? pct(lastSeen.progress!.positionSec, lastSeen.progress!.durationSec)
-                      : 0
-                  }%`,
-                }}
-              />
-            </div>
+            {resume && canGet && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--lg btn--round"
+                aria-label="批量下载"
+                data-tip="批量下载"
+                onClick={() => openBatch()}
+              >
+                <Icon name="tasks" size={19} />
+              </button>
+            )}
           </div>
         </div>
       </section>
 
-      {/* 季 / 分类选择器 + 剧集 rail */}
-      <section className="work__section" id="episodes">
-        <div className="work__section-head">
-          <h2 className="work__section-title">剧集</h2>
-          <span className="work__section-note">
-            {data?.refreshing ? '正在从蜜柑拉取字幕组… · ' : ''}已放送 {byCategory.main.filter((e) => e.aired).length} /{' '}
-            {byCategory.main.length} 话
-          </span>
-        </div>
+      <section className="work__section" id="episodes" aria-label="剧集">
+        {byCategory.main.length > 1 && (
+          <EpisodeMap
+            episodes={byCategory.main}
+            cells={byCategory.main.map((e) => cellsOf.get(e.id) ?? 'f')}
+            onPick={jumpTo}
+          />
+        )}
 
-        <Pills
-          tabs
-          label="分类"
-          items={[
-            { key: 'main', label: '正片', count: byCategory.main.length },
-            { key: 'sp', label: '特别篇', count: byCategory.sp.length },
-            { key: 'extra', label: '特典 · OP/ED/PV', count: byCategory.extra.length },
-          ]}
-          value={category}
-          onChange={(key: Category) => {
-            setCategory(key)
-            setShowAll(false)
-            setGridLimit(GRID_STEP)
-          }}
-        />
+        {(byCategory.sp.length > 0 || byCategory.extra.length > 0 || pages > 1 || data?.refreshing) && (
+          <div className="work__filters">
+            {(byCategory.sp.length > 0 || byCategory.extra.length > 0) && (
+              <Pills
+                tabs
+                label="分类"
+                items={[
+                  { key: 'main' as Category, label: '正片', count: byCategory.main.length },
+                  { key: 'sp' as Category, label: '特别篇', count: byCategory.sp.length },
+                  { key: 'extra' as Category, label: 'OP / ED / PV', count: byCategory.extra.length },
+                ].filter((c) => c.count > 0)}
+                value={category}
+                onChange={(key) => {
+                  setCategory(key)
+                  setPage(null)
+                }}
+              />
+            )}
+            {pages > 1 && (
+              <Select
+                value={String(page)}
+                onChange={(v) => setPage(Number(v))}
+                aria-label="第几集到第几集"
+                options={Array.from({ length: pages }, (_, i) => ({
+                  value: String(i),
+                  label: `${epNumber(current[i * PAGE].epNo)}–${epNumber(current[Math.min(current.length, (i + 1) * PAGE) - 1].epNo)} 话`,
+                }))}
+              />
+            )}
+            {data?.refreshing && <span className="work__busy">正在从蜜柑拉取字幕组…</span>}
+          </div>
+        )}
 
         {current.length === 0 ? (
           <div className="empty">
-            <p className="empty__title">这个分类下还没有内容</p>
+            <p className="empty__title">还没有剧集</p>
           </div>
         ) : (
-          <Rail
-            title={category === 'main' ? '正片' : category === 'sp' ? '特别篇' : '特典'}
-            className="rail--inpage rail--episodes"
-            itemWidth="272px"
-            action={
-              <button
-                type="button"
-                className="btn btn--subtle btn--sm"
-                onClick={() => setShowAll((v) => !v)}
-              >
-                {showAll ? '收起' : `查看全部 ${current.length} 集`}
-              </button>
-            }
-          >
-            {visible.map((ep) => (
+          <div className="eplist">
+            {current.slice(page * PAGE, (page + 1) * PAGE).map((ep) => (
               <EpisodeCard
                 key={ep.id}
                 work={work}
                 episode={ep}
+                cell={cellsOf.get(ep.id) ?? 'f'}
                 onPlay={onPlay}
                 onPick={setPickEp}
                 onMark={(e, finished) => mark.mutate({ episodeId: e.id, finished })}
                 onReset={(e) => reset.mutate(e.id)}
                 onVersions={setVersionsEp}
-                highlight={highlight.has(ep.id)}
+                highlight={flash === ep.id || highlight.has(ep.id)}
               />
             ))}
-          </Rail>
-        )}
-
-        {showAll && current.length > gridLimit && (
-          <div style={{ display: 'grid', placeItems: 'center', marginTop: 18 }}>
-            <button
-              type="button"
-              className="btn btn--ghost"
-              onClick={() => setGridLimit((n) => n + GRID_STEP)}
-            >
-              再显示 {Math.min(GRID_STEP, current.length - gridLimit)} 集
-            </button>
           </div>
         )}
       </section>
 
-      {/* 系列区块 */}
-      {series && (
-        <section className="work__section">
-          <div className="work__section-head">
-            <h2 className="work__section-title">系列</h2>
+      {series && series.works.length > 1 && (
+        <section className="work__section" aria-labelledby="series-title">
+          <div className="section__head">
+            <h2 className="section__title" id="series-title">
+              {series.name}
+            </h2>
             <Link className="btn btn--subtle btn--sm" to={`/series/${series.id}`}>
-              进入系列页 →
+              系列页
+              <Icon name="chevron-right" size={15} />
             </Link>
           </div>
-          <div className="seriesblock">
-            <div className="seriesblock__head">
-              <span className="seriesblock__name">{series.name}</span>
-              <span className="dim">
-                {series.works.length} 部 · 已看 {series.progress.watchedEpisodes}/
-                {series.progress.totalEpisodes} 话
-              </span>
-            </div>
-            <div className="seriesblock__list">
-              {series.works.map((w) => (
-                <Link
-                  key={w.id}
-                  to={`/works/${w.id}`}
-                  className={`seriesblock__item ${w.id === work.id ? 'seriesblock__item--current' : ''}`}
-                >
-                  <div className="seriesblock__poster" data-zoom={`work-${w.id}`}>
-                    <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
-                  </div>
-                  <span className="clamp-2">{w.titleCn}</span>
-                  <span className="mono" style={{ fontSize: 11.5 }}>
-                    {w.stat.watchedMain}/{w.stat.totalMain}
-                  </span>
-                </Link>
-              ))}
-            </div>
+          <div className="siblings">
+            {series.works.map((w) => (
+              <Link
+                key={w.id}
+                to={`/works/${w.id}`}
+                aria-current={w.id === work.id ? 'page' : undefined}
+                className="sibling"
+              >
+                <span className="sibling__cover" data-zoom={`work-${w.id}`}>
+                  <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                </span>
+                <span className="sibling__text">
+                  <span className="sibling__title clamp-2">{w.titleCn}</span>
+                  <span className="sibling__sub">{seasonLabel(w.season, w.year)}</span>
+                  <Lights lights={w.lights} />
+                </span>
+              </Link>
+            ))}
           </div>
         </section>
       )}
 
-      {/* 详情区 */}
-      <section className="work__section" style={{ marginBottom: 60 }}>
-        <div className="work__section-head">
-          <h2 className="work__section-title">详情</h2>
+      <section className="work__section about" aria-label="介绍">
+        <div>
+          <p className="work__summary">{work.summary || '暂无简介。'}</p>
+          {work.tags.length > 0 && (
+            <div className="tagrow">
+              {work.tags.map((t) => (
+                <span key={t} className="tag">
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-        <div className="accordion">
-          <div className="accordion__item">
-            <button
-              type="button"
-              className="accordion__trigger"
-              aria-expanded={!!openInfo.summary}
-              onClick={() => setOpenInfo((s) => ({ ...s, summary: !s.summary }))}
-            >
-              <span>简介</span>
-              <span className="accordion__chev" aria-hidden>
-                <Icon name="chevron-down" size={16} />
-              </span>
-            </button>
-            <Collapse open={!!openInfo.summary}>
-              <div className="accordion__panel">
-                <p className="work__summary">{work.summary || '暂无简介。'}</p>
-                {work.tags.length > 0 && (
-                  <div className="tagrow" style={{ marginTop: 14 }}>
-                    {work.tags.map((t) => (
-                      <span key={t} className="tag">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </Collapse>
-          </div>
+        <dl className="kv">
+          <dt>首播</dt>
+          <dd>{formatDateFull(work.airDate) || '未知'}</dd>
+          <dt>放送</dt>
+          <dd>{airing || '未知'}</dd>
+          {work.stat.nextAirAt && (
+            <>
+              <dt>下一集</dt>
+              <dd>{formatWhen(work.stat.nextAirAt)}</dd>
+            </>
+          )}
+          <dt>制作</dt>
+          <dd>{work.studio || '未知'}</dd>
+          <dt>形式</dt>
+          <dd>{work.format || '未知'}</dd>
+          <dt>字幕组</dt>
+          <dd>{work.subgroupPref || '没选过'}</dd>
+          <dt>bgm</dt>
+          <dd>
+            {work.bgmSubjectId > 0 ? (
+              <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
+                {work.bgmSubjectId}
+              </a>
+            ) : (
+              '无'
+            )}
+          </dd>
+        </dl>
+      </section>
 
-          <div className="accordion__item">
-            <button
-              type="button"
-              className="accordion__trigger"
-              aria-expanded={!!openInfo.air}
-              onClick={() => setOpenInfo((s) => ({ ...s, air: !s.air }))}
-            >
-              <span>放送信息</span>
-              <span className="accordion__chev" aria-hidden>
-                <Icon name="chevron-down" size={16} />
-              </span>
-            </button>
-            <Collapse open={!!openInfo.air}>
-              <div className="accordion__panel">
-                <dl className="kv">
-                  <dt>首播</dt>
-                  <dd>{formatDateFull(work.airDate) || '未知'}</dd>
-                  <dt>放送日</dt>
-                  <dd>{work.weekday > 0 ? WEEKDAYS[work.weekday] : '未知'}</dd>
-                  <dt>季度</dt>
-                  <dd>{seasonLabel(work.season, work.year)}</dd>
-                  <dt>制作</dt>
-                  <dd>{work.studio || '未知'}</dd>
-                  <dt>形式</dt>
-                  <dd>{work.format || '未知'}</dd>
-                  <dt>状态</dt>
-                  <dd>
-                    {work.status === 'RELEASING'
-                      ? '放送中'
-                      : work.status === 'FINISHED'
-                        ? '已完结'
-                        : work.status === 'NOT_YET_RELEASED'
-                          ? '未开播'
-                          : work.status}
-                  </dd>
-                  {work.stat.nextAirAt && (
-                    <>
-                      <dt>下一集</dt>
-                      <dd>{formatAir(work.stat.nextAirAt, '')}</dd>
-                    </>
-                  )}
-                  <dt>字幕组偏好</dt>
-                  <dd>{work.subgroupPref || '未选择'}</dd>
-                  <dt>bgm 条目</dt>
-                  <dd>
-                    {work.bgmSubjectId > 0 ? (
-                      <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
-                        #{work.bgmSubjectId}
-                      </a>
-                    ) : (
-                      '无'
-                    )}
-                  </dd>
-                </dl>
-              </div>
-            </Collapse>
-          </div>
-
-          <div className="accordion__item">
-            <button
-              type="button"
-              className="accordion__trigger"
-              aria-expanded={!!openInfo.credits}
-              onClick={() => setOpenInfo((s) => ({ ...s, credits: !s.credits }))}
-            >
-              <span>制作人员与声优</span>
-              <span className="accordion__chev" aria-hidden>
-                <Icon name="chevron-down" size={16} />
-              </span>
-            </button>
-            <Collapse open={!!openInfo.credits}>
-              <div className="accordion__panel">
-                <Credits workId={work.id} />
-              </div>
-            </Collapse>
-          </div>
-
-          <div className="accordion__item">
-            <button
-              type="button"
-              className="accordion__trigger"
-              aria-expanded={!!openInfo.sources}
-              onClick={() => setOpenInfo((s) => ({ ...s, sources: !s.sources }))}
-            >
-              <span>
-                下载源
-                {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
-              </span>
-              <span className="accordion__chev" aria-hidden>
-                <Icon name="chevron-down" size={16} />
-              </span>
-            </button>
-            <Collapse open={!!openInfo.sources}>
-              <div className="accordion__panel">
-                <SourcePanel work={work} />
-              </div>
-            </Collapse>
-          </div>
-
-          <div className="accordion__item">
-            <button
-              type="button"
-              className="accordion__trigger"
-              aria-expanded={!!openInfo.prefs}
-              onClick={() => setOpenInfo((s) => ({ ...s, prefs: !s.prefs }))}
-            >
-              <span>这部番的设置</span>
-              <span className="accordion__chev" aria-hidden>
-                <Icon name="chevron-down" size={16} />
-              </span>
-            </button>
-            <Collapse open={!!openInfo.prefs}>
-              <div className="accordion__panel">
-                <WorkPrefsForm
-                  key={work.id}
-                  workId={work.id}
-                  titleAuto={work.titleAuto}
-                  titleOverride={work.titleOverride}
-                  subgroupPref={work.subgroupPref}
-                  autoDownload={work.autoDownload}
-                  autoEpFrom={work.autoEpFrom}
-                  autoEpTo={work.autoEpTo}
-                  excludes={work.excludes}
-                  subgroups={knownSubgroups}
-                  onSaved={invalidate}
-                />
-              </div>
-            </Collapse>
-          </div>
-        </div>
+      <section className="work__section accordion" aria-label="更多">
+        {info('credits', '制作人员与声优', <Credits workId={work.id} />)}
+        {info(
+          'sources',
+          <>
+            下载源
+            {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
+          </>,
+          <SourcePanel work={work} />,
+        )}
+        {info(
+          'prefs',
+          '这部番的设置',
+          <WorkPrefsForm
+            key={work.id}
+            workId={work.id}
+            titleAuto={work.titleAuto}
+            titleOverride={work.titleOverride}
+            subgroupPref={work.subgroupPref}
+            autoDownload={work.autoDownload}
+            autoEpFrom={work.autoEpFrom}
+            autoEpTo={work.autoEpTo}
+            excludes={work.excludes}
+            subgroups={knownSubgroups}
+            onSaved={invalidate}
+          />,
+        )}
       </section>
 
       <MetadataDialogs target={{ scope: 'work', work }} dialog={metaDialog} onClose={() => setMetaDialog(null)} />
@@ -730,7 +613,7 @@ export function WorkPage() {
                 disabled={batchSel.size === 0}
                 onClick={runBatch}
               >
-                下发所选（{batchSel.size}）
+                下载 {batchSel.size} 集
               </button>
             ) : (
               <button

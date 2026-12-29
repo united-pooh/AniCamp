@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -243,6 +244,10 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 			_ = s.st.SetWorkStatus(w.ID, "FINISHED")
 		}
 	}
+	// 放送表列不全：章节表里还有没播的集，就还在播
+	if err := s.st.KeepAiring(time.Now().Format("2006-01-02")); err != nil {
+		warnings = append(warnings, "整理放送状态："+err.Error())
+	}
 
 	s.setProgress("整理系列")
 	if err := ClusterSeries(s.st); err != nil {
@@ -305,7 +310,7 @@ func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (
 	if err := g.Wait(); err != nil {
 		return 0, err
 	}
-	w := s.workFromSubject(sub, o)
+	w := s.workFromSubject(sub, eps, o)
 	workID, err := s.st.UpsertWork(w)
 	if err != nil {
 		return 0, err
@@ -338,7 +343,7 @@ func (s *Syncer) slot(ctx context.Context, fn func() error) func() error {
 	}
 }
 
-func (s *Syncer) workFromSubject(sub *meta.Subject, o importOpts) *store.Work {
+func (s *Syncer) workFromSubject(sub *meta.Subject, eps []meta.Episode, o importOpts) *store.Work {
 	bd, _ := s.bd.Get(sub.ID)
 	w := &store.Work{
 		BgmSubjectID: sub.ID,
@@ -383,12 +388,15 @@ func (s *Syncer) workFromSubject(sub *meta.Subject, o importOpts) *store.Work {
 			w.Tags = append(w.Tags, t.Name)
 		}
 	}
+	today := time.Now().Format("2006-01-02")
 	switch {
 	case o.airing:
 		w.Status = "RELEASING"
-	case sub.Date == "" || sub.Date > time.Now().Format("2006-01-02"):
+	case sub.Date == "" || sub.Date > today:
 		// 还没定档（没有首播日期）也算未开播，否则没日期的集会被当成「已播出」
 		w.Status = "NOT_YET_RELEASED"
+	case slices.ContainsFunc(eps, func(e meta.Episode) bool { return e.Type == store.EpMain && e.Airdate >= today }):
+		w.Status = "RELEASING"
 	default:
 		w.Status = "FINISHED"
 	}
@@ -528,7 +536,7 @@ func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace boo
 		return res, err
 	}
 	if sub != nil {
-		fresh := s.workFromSubject(sub, importOpts{airing: w.Status == "RELEASING", weekday: w.Weekday})
+		fresh := s.workFromSubject(sub, eps, importOpts{airing: w.Status == "RELEASING", weekday: w.Weekday})
 		if replace {
 			if _, err := s.st.UpsertWork(fresh); err != nil {
 				return res, err

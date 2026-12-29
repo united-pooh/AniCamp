@@ -1,9 +1,11 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,12 +16,16 @@ import (
 
 func (s *Server) addTools() {
 	add(s, tool{name: "search_library", title: "搜索媒体库", desc: "按名字搜媒体库里的作品、系列和人物，返回编号。"}, s.searchLibrary)
-	add(s, tool{name: "get_work", title: "查看作品", desc: "一部作品和它每一集的信息、蜜柑对应和候选、所在系列。没有剧集时用 fill_metadata 拉取。"}, s.getWork)
+	add(s, tool{name: "get_work", title: "查看作品", desc: "一部作品和它每一集的信息、蜜柑对应和候选、所在系列。没有剧集时用 fill_metadata 拉取。" +
+		fmt.Sprintf("一次最多给 %d 集，episodesTotal 比给出的多时，用 epFrom、epTo 取后面的。", maxEpisodes)}, s.getWork)
+	add(s, tool{name: "list_watching", title: "查看在追的番", desc: "在追的番各看到哪了，能接着看的在前。nextEp 是接下来该看的集，没有这一项就是现在没有能看的；ready 是下好没看的集数，released 是有字幕组发布、还没下载的集数。总集数超过 28 的番，这几个数只算看到的位置附近 24 集。"}, s.listWatching)
 	add(s, tool{name: "list_gaps", title: "列出缺什么",
 		desc:  "列出缺内容的作品或剧集：episode_title 缺中文标题，episode_summary 缺单集简介，work_summary 缺作品简介，mikan_pending 蜜柑番剧待确认，tmdb 没有 TMDB 对应。还没放送的集缺标题很正常。",
 		enums: map[string][]any{"kind": {store.GapEpisodeTitle, store.GapEpisodeSummary, store.GapWorkSummary, store.GapMikan, store.GapTmdb}},
 	}, s.listGaps)
-	add(s, tool{name: "search_mikan", title: "搜索蜜柑番剧", desc: "在蜜柑计划上按名字搜番剧，返回蜜柑番剧 ID。"}, s.searchMikan)
+	add(s, tool{name: "search_bgm", title: "搜索 bgm", desc: "在 bgm 上按名字搜动画，库里没有的也能搜到。workId 有值就是已经在库里。"}, s.searchBgm)
+	add(s, tool{name: "search_mikan", title: "搜索蜜柑番剧", desc: "在蜜柑计划上按名字搜番剧，返回蜜柑番剧 ID，用来看有没有下载源。" +
+		"刚开播的番蜜柑可能还没建番剧页，这时 results 是空的，releases 是按名字搜到的发布数，releaseTitles 是其中几条的标题。这样的番加进库里后会自动按名字找发布，不用 set_mikan。"}, s.searchMikan)
 	add(s, tool{name: "list_tasks", title: "查看下载任务", desc: "下载任务的状态、进度和失败原因，新的在前。",
 		enums: map[string][]any{"status": {"", store.TaskWaiting, store.TaskDownloading, store.TaskPaused, store.TaskCompleted, store.TaskFailed}},
 	}, s.listTasks)
@@ -120,9 +126,13 @@ func (s *Server) searchLibrary(_ context.Context, c *call, in searchIn) (any, er
 }
 
 type getWorkIn struct {
-	ID               int64 `json:"id" jsonschema:"作品编号"`
-	EpisodeSummaries bool  `json:"episodeSummaries,omitempty" jsonschema:"带上每一集的简介，默认只说有没有"`
+	ID               int64   `json:"id" jsonschema:"作品编号"`
+	EpisodeSummaries bool    `json:"episodeSummaries,omitempty" jsonschema:"带上每一集的简介，默认只说有没有"`
+	EpFrom           float64 `json:"epFrom,omitempty" jsonschema:"只要从这一集开始的正片"`
+	EpTo             float64 `json:"epTo,omitempty" jsonschema:"只要到这一集为止的正片"`
 }
+
+const maxEpisodes = 200
 
 type episodeRow struct {
 	ID         int64  `json:"id"`
@@ -160,6 +170,13 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	total := len(eps)
+	if in.EpFrom > 0 || in.EpTo > 0 {
+		eps = slices.DeleteFunc(eps, func(e store.Episode) bool {
+			return e.Type != store.EpMain || e.EpNo < in.EpFrom || in.EpTo > 0 && e.EpNo > in.EpTo
+		})
+	}
+	eps = eps[:min(len(eps), maxEpisodes)]
 	files, err := s.Store.ListFilesByWork(w.ID)
 	if err != nil {
 		return nil, err
@@ -176,23 +193,26 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 		mk.State = "已对应"
 	case "pending":
 		mk.State = "待确认"
+	case store.SourceByName:
+		mk.State = "蜜柑还没建番剧页，按名字找到了发布"
 	}
 	for _, cand := range w.SourceCandidates {
 		mk.Candidates = append(mk.Candidates, mikanCandidate{MikanID: cand.MikanID, Title: cand.Title})
 	}
 	out := struct {
 		workRow
-		TitleFromBgm string       `json:"titleFromBgm,omitempty"`
-		Summary      string       `json:"summary"`
-		AirDate      string       `json:"airDate,omitempty"`
-		Studio       string       `json:"studio,omitempty"`
-		BgmID        int64        `json:"bgmId,omitempty"`
-		TmdbID       string       `json:"tmdbId,omitempty"`
-		Mikan        mikanRow     `json:"mikan"`
-		Episodes     []episodeRow `json:"episodes"`
+		TitleFromBgm  string       `json:"titleFromBgm,omitempty"`
+		Summary       string       `json:"summary"`
+		AirDate       string       `json:"airDate,omitempty"`
+		Studio        string       `json:"studio,omitempty"`
+		BgmID         int64        `json:"bgmId,omitempty"`
+		TmdbID        string       `json:"tmdbId,omitempty"`
+		Mikan         mikanRow     `json:"mikan"`
+		EpisodesTotal int          `json:"episodesTotal"`
+		Episodes      []episodeRow `json:"episodes"`
 	}{
 		workRow: rowOf(w), Summary: meta.PlainText(w.Summary), AirDate: w.AirDate, Studio: w.Studio,
-		BgmID: w.BgmSubjectID, TmdbID: w.TmdbID, Mikan: mk, Episodes: []episodeRow{},
+		BgmID: w.BgmSubjectID, TmdbID: w.TmdbID, Mikan: mk, EpisodesTotal: total, Episodes: []episodeRow{},
 	}
 	if w.TitleOverride != "" {
 		out.TitleFromBgm = w.TitleAuto
@@ -207,6 +227,38 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 	}
 	c.count = len(out.Episodes)
 	return out, nil
+}
+
+type watchingRow struct {
+	workRow
+	NextEp   float64 `json:"nextEp,omitempty"`
+	Halfway  bool    `json:"halfway,omitempty"` // nextEp 已经看了一部分
+	Seen     int     `json:"seen"`
+	Ready    int     `json:"ready"`
+	Released int     `json:"released"`
+	Total    int     `json:"total"`
+}
+
+func (s *Server) listWatching(_ context.Context, c *call, _ struct{}) (any, error) {
+	works, err := s.Store.ListWorks(store.WorkFilter{UserID: c.actor.UserID, Collection: store.ColDoing})
+	if err != nil {
+		return nil, err
+	}
+	lights, err := s.Store.Lights(c.actor.UserID, works, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]watchingRow, 0, len(works))
+	for i := range works {
+		l := lights[works[i].ID]
+		n := func(cell byte) int { return strings.Count(l.Cells, string(cell)) }
+		half := n(store.LightPartial)
+		rows = append(rows, watchingRow{workRow: rowOf(&works[i]), NextEp: l.PlayEp, Halfway: half > 0,
+			Seen: n(store.LightSeen), Ready: half + n(store.LightReady), Released: n(store.LightReleased), Total: l.Total})
+	}
+	slices.SortStableFunc(rows, func(a, b watchingRow) int { return cmp.Compare(min(b.Ready, 1), min(a.Ready, 1)) })
+	c.count = len(rows)
+	return map[string]any{"works": rows}, nil
 }
 
 type gapsIn struct {
@@ -238,11 +290,46 @@ func (s *Server) listGaps(_ context.Context, c *call, in gapsIn) (any, error) {
 	return map[string]any{"total": total, "items": rows}, nil
 }
 
-type mikanIn struct {
+type nameIn struct {
 	Q string `json:"q" jsonschema:"番剧名"`
 }
 
-func (s *Server) searchMikan(ctx context.Context, c *call, in mikanIn) (any, error) {
+type bgmRow struct {
+	BgmID     int64   `json:"bgmId"`
+	WorkID    int64   `json:"workId,omitempty"`
+	Title     string  `json:"title"`
+	TitleOrig string  `json:"titleOrig,omitempty"`
+	AirDate   string  `json:"airDate,omitempty"`
+	Format    string  `json:"format,omitempty"`
+	Episodes  int     `json:"episodes,omitempty"`
+	Score     float64 `json:"score,omitempty"`
+	Summary   string  `json:"summary,omitempty"`
+}
+
+func (s *Server) searchBgm(ctx context.Context, c *call, in nameIn) (any, error) {
+	q := strings.TrimSpace(in.Q)
+	if q == "" {
+		return nil, errors.New("q 不能为空")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	subs, err := s.SearchBgm(ctx, q, 10)
+	if err != nil {
+		return nil, fmt.Errorf("搜索 bgm 失败：%w", err)
+	}
+	rows := make([]bgmRow, len(subs))
+	for i, x := range subs {
+		rows[i] = bgmRow{BgmID: x.ID, Title: cmp.Or(x.NameCN, x.Name), TitleOrig: x.Name, AirDate: x.Date, Format: x.Platform,
+			Episodes: x.MainEpisodes(), Score: x.Rating.Score, Summary: ops.Clip(meta.PlainText(x.Summary))}
+		if w, err := s.Store.WorkByBgm(x.ID); err == nil {
+			rows[i].WorkID = w.ID
+		}
+	}
+	c.count = len(rows)
+	return map[string]any{"results": rows}, nil
+}
+
+func (s *Server) searchMikan(ctx context.Context, c *call, in nameIn) (any, error) {
 	q := strings.TrimSpace(in.Q)
 	if q == "" {
 		return nil, errors.New("q 不能为空")
@@ -261,7 +348,16 @@ func (s *Server) searchMikan(ctx context.Context, c *call, in mikanIn) (any, err
 		}
 	}
 	c.count = len(rows)
-	return map[string]any{"results": rows}, nil
+	out := map[string]any{"results": rows}
+	if len(rows) == 0 {
+		titles, err := s.MikanReleases(ctx, q)
+		if err != nil {
+			return nil, fmt.Errorf("搜索蜜柑的发布失败：%w", err)
+		}
+		c.count = len(titles)
+		out["releases"], out["releaseTitles"] = len(titles), titles[:min(len(titles), 10)]
+	}
+	return out, nil
 }
 
 type tasksIn struct {

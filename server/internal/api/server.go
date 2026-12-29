@@ -153,15 +153,16 @@ func (s *Server) routes() {
 	s.op("DELETE /api/v1/series/{id}/works/{workId}", "移出系列", s.handleRemoveFromSeries)
 	s.op("POST /api/v1/series", "新建系列", s.handleCreateSeries)
 
-	// B1 人物：声优与制作人员，以及从他们点到的库外作品
+	// B1 人物：声优与制作人员；bgm 上的库外作品
 	m.Handle("GET /api/v1/people", s.auth(http.HandlerFunc(s.handleSearchPeople)))
 	m.Handle("GET /api/v1/people/{id}", s.auth(http.HandlerFunc(s.handlePerson)))
 	m.Handle("GET /api/v1/people/{id}/image", s.auth(http.HandlerFunc(s.handlePersonImage)))
 	m.Handle("GET /api/v1/people/import", s.auth(http.HandlerFunc(s.handlePeopleState)))
 	s.op("POST /api/v1/people/import", "导入人物数据", s.handlePeopleImport)
 	s.op("DELETE /api/v1/people/import", "取消导入人物数据", s.handlePeopleCancel)
+	m.Handle("GET /api/v1/subjects", s.auth(http.HandlerFunc(s.handleSearchSubjects)))
 	m.Handle("GET /api/v1/subjects/{id}", s.auth(http.HandlerFunc(s.handleSubject)))
-	s.op("POST /api/v1/subjects/{id}/import", "从人物页导入作品", s.handleSubjectImport)
+	s.op("POST /api/v1/subjects/{id}/import", "从 bgm 导入作品", s.handleSubjectImport)
 
 	m.Handle("GET /api/v1/episodes/{id}", s.auth(http.HandlerFunc(s.handleEpisodeDetail)))
 	// 获取元数据（补齐 / 覆盖）与自定义图片

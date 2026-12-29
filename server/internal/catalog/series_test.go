@@ -33,12 +33,12 @@ func TestWorkStatusFromSubjectDate(t *testing.T) {
 		"2010-04-01": "FINISHED",
 	}
 	for date, want := range cases {
-		w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x", Date: date}, importOpts{})
+		w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x", Date: date}, nil, importOpts{})
 		if w.Status != want {
 			t.Errorf("date %q → %s, want %s", date, w.Status, want)
 		}
 	}
-	if w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x"}, importOpts{airing: true}); w.Status != "RELEASING" {
+	if w := s.workFromSubject(&meta.Subject{ID: 1, Name: "x"}, nil, importOpts{airing: true}); w.Status != "RELEASING" {
 		t.Errorf("airing → %s", w.Status)
 	}
 }

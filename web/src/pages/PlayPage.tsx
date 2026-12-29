@@ -8,6 +8,7 @@ import { api, hlsUrl, streamUrl, subtitleUrl } from '../api/client'
 import type { SkipSegment } from '../api/types'
 import { MediaSpec, codecName } from '../components/MediaSpec'
 import { PgsLayer } from '../components/PgsLayer'
+import { Icon } from '../components/Icon'
 import { PlayerButton } from '../components/PlayerButton'
 import { ScrubBar } from '../components/ScrubBar'
 import { Select } from '../components/Select'
@@ -1026,89 +1027,92 @@ export function PlayPage() {
                 {formatDuration(pos)} / {formatDuration(dur)}
               </span>
               <span className="player__spacer" />
-              <div className="player__menuwrap" ref={qualityRef}>
+              <div className="player__tools">
+                <div className="player__menuwrap" ref={qualityRef}>
+                  <button
+                    type="button"
+                    className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
+                    onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
+                    aria-expanded={panel === 'quality'}
+                  >
+                    画质 · {qualityName}
+                  </button>
+                  <AnimatePresence>
+                    {panel === 'quality' && (
+                      <motion.div
+                        className="player__menu"
+                        role="group"
+                        aria-label="画质"
+                        initial={{ opacity: 0, scale: 0.94, y: 6 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.97, transition: EXIT.menu }}
+                        transition={SPRING.menu}
+                      >
+                        {choices.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`player__menuitem ${c.id === quality ? 'player__menuitem--active' : ''}`}
+                            aria-pressed={c.id === quality}
+                            onClick={() => pickQuality(c.id)}
+                          >
+                            {c.label}
+                            {c.tag && <span className="player__menutag">{c.tag}</span>}
+                          </button>
+                        ))}
+                        {!probe && <span className="player__hint">服务器上没有 ffmpeg，不能转码</span>}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
                 <button
                   type="button"
-                  className={`player__version ${panel === 'quality' ? 'player__version--active' : ''}`}
-                  onClick={() => setPanel((p) => (p === 'quality' ? '' : 'quality'))}
-                  aria-expanded={panel === 'quality'}
+                  className={`player__version ${panel === 'tracks' ? 'player__version--active' : ''}`}
+                  onClick={() => setPanel((p) => (p === 'tracks' ? '' : 'tracks'))}
+                  aria-expanded={panel === 'tracks'}
                 >
-                  画质 · {qualityName}
+                  字幕 / 音轨
                 </button>
-                <AnimatePresence>
-                  {panel === 'quality' && (
-                    <motion.div
-                      className="player__menu"
-                      role="group"
-                      aria-label="画质"
-                      initial={{ opacity: 0, scale: 0.94, y: 6 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.97, transition: EXIT.menu }}
-                      transition={SPRING.menu}
-                    >
-                      {choices.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={`player__menuitem ${c.id === quality ? 'player__menuitem--active' : ''}`}
-                          aria-pressed={c.id === quality}
-                          onClick={() => pickQuality(c.id)}
-                        >
-                          {c.label}
-                          {c.tag && <span className="player__menutag">{c.tag}</span>}
-                        </button>
-                      ))}
-                      {!probe && <span className="player__hint">服务器上没有 ffmpeg，不能转码</span>}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <button
+                  type="button"
+                  className={`player__version ${info ? 'player__version--active' : ''}`}
+                  onClick={() => setInfo((v) => !v)}
+                  aria-expanded={info}
+                  title="播放信息（I）"
+                >
+                  信息
+                </button>
+                <button
+                  type="button"
+                  className={`player__version ${panel === 'mark' ? 'player__version--active' : ''}`}
+                  onClick={() => setPanel((p) => (p === 'mark' ? '' : 'mark'))}
+                  aria-expanded={panel === 'mark'}
+                >
+                  片头片尾
+                </button>
+                {versions.length > 1 && (
+                  <button
+                    type="button"
+                    className={`player__version ${panel === 'versions' ? 'player__version--active' : ''}`}
+                    onClick={() => setPanel((p) => (p === 'versions' ? '' : 'versions'))}
+                  >
+                    版本 ×{versions.length}
+                  </button>
+                )}
+                {next && (
+                  <button
+                    type="button"
+                    className="playbtn"
+                    onClick={() => {
+                      void report()
+                      navigate(`/play/${next.fileId}`)
+                    }}
+                  >
+                    <Icon name="play" size={12} />
+                    下一集 {next.label}
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                className={`player__version ${panel === 'tracks' ? 'player__version--active' : ''}`}
-                onClick={() => setPanel((p) => (p === 'tracks' ? '' : 'tracks'))}
-                aria-expanded={panel === 'tracks'}
-              >
-                字幕 / 音轨
-              </button>
-              <button
-                type="button"
-                className={`player__version ${info ? 'player__version--active' : ''}`}
-                onClick={() => setInfo((v) => !v)}
-                aria-expanded={info}
-                title="播放信息（I）"
-              >
-                播放信息
-              </button>
-              <button
-                type="button"
-                className={`player__version ${panel === 'mark' ? 'player__version--active' : ''}`}
-                onClick={() => setPanel((p) => (p === 'mark' ? '' : 'mark'))}
-                aria-expanded={panel === 'mark'}
-              >
-                标记片头片尾
-              </button>
-              {versions.length > 1 && (
-                <button
-                  type="button"
-                  className={`player__version ${panel === 'versions' ? 'player__version--active' : ''}`}
-                  onClick={() => setPanel((p) => (p === 'versions' ? '' : 'versions'))}
-                >
-                  版本 ×{versions.length}
-                </button>
-              )}
-              {next && (
-                <button
-                  type="button"
-                  className="player__version player__version--active"
-                  onClick={() => {
-                    void report()
-                    navigate(`/play/${next.fileId}`)
-                  }}
-                >
-                  下一集 {next.label} →
-                </button>
-              )}
               <span className="player__vol">
                 <PlayerButton
                   icon={muted || volume === 0 ? 'mute' : 'volume'}

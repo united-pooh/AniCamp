@@ -22,7 +22,7 @@ type Card struct {
 	WorkID      int64     `json:"workId"`
 	Count       int       `json:"count"`       // 本组的集数（角标）
 	EpisodeIDs  []int64   `json:"episodeIds"`  // 本组的集（点进作品页高亮）
-	FirstEpNo   float64   `json:"firstEpNo"`   // 本组最早一集
+	FirstEpNo   float64   `json:"firstEpNo"`   // 本组从哪一集开始
 	IsNew       bool      `json:"isNew"`       // 上次打开之后才进入本组
 	PlayFileID  int64     `json:"playFileId"`  // 继续观看 / 待看：直接播放的文件
 	PositionSec float64   `json:"positionSec"` // 继续观看：看到哪
@@ -41,6 +41,8 @@ type Board struct {
 	Waiting  []Card `json:"waiting"`
 	// Works 是上面出现过的作品，调用方不用再逐个去查
 	Works []store.Work `json:"-"`
+	// Doing 是全部在看的番，包括已经追平、哪一组都不在的
+	Doing []store.Work `json:"-"`
 }
 
 // aired 判断一集是否已播出（D27）：有精确时刻按时刻；只有日期时按日本时间当天结束算；
@@ -84,6 +86,7 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 	if err != nil {
 		return nil, err
 	}
+	doingWorks := candidates[:len(candidates):len(candidates)]
 	for _, w := range airing {
 		if c := cols[w.ID]; c.Status == "" || c.Status == store.ColWish {
 			candidates = append(candidates, w)
@@ -117,10 +120,12 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		var latestProg time.Time
 		var pctSum float64
 		otherGroups := map[string]bool{}
+		passed := false // 选中的那一集后面还有看过的：有更后面的就换成它
 
 		for _, e := range data.Episodes[workID] {
 			p, hasProg := data.Progress[e.ID]
 			if hasProg && p.Finished {
+				passed = true
 				continue
 			}
 			played := hasProg && p.PositionSec > 0
@@ -139,7 +144,8 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 				}
 			case fileID > 0 && !played:
 				readyEps = append(readyEps, e.ID)
-				if ready.PlayFileID == 0 {
+				if ready.PlayFileID == 0 || passed {
+					passed = false
 					ready.PlayFileID = fileID
 					ready.FirstEpNo = e.EpNo
 				}
@@ -216,7 +222,7 @@ func Compute(st *store.Store, userID int64, now, seenAt time.Time) (*Board, erro
 		return nil, err
 	}
 
-	b := &Board{Continue: []Card{}, Ready: []Card{}, Updates: []Card{}, Waiting: []Card{}, Works: shown}
+	b := &Board{Continue: []Card{}, Ready: []Card{}, Updates: []Card{}, Waiting: []Card{}, Works: shown, Doing: doingWorks}
 	for _, p := range all {
 		for _, id := range p.eps {
 			if since, ok := marks[[2]any{id, p.group}]; ok && since.After(seenAt) {

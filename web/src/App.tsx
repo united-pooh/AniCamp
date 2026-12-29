@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from './api/client'
 import { AppShell } from './components/AppShell'
+import { Logo } from './components/Logo'
 import { PageBoundary } from './components/PageBoundary'
 import { PageStage } from './components/PageStage'
 import { ToastProvider } from './components/Toast'
@@ -49,8 +50,7 @@ function RequireAuth() {
   if (isLoading) {
     return (
       <div className="boot">
-        <span className="boot__mark" aria-hidden />
-        <p className="dim">正在进入营地…</p>
+        <Logo size={64} />
       </div>
     )
   }
@@ -103,7 +103,7 @@ export default function App() {
                   <Route element={<RequireAuth />}>
                     <Route element={<AppShell />}>
                       <Route index element={<HomePage key={location.key} />} />
-                      <Route path="/library" element={<LibraryPage />} />
+                      <Route path="/library" element={<LibraryPage key={location.key} />} />
                       <Route path="/people/:id" element={<PersonPage key={location.key} />} />
                       <Route path="/series/:id" element={<SeriesPage key={location.key} />} />
                       <Route path="/works/:id" element={<WorkPage key={location.key} />} />

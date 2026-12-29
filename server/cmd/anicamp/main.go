@@ -3,7 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -57,6 +60,12 @@ func main() {
 			fatal("开启 trace 失败", err)
 		}
 		defer stopTrace()
+	}
+
+	// 先占端口再开数据库：已经有一个在跑时，不会两个一起改同一份数据
+	ln, err := listen(cfg.Listen)
+	if err != nil {
+		fatal("启动失败", err)
 	}
 
 	st, err := store.Open(cfg.DBPath())
@@ -162,7 +171,7 @@ func main() {
 	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, BackupDir: cfg.BackupDir()})
 	mcpSrv := mcpserver.New(mcpserver.Deps{
 		Store: st, Ops: op, People: ppl, Status: status, Reg: reg, Syncer: syncer, Tracker: trk, Account: acct,
-		SearchMikan: sources.SearchMikan, DataDir: cfg.DataDir,
+		SearchBgm: bgmClient.Search, SearchMikan: sources.SearchMikan, MikanReleases: sources.ReleaseTitles, DataDir: cfg.DataDir,
 	})
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
@@ -170,15 +179,14 @@ func main() {
 		Ops: op, MCP: mcpSrv,
 	})
 	httpSrv := &http.Server{
-		Addr:              cfg.Listen,
 		Handler:           trace.Handler(srv.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
 		lg.Info("AniCamp 已启动", "listen", cfg.Listen, "data", cfg.DataDir, "web", cfg.WebDir)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			fatal("监听失败", err)
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			fatal("服务中断", err)
 		}
 	}()
 
@@ -186,6 +194,14 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+}
+
+func listen(addr string) (net.Listener, error) {
+	ln, err := net.Listen("tcp", addr)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return nil, fmt.Errorf("%s 已经被占用，多半是另一个 AniCamp 还开着，先把它停掉", addr)
+	}
+	return ln, err
 }
 
 // keepLibraryFilled 在后台补库里作品的海报小图和演职员：启动后一遍，有新番入库或导入完人物数据时一遍，平时每 6 小时一遍。

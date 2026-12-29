@@ -110,10 +110,11 @@ func readUntil(r io.Reader, limit int64, stop []byte) ([]byte, error) {
 type Mikan struct {
 	fetcher
 	domain func() string
+	scheme string
 }
 
 func NewMikan(hub *netx.Hub, status *netx.StatusBoard, domain func() string) *Mikan {
-	return &Mikan{fetcher: fetcher{hub: hub, status: status}, domain: domain}
+	return &Mikan{fetcher: fetcher{hub: hub, status: status}, domain: domain, scheme: "https"}
 }
 
 func (m *Mikan) base() string {
@@ -122,7 +123,7 @@ func (m *Mikan) base() string {
 		d = "mikanani.me"
 	}
 	d = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://"), "/")
-	return "https://" + d
+	return m.scheme + "://" + d
 }
 
 var (
@@ -240,6 +241,11 @@ func (m *Mikan) Search(ctx context.Context, keyword string) ([]Candidate, error)
 		return nil, err
 	}
 	return parseMikanSearch(string(raw), m.base()), nil
+}
+
+// SearchReleases 在蜜柑按名字搜发布。刚开播的番蜜柑还没建番剧页，种子往往已经有了。
+func (m *Mikan) SearchReleases(ctx context.Context, name string) ([]Item, error) {
+	return m.rss(ctx, m.base()+"/RSS/Search?searchstr="+url.QueryEscape(name))
 }
 
 func parseMikanSearch(page, base string) []Candidate {

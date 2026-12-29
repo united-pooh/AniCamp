@@ -69,7 +69,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
             disabled={!chosen || busy}
             onClick={() => chosen && onConfirm(chosen)}
           >
-            {busy ? '下发中…' : '确认下发'}
+            {busy ? '添加中…' : '下载'}
           </button>
         </>
       }

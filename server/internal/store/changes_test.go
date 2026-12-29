@@ -100,6 +100,12 @@ func TestJoinedTitlesUseOverrides(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].WorkTitle != "我的作品名" || tasks[0].EpisodeTitle != "出发" {
 		t.Errorf("任务列表 = %+v", tasks)
 	}
+	if _, err := st.DB().Exec(`UPDATE works SET cover_url = 'https://x/a.jpg', cover_custom = 7 WHERE id = ?`, wid); err != nil {
+		t.Fatal(err)
+	}
+	if tasks, _ = st.ListTasks(""); tasks[0].CoverURL != "https://x/a.jpg" || tasks[0].CoverCustom != 7 {
+		t.Errorf("任务的海报 = %q %d", tasks[0].CoverURL, tasks[0].CoverCustom)
+	}
 	cont, _ := st.ContinueWatching(u.ID, 5)
 	if len(cont) != 1 || cont[0].WorkTitle != "我的作品名" || cont[0].EpisodeTitle != "出发" {
 		t.Errorf("继续观看 = %+v", cont)

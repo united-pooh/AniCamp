@@ -87,6 +87,22 @@ export function formatDateFull(iso: string): string {
   return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
 }
 
+/** 接下来什么时候：近的说「今天 23:30」「周四 23:30」，一周以外说日期。 */
+export function formatWhen(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  if (!iso || Number.isNaN(d.getTime())) return ''
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((day(d) - day(now)) / 86400000)
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  if (days === 0) return `今天 ${time}`
+  if (days === 1) return `明天 ${time}`
+  if (days > 1 && days < 7) return `${WEEKDAYS[d.getDay() || 7]} ${time}`
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`
+}
+
+/** 集数：整数不带小数点，13.5 这样的保留一位 */
+export const epNumber = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+
 export function relativeTime(iso: string): string {
   if (!iso) return ''
   const t = new Date(iso).getTime()
@@ -192,3 +208,7 @@ export function channelLabel(channels: number, layout: string): string {
   }
   return channels === 2 ? '立体声 2.0' : channels === 1 ? '单声道 1.0' : channels ? `${channels} 声道` : '—'
 }
+
+/** 库外作品的一行说明：2026 · TV · ★ 7.4 */
+export const subjectLine = (s: { date: string; format: string; score: number }) =>
+  [s.date.slice(0, 4), s.format, s.score > 0 && `★\u00a0${s.score.toFixed(1)}`].filter(Boolean).join(' · ')

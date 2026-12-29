@@ -36,9 +36,7 @@ func episodeCover(e store.Episode, files []store.File, p *store.Progress) string
 
 // withCustomImages 用户自己传过海报 / 背景图的作品，对外的地址换成自定义图（不改库里 bgm / TMDB 的原地址，恢复默认就回去了）。
 func withCustomImages(w store.Work) store.Work {
-	if w.CoverCustom > 0 {
-		w.CoverURL = fmt.Sprintf("/api/v1/works/%d/image?kind=poster&v=%d", w.ID, w.CoverCustom)
-	}
+	w.CoverURL = posterURL(w.ID, w.CoverCustom, w.CoverURL)
 	if w.BannerCustom > 0 {
 		w.BannerURL = fmt.Sprintf("/api/v1/works/%d/image?kind=banner&v=%d", w.ID, w.BannerCustom)
 	}

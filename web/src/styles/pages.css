@@ -1,6 +1,6 @@
 /* ---------- 通用页头 ---------- */
 .page {
-  padding: 84px var(--gutter) 0;
+  padding: var(--space-8) var(--gutter) 0;
 }
 
 .page__head {
@@ -53,148 +53,6 @@
   grid-template-columns: repeat(auto-fit, minmax(max(220px, 40%), 1fr));
 }
 
-/* ---------- 海报叠放（作品页 hero 共用） ---------- */
-/* 没有横幅时：竖版封面模糊铺底 + 右侧立一张清晰封面 */
-.hero__poster {
-  position: absolute;
-  right: var(--gutter);
-  bottom: 46px;
-  z-index: 2;
-  width: min(220px, 20vw);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: var(--shadow-pop);
-}
-
-.hero__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  font-size: 14px;
-  color: var(--text-dim);
-}
-
-.hero__sep {
-  opacity: 0.4;
-}
-
-/* 继续观看 */
-/* 放送日历 */
-/* ---------- 作品详情页（§7） ---------- */
-.work {
-  position: relative;
-}
-
-.work__hero {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-height: 60vh;
-  padding: 104px var(--gutter) 34px;
-  overflow: hidden;
-}
-
-.work__hero-bg {
-  position: absolute;
-  inset: -8% 0;
-}
-
-.work__hero-bg img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.work__hero-bg--blur img {
-  filter: blur(var(--blur-hero)) saturate(1.4) brightness(0.5);
-  transform: scale(1.7);
-}
-
-.work__hero-scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, rgba(13, 14, 18, 0.8) 0%, rgba(13, 14, 18, 0) 24%, rgba(13, 14, 18, 0) 42%, var(--bg) 100%),
-    linear-gradient(90deg, rgba(13, 14, 18, 0.94) 0%, rgba(13, 14, 18, 0.5) 46%, rgba(13, 14, 18, 0.1) 78%);
-}
-
-.work__hero-body {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-width: 720px;
-}
-
-.work__title {
-  font-size: clamp(30px, 4.4vw, 56px);
-  font-weight: 760;
-  letter-spacing: -0.028em;
-  line-height: 1.06;
-  text-wrap: balance;
-}
-
-.work__orig {
-  font-size: 15px;
-  color: var(--text-dim);
-}
-
-.work__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.work__progress {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  max-width: 440px;
-  margin-top: 2px;
-}
-
-.work__progress-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.work__section {
-  padding: 0 var(--gutter);
-  margin-top: 34px;
-}
-
-.work__section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
-}
-
-.work__section-title {
-  font-size: 19px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
-}
-
-.work__section-note {
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.epgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
-  gap: 22px 16px;
-}
-
 .rail--inpage .rail__head {
   padding: 0;
 }
@@ -203,17 +61,6 @@
   padding-left: 0;
   padding-right: 0;
   scroll-padding-left: 0;
-}
-
-/* 滚动区会裁掉超出的部分：左右各让出一点，两端的卡悬停放大时不会被切掉一截 */
-.rail--episodes .rail__viewport {
-  margin: 0 calc(-1 * var(--space-3));
-}
-
-.rail--episodes .rail__track {
-  padding-left: var(--space-3);
-  padding-right: var(--space-3);
-  scroll-padding-left: var(--space-3);
 }
 
 /* 制作人员与声优：折叠栏上已经有标题，这里只留翻页按钮 */
@@ -318,16 +165,6 @@ a.credit__link:hover {
   color: var(--text);
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-/* ---------- 首页搜索 ---------- */
-.search__loading {
-  height: 240px;
-}
-
-/* 搜索结果里的人没有「主角 / 配角」那一行 */
-.rail--faces:not(.rail--credits) .credit {
-  grid-template-rows: auto 20px 36px;
 }
 
 /* ---------- 人物页 ---------- */
@@ -522,187 +359,6 @@ a.credit__link:hover {
   color: var(--text);
 }
 
-/* 系列区块 */
-.seriesblock {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-
-.seriesblock__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.seriesblock__name {
-  font-size: 15.5px;
-  font-weight: 650;
-}
-
-.seriesblock__list {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.seriesblock__item {
-  flex: none;
-  width: 148px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-dim);
-}
-
-.seriesblock__item--current {
-  color: var(--text);
-}
-
-.seriesblock__poster,
-.timeline__poster {
-  align-self: start;
-  width: 100%;
-  border-radius: var(--radius-card);
-}
-
-/* ---------- 系列页 ---------- */
-.series-hero {
-  position: relative;
-  padding: 104px var(--gutter) 26px;
-  overflow: hidden;
-}
-
-.series-hero__bg {
-  position: absolute;
-  inset: 0;
-  opacity: 0.5;
-}
-
-.series-hero__bg img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.series-hero__scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(13, 14, 18, 0.86), rgba(13, 14, 18, 0.4) 40%, var(--bg) 100%);
-}
-
-.series-hero__body {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 720px;
-}
-
-.series-hero__title {
-  font-size: clamp(28px, 4vw, 48px);
-  font-weight: 760;
-  letter-spacing: -0.025em;
-  line-height: 1.08;
-}
-
-.series-hero__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 14px;
-  color: var(--text-dim);
-}
-
-.timeline {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 0 var(--gutter);
-  margin-top: 12px;
-}
-
-.timeline::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--gutter) + 11px);
-  top: 22px;
-  bottom: 22px;
-  width: 2px;
-  background: linear-gradient(180deg, var(--accent), var(--tint-hover));
-  opacity: 0.55;
-}
-
-.timeline__item {
-  position: relative;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 16px;
-}
-
-.timeline__dot {
-  width: 24px;
-  height: 24px;
-  margin-top: 16px;
-  border-radius: 50%;
-  background: var(--surface-3);
-  border: 2px solid var(--line-strong);
-  z-index: 1;
-}
-
-.timeline__item--current .timeline__dot {
-  background: var(--accent);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 6px var(--accent-soft);
-}
-
-.timeline__card {
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition:
-    transform var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
-}
-
-.timeline__card:hover {
-  transform: translateX(3px);
-  border-color: var(--line-strong);
-}
-
-.timeline__body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.timeline__title {
-  font-size: 15.5px;
-  font-weight: 650;
-}
-
-.timeline__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  font-size: 12.5px;
-  color: var(--text-dim);
-}
-
 /* ---------- 字幕组弹层（§7.3） ---------- */
 .batch__tabs {
   margin-bottom: var(--space-3);
@@ -889,8 +545,9 @@ a.credit__link:hover {
 
 .rel__name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 3px 8px;
   font-size: 14.5px;
   font-weight: 600;
   min-width: 0;
@@ -920,6 +577,8 @@ a.credit__link:hover {
 }
 
 .chip {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   height: 20px;
@@ -1074,7 +733,7 @@ a.credit__link:hover {
   height: 14px;
   margin-left: -7px;
   border-radius: 50%;
-  background: var(--accent-2);
+  background: var(--lamp);
   transform: scale(0);
   transition: transform var(--dur) var(--ease);
   pointer-events: none;
@@ -1092,7 +751,7 @@ a.credit__link:hover {
   display: block;
   width: var(--shown);
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--lamp);
 }
 
 .player__row {
@@ -1103,6 +762,10 @@ a.credit__link:hover {
 
 .player__spacer {
   flex: 1;
+}
+
+.player__tools {
+  display: contents;
 }
 
 .player__time {
@@ -1350,144 +1013,6 @@ a.credit__link:hover {
   padding: var(--space-1) 19px;
 }
 
-.tasklist {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.task {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 16px;
-  padding: 16px 18px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-
-.task.task--picked,
-.taskrow.taskrow--picked {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-}
-
-/* 点按范围比方框大一圈 */
-.task__check {
-  align-self: start;
-  margin: calc(var(--space-2) * -1);
-  padding: var(--space-2);
-}
-
-.task__check input,
-.tasks__all input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
-.task__name {
-  font-size: 14.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.task__sub {
-  margin-top: 3px;
-  font-size: 12.5px;
-  color: var(--text-dim);
-  overflow-wrap: anywhere;
-}
-
-.task__meter {
-  margin-top: 11px;
-}
-
-.task__right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.task__pct {
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.task__actions {
-  display: flex;
-  gap: 6px;
-}
-
-.task__error {
-  margin-top: 8px;
-  font-size: 12.5px;
-  color: var(--danger);
-}
-
-.statusdot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-right: 7px;
-  background: var(--text-faint);
-}
-
-.statusdot--downloading {
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
-}
-
-.statusdot--completed {
-  background: var(--ok);
-}
-
-.statusdot--failed {
-  background: var(--danger);
-}
-
-.statusdot--paused {
-  background: var(--warn);
-}
-
-/* ---------- 媒体库 ---------- */
-.library__filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 20px;
-}
-
-.library__search {
-  position: relative;
-  flex: 1;
-  min-width: 220px;
-  max-width: 340px;
-}
-
-.library__search .input {
-  width: 100%;
-  padding-left: 38px;
-}
-
-.library__search .icon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-faint);
-}
-
-.library__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
-  gap: 24px 16px;
-}
-
 /* ---------- 设置 ---------- */
 .settings {
   display: grid;
@@ -1498,7 +1023,7 @@ a.credit__link:hover {
 
 .settings__nav {
   position: sticky;
-  top: 84px;
+  top: var(--space-8);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1594,8 +1119,10 @@ body:has(.settings__save) .toasts {
     position: relative;
     top: auto;
     flex-direction: row;
+    padding-right: var(--space-8);
     overflow-x: auto;
     scrollbar-width: none;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
   }
 
   .settings__link {
@@ -1763,7 +1290,7 @@ body:has(.settings__save) .toasts {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(70% 55% at 50% 0%, rgba(255, 122, 69, 0.14), transparent 70%);
+  background: radial-gradient(60% 60% at 50% 38%, color-mix(in oklab, var(--lamp) 13%, transparent), transparent 70%);
   pointer-events: none;
 }
 
@@ -1860,157 +1387,6 @@ body:has(.settings__save) .toasts {
   .auth__pair {
     grid-template-columns: 1fr;
   }
-}
-
-/* ---------- 首页：我的追番 + 放送日历（§8.3 / §8.4） ---------- */
-/* rail 自带左右留白（便于横滑到边），首页整体不再加页面边距，其余块单独留白 */
-.page.home {
-  padding-left: 0;
-  padding-right: 0;
-}
-
-.home > .home__search,
-.home > .page__head,
-.home > .skeleton,
-.home > .empty,
-.home > .dim,
-.home > .notice,
-.home > .allcaught,
-.calendar > .pills,
-.calendar > .calendar__grid,
-.calendar > .empty {
-  margin-left: var(--gutter);
-  margin-right: var(--gutter);
-}
-
-.home__search {
-  max-width: 480px;
-  margin-bottom: var(--space-6);
-}
-
-.home .page__head {
-  align-items: center;
-}
-
-.rail--board {
-  margin: 24px 0 32px;
-}
-
-.bcard__new {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  box-shadow: var(--shadow-glow);
-}
-
-.bcard__hint {
-  font-size: var(--text-xs);
-  color: var(--warn);
-}
-
-.notice {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--text-dim);
-  font-size: var(--text-sm);
-}
-
-.notice--action {
-  transition: background var(--dur) var(--ease);
-}
-
-.notice--action:hover,
-.notice--action:focus-visible {
-  background: var(--surface-2);
-}
-
-.notice--danger {
-  color: var(--danger-text);
-  background: var(--danger-soft);
-}
-
-.notice__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--warn);
-}
-
-.notice--danger .notice__dot {
-  background: var(--danger);
-}
-
-.notice__dot--busy {
-  background: var(--accent);
-  animation: pulse 1.4s var(--ease) infinite;
-}
-
-.notice__go {
-  margin-left: auto;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.allcaught {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin: var(--space-4) 0 var(--space-8);
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.allcaught__mark {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-pill);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--text-sm);
-}
-
-.calendar {
-  margin: var(--space-8) 0 var(--space-10);
-}
-
-.calendar .pills {
-  margin-bottom: var(--space-5);
-}
-
-.calendar__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--space-6) var(--space-4);
 }
 
 /* ---------- 作品页：收藏状态按钮、版本管理 ---------- */
@@ -2188,7 +1564,12 @@ body:has(.settings__save) .toasts {
   margin: var(--space-8) 0 var(--space-10);
 }
 
+/* 按钮默认把内容竖着居中，同一排有长标题时短的会掉下去 */
 .remote__hit {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   text-align: left;
 }
 
@@ -2352,6 +1733,22 @@ body:has(.settings__save) .toasts {
 }
 
 @media (max-width: 767px) {
+  /* 大小和日期排到下面，字幕组名和标题才有地方放 */
+  .rel {
+    grid-template-columns: 22px minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .rel__radio {
+    grid-row: 1 / 3;
+  }
+
+  .rel__right {
+    grid-column: 2;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
   .person {
     gap: var(--space-4);
   }
@@ -2365,15 +1762,6 @@ body:has(.settings__save) .toasts {
     gap: var(--space-4);
   }
 
-  .hero__poster {
-    display: none;
-  }
-
-  .work__hero {
-    min-height: 40vh;
-    padding-top: 80px;
-  }
-
   .rail__track {
     grid-auto-columns: 156px;
   }
@@ -2382,103 +1770,9 @@ body:has(.settings__save) .toasts {
     display: none;
   }
 
-  .calendar__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-4) var(--space-3);
-  }
-
-  .home .page__head {
-    flex-wrap: wrap;
-  }
-
-  .epgrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px 12px;
-  }
-
-  .timeline__card {
-    grid-template-columns: 84px minmax(0, 1fr);
-  }
-
   .page {
-    padding-top: 72px;
+    padding-top: var(--space-5);
   }
-}
-
-/* ---------- 任务：紧凑行 ---------- */
-.task__path {
-  opacity: 0.7;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.taskrows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.taskrow {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px 10px 18px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition: border-color var(--dur) var(--ease);
-}
-
-.taskrow:hover {
-  border-color: var(--line-strong);
-}
-
-.taskrow__name {
-  font-size: var(--text-base);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.taskrow__meta {
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-}
-
-@media (max-width: 767px) {
-  .tasks__bar .select {
-    flex: 1;
-  }
-
-  /* 百分比和按钮挪到下面一行，名字才有地方放 */
-  .task {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px 16px;
-  }
-
-  .task__right {
-    grid-column: 2;
-    flex-direction: row;
-    align-items: center;
-  }
-
-  .taskrow {
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-  }
-
-  .taskrow__meta {
-    display: none;
-  }
-}
-
-.taskrow .task__check {
-  align-self: center;
 }
 
 .deltasks {
@@ -2603,12 +1897,6 @@ body:has(.bulkbar) .toasts {
   visibility: hidden;
 }
 
-/* notice 里的正文自己占满剩余宽度，操作按钮不被文字挤着换行 */
-.notice__text {
-  flex: 1;
-  min-width: 0;
-}
-
 /* ---------- 播放器：音量与进度悬停预览 ---------- */
 .player__vol {
   display: inline-flex;
@@ -2666,14 +1954,27 @@ body:has(.bulkbar) .toasts {
     display: none;
   }
 
-  /* 第一行播放控制，第二行菜单按钮，不互相挤 */
-  .player__row {
-    flex-wrap: wrap;
-    gap: var(--space-2);
+  /* 第一行播放和全屏，第二行画质、字幕这些 */
+  .player__controls,
+  .player__prompt {
+    padding-inline: var(--gutter);
   }
 
-  .player__spacer {
-    flex-basis: 100%;
+  .player__row {
+    flex-wrap: wrap;
+    gap: var(--space-3) 2px;
+  }
+
+  .player__time {
+    margin-left: var(--space-1);
+  }
+
+  .player__tools {
+    order: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    width: 100%;
   }
 
   .player__menu {
@@ -2720,7 +2021,7 @@ body:has(.bulkbar) .toasts {
 }
 
 .logs {
-  height: 62vh;
+  height: calc(100vh - 210px);
   min-height: 320px;
   overflow: auto;
   padding: 10px 12px;
@@ -2793,7 +2094,7 @@ body:has(.bulkbar) .toasts {
 .hit {
   padding: 0 2px;
   border-radius: var(--radius-xs);
-  background: var(--accent-glow);
+  background: color-mix(in oklab, var(--accent) 28%, transparent);
   color: var(--text);
 }
 
@@ -2937,187 +2238,6 @@ body:has(.bulkbar) .toasts {
   }
 }
 
-/* ---------- 剧集详情页 ---------- */
-.epdetail__nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.epdetail__back {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-dim);
-}
-
-.epdetail__back:hover {
-  color: var(--text);
-}
-
-.epdetail__pn {
-  display: flex;
-  gap: 8px;
-}
-
-.epdetail__hero {
-  display: grid;
-  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
-  gap: 28px;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.epdetail__still {
-  border-radius: var(--radius-card);
-  overflow: hidden;
-  box-shadow: var(--shadow-card);
-}
-
-.epdetail__info {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-}
-
-.epdetail__label {
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.epdetail__chips,
-.epdetail__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.epdetail__actions {
-  margin-top: 6px;
-}
-
-.epdetail__body {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  max-width: 920px;
-  padding-bottom: 48px;
-}
-
-.epdetail__summary {
-  margin: 8px 0 0;
-  font-size: 14px;
-  line-height: 1.8;
-  color: var(--text-soft);
-  white-space: pre-wrap;
-}
-
-.epdetail__bar {
-  height: 6px;
-  margin: 12px 0 8px;
-  border-radius: var(--radius-pill);
-  background: var(--tint-active);
-  overflow: hidden;
-}
-
-.epdetail__bar span {
-  display: block;
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-}
-
-.epdetail__section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.epdetail__sectionhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.epdetail__sectionactions {
-  display: flex;
-  gap: 8px;
-}
-
-.epfile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.epfile__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  align-self: stretch;
-}
-
-.epfile__tags {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.epfile__meta {
-  font-size: 12px;
-  color: var(--text-dim);
-  word-break: break-all;
-}
-
-.epfile__probe {
-  align-self: stretch;
-  padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg);
-}
-
-.epfile__verdict {
-  margin-top: 10px;
-}
-
-.epdetail__tasks {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-}
-
-.epdetail__tasks li {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
-.epdetail__err {
-  flex-basis: 100%;
-  color: var(--danger-text);
-}
-
-@media (max-width: 860px) {
-  .epdetail__hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-}
-
 /* ---------- 播放信息浮层（播放页按 I） ---------- */
 .player__info {
   position: absolute;
@@ -3177,7 +2297,3 @@ body:has(.bulkbar) .toasts {
   }
 }
 
-/* 详情页里元数据操作和播放 / 标已看之间隔开一段 */
-.epdetail__actions--meta {
-  margin-top: 18px;
-}

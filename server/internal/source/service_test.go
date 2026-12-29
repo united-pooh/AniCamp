@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -107,5 +108,104 @@ func TestRefreshKeepsSeasonPacksApart(t *testing.T) {
 	}
 	if !ranges["1-12"] || !ranges["0-0"] {
 		t.Errorf("集数范围 = %v", ranges)
+	}
+}
+
+// 以前把番名里的数字当成集数、挂错地方的发布，再拉一次就撤掉；已经下载过的留着，任务记录要用。
+func TestRefreshDropsMisreadReleases(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>[甲] Some Anime 2 [WebRip][2160p]</title><enclosure url="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/></item>
+<item><title>[乙] Some Anime 2 [WebRip][1080p]</title><enclosure url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/></item>
+<item><title>[丙] Some Anime 2 - 02 [1080p]</title><enclosure url="magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"/></item>
+</channel></rss>`))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 1, TitleCN: "某番 第二季", TitleRomaji: "Some Anime 2"})
+	_ = st.SetWorkSource(workID, 0, "ok", nil, "")
+	ep2, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 2, Type: store.EpMain, Sort: 2, EpNo: 2})
+	_, _ = st.AddWorkRSS(workID, srv.URL+"/feed", false)
+	for group, hash := range map[string]string{"甲": strings.Repeat("a", 40), "乙": strings.Repeat("b", 40)} {
+		id, _, err := st.UpsertRelease(&store.Release{EpisodeID: ep2, Subgroup: group, Infohash: hash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group == "乙" {
+			if _, err := st.InsertTask(&store.Task{WorkID: workID, EpisodeID: ep2, ReleaseID: id, Downloader: "x", Status: store.TaskCompleted}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	svc := NewService(st, netx.NewHub(), netx.NewStatusBoard(), func() string { return "" }, func() []string { return nil })
+	if _, err := svc.Refresh(context.Background(), workID); err != nil {
+		t.Fatal(err)
+	}
+	byEp, _, err := st.ListReleasesForWork(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]bool{}
+	for _, r := range byEp[ep2] {
+		groups[r.Subgroup] = true
+	}
+	if len(groups) != 2 || !groups["乙"] || !groups["丙"] {
+		t.Errorf("第 2 集的字幕组 = %v，应只剩下载过的「乙」和真正第 2 集的「丙」", groups)
+	}
+}
+
+// 剧场版的标题里没有集数：正片只有一集时就归到那一集；还在播、暂时只列出第 1 集的番不能这样猜。
+func TestRefreshMatchesMoviesWithoutEpisodeNumbers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>[绿茶字幕组] 某剧场版 / Some Movie [Movie v3][WebRip][1080p][简繁日内封]</title><enclosure url="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/></item>
+<item><title>[H-Enc] 某剧场版！ / Some Movie! (BDRip 1080p HEVC FLAC)</title><enclosure url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/></item>
+<item><title>[组] 别的番 - 07 [1080p]</title><enclosure url="magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"/></item>
+</channel></rss>`))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, netx.NewHub(), netx.NewStatusBoard(), func() string { return "" }, func() []string { return nil })
+	for i, c := range []struct {
+		name string
+		work store.Work
+		want int
+	}{
+		{"剧场版", store.Work{Status: "FINISHED", EpisodesCount: 1}, 2},
+		{"还没下映的剧场版", store.Work{Status: "RELEASING", EpisodesCount: 1}, 2},
+		{"带特典的剧场版", store.Work{Status: "FINISHED", EpisodesCount: 4}, 2},
+		{"刚开播，只列出第 1 集", store.Work{Status: "RELEASING", EpisodesCount: 12}, 0},
+		{"刚开播，总集数未知", store.Work{Status: "RELEASING"}, 0},
+	} {
+		w := c.work
+		w.BgmSubjectID, w.TitleCN = int64(i+1), c.name
+		id, err := st.UpsertWork(&w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = st.SetWorkSource(id, 0, "ok", nil, "")
+		ep, _ := st.UpsertEpisode(&store.Episode{WorkID: id, BgmEpID: int64(100 + i), Type: store.EpMain, Sort: 1, EpNo: 1})
+		_, _ = st.UpsertEpisode(&store.Episode{WorkID: id, BgmEpID: int64(200 + i), Type: store.EpSP, Sort: 1, EpNo: 1})
+		_, _ = st.AddWorkRSS(id, srv.URL+"/feed", false)
+		res, err := svc.Refresh(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byEp, _, err := st.ListReleasesForWork(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(byEp[ep]) != c.want || res.Unmatched != 3-c.want {
+			t.Errorf("%s：对上 %d 条、没对上 %d 条，应为 %d 和 %d", c.name, len(byEp[ep]), res.Unmatched, c.want, 3-c.want)
+		}
 	}
 }

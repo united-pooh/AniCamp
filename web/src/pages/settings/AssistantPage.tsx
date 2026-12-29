@@ -34,7 +34,7 @@ function ModelCard({ form, saved, set }: { form: AssistantForm; saved: Assistant
 
   return (
     <section className="card">
-      <h2 className="card__title">模型</h2>
+      <h2 className="card__title">助手用的模型</h2>
       <div className="formgrid formgrid--pair">
         <div className="field">
           <label className="field__label" htmlFor="model-kind">

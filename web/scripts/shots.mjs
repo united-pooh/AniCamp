@@ -62,10 +62,10 @@ async function desktop() {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
-  await page.waitForSelector('.calendar', { timeout: 15000 })
+  await page.waitForSelector('.week', { timeout: 15000 })
   await shot(page, '02-home-board')
 
-  await page.evaluate(() => document.querySelector('.calendar')?.scrollIntoView({ behavior: 'instant' }))
+  await page.evaluate(() => document.querySelector('.week')?.scrollIntoView({ behavior: 'instant' }))
   await shot(page, '03-home-calendar')
 
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
@@ -100,16 +100,20 @@ async function desktop() {
     await shot(page, '07-work-series-details')
   }
 
-  // 首页搜索：番、系列、人物一起出
+  // 搜索：番、系列、人物一起出
   await page.goto(BASE, { waitUntil: 'networkidle' })
   const title = await page.locator('.workcard__title').first().innerText()
-  await page.fill('.home__search input', title)
-  await page.waitForSelector('.rail a[href^="/series/"], .empty')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.fill('.finder input', title)
+  await page.waitForTimeout(800)
   await shot(page, '08-search')
-  const firstSeries = page.locator('.rail a[href^="/series/"]').first()
-  if (await firstSeries.count()) {
-    await firstSeries.click()
-    await page.waitForSelector('.series-hero__title')
+  const seriesId = await page.evaluate(async () => {
+    const { series } = await (await fetch('/api/v1/series')).json()
+    return series.find((s) => s.works.length > 1)?.id ?? series[0]?.id
+  })
+  if (seriesId) {
+    await page.goto(`${BASE}/series/${seriesId}`, { waitUntil: 'networkidle' })
+    await page.waitForSelector('.work__title')
     await shot(page, '09-series-detail')
   }
 
@@ -163,7 +167,7 @@ async function mobile() {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
-  await page.waitForSelector('.calendar')
+  await page.waitForSelector('.week')
   await shot(page, '20-mobile-home')
 
   const workId = await page.evaluate(async () => {

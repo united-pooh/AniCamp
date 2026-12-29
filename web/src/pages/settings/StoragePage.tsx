@@ -64,7 +64,7 @@ export function StoragePage() {
 
         <div className="field" style={{ marginBottom: 16 }}>
           <label className="field__label" htmlFor="dl-active">
-            下发到
+            用哪个下载器
           </label>
           <Select
             id="dl-active"

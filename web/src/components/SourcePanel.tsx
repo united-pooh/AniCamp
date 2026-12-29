@@ -93,6 +93,8 @@ export function SourcePanel({ work, compact = false }: Props) {
           </span>
         ) : data.state === 'pending' ? (
           <span className="sources__warn">待确认</span>
+        ) : data.state === 'search' ? (
+          <span className="dim">还没建番剧页，按名字找到了发布</span>
         ) : (
           <span className="dim">还没对应</span>
         )}

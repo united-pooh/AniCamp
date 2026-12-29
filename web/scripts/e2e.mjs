@@ -1,6 +1,6 @@
 // 追番主流程冒烟（§5.1 / §8.3）：
-// 放送日历里挑一部有蜜柑对应的番 → 设为在看 → 等蜜柑拉到字幕组 → 点未下载集 → 选字幕组下发 →
-// 下载中 → 完成后变已下载 → 首页「我的追番」出现在「待看」。
+// 放送表里挑一部有蜜柑对应的番 → 设为在看 → 等蜜柑拉到字幕组 → 点未下载集 → 选字幕组下发 →
+// 下载中 → 完成后变已下载 → 首页「在追」亮起播放键。
 //
 // 用法：node scripts/e2e.mjs [baseUrl]
 // 需要：服务端能连上 bgm 与蜜柑（或在设置里配好代理），下载器用演示下载器（fake）。
@@ -35,14 +35,14 @@ try {
     await page.click('button[type=submit]')
     await page.waitForURL(`${BASE}/`, { timeout: 15000 })
   }
-  await page.waitForSelector('.calendar')
-  step('首页：我的追番 + 放送日历已加载')
+  await page.waitForSelector('.week')
+  step('首页：在追 + 放送表已加载')
 
-  // 放送日历里挑一部：有蜜柑 ID、已播出至少 1 集、还有未下载正片
+  // 放送表里挑一部：有蜜柑 ID、已播出至少 1 集、还有未下载正片
   const home = await api('/home')
   const works = home.week.flatMap((d) => d.works)
   const pick = works.find((w) => w.mikanId > 0 && w.stat.latestAiredEp >= 1 && w.stat.downloadedMain < w.stat.airedMain)
-  if (!pick) throw new Error('放送日历里没有可测的番（bgm 同步还没完成？）')
+  if (!pick) throw new Error('放送表里没有可测的番（bgm 同步还没完成？）')
   step(`作品：${pick.titleCn}（id=${pick.id}，蜜柑 #${pick.mikanId}）`)
 
   await page.goto(`${BASE}/works/${pick.id}`, { waitUntil: 'networkidle' })
@@ -91,10 +91,11 @@ try {
   )
 
   await page.goto(BASE, { waitUntil: 'networkidle' })
-  const board = await api('/home')
-  const inReady = board.board.ready.some((c) => c.workId === pick.id)
-  step(`首页「待看」${inReady ? '已出现' : '没有出现'}这部番`)
-  if (!inReady) throw new Error('下载完成的集没有出现在「待看」')
+  const lit = page.locator('.rows .row', { hasText: pick.titleCn }).locator('.playbtn')
+  await lit.waitFor({ timeout: 10000 }).catch(() => {
+    throw new Error('下载完成的集没有在首页「在追」里亮起播放键')
+  })
+  step(`首页「在追」里这部番能直接播：第 ${(await lit.innerText()).trim()} 话`)
 
   console.log(problems.length ? `\n前端报错：${problems.join(' | ')}` : '\n主流程通过，无前端报错')
 } catch (err) {

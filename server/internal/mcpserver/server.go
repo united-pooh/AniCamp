@@ -20,6 +20,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
+	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/ops"
 	"github.com/united-pooh/anicamp/server/internal/people"
@@ -41,8 +42,11 @@ type Deps struct {
 	Syncer      *catalog.Syncer
 	Tracker     *tracker.Tracker
 	Account     *account.Sync
+	SearchBgm   func(ctx context.Context, keyword string, limit int) ([]meta.Subject, error)
 	SearchMikan func(ctx context.Context, keyword string) ([]source.Candidate, error)
-	DataDir     string
+	// MikanReleases 按名字搜发布的标题：刚开播的番，蜜柑还没建番剧页时用
+	MikanReleases func(ctx context.Context, name string) ([]string, error)
+	DataDir       string
 }
 
 type Server struct {

@@ -28,6 +28,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
+	"github.com/united-pooh/anicamp/server/internal/tracker"
 )
 
 var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
@@ -73,6 +74,10 @@ func newEnv(t *testing.T) *env {
 				{"id":10,"name":"主角甲","staff":"配角","subject_id":500,"subject_type":2,"subject_name":"原名","images":{}}]`))
 		case "/v0/persons/20/subjects":
 			_, _ = w.Write([]byte(`[{"id":501,"type":2,"name":"库外的番","staff":"脚本","image":"https://lain.bgm.tv/pic/cover/l/501.jpg"}]`))
+		case "/v0/search/subjects":
+			_, _ = w.Write([]byte(`{"total":2,"data":[
+				{"id":501,"name":"Original","name_cn":"库外的番","date":"2024-04-01","platform":"TV","eps":12,"summary":"简介","images":{"large":"https://lain.bgm.tv/pic/cover/l/501.jpg"},"rating":{"score":7.5}},
+				{"id":500,"name":"原名","name_cn":"库里的番"}]}`))
 		case "/v0/subjects/501":
 			_, _ = w.Write([]byte(`{"id":501,"type":2,"name":"Original","name_cn":"库外的番","summary":"简介<br>第二行","date":"2024-04-01","platform":"TV","total_episodes":12,
 				"images":{"large":"https://lain.bgm.tv/pic/cover/l/501.jpg"},"rating":{"score":7.5}}`))
@@ -116,6 +121,7 @@ func newEnv(t *testing.T) *env {
 		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
 		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}),
 		Account: account.New(st, bc, nil, func() string { return "" }),
+		Tracker: tracker.New(st, nil, svc, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)

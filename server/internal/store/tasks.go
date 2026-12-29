@@ -5,7 +5,7 @@ import "encoding/json"
 const taskSelect = `SELECT t.id, t.work_id, t.episode_id, t.release_id, t.downloader, t.external_id,
  t.save_path, t.status, t.progress, t.speed_bps, t.downloaded_bytes, t.total_bytes, t.error,
  t.files_json, t.is_collection, t.created_at, t.updated_at, t.dismissed,
- COALESCE(NULLIF(w.title_override,''), w.title_cn), COALESCE(NULLIF(e.title_override,''), e.title), e.ep_no, e.type, r.subgroup, r.resolution
+ COALESCE(NULLIF(w.title_override,''), w.title_cn), w.cover_url, w.cover_custom, COALESCE(NULLIF(e.title_override,''), e.title), e.ep_no, e.type, r.subgroup, r.resolution
  FROM tasks t
  JOIN works w ON w.id = t.work_id
  JOIN episodes e ON e.id = t.episode_id
@@ -19,7 +19,7 @@ func scanTask(sc rowScanner) (*Task, error) {
 	err := sc.Scan(&t.ID, &t.WorkID, &t.EpisodeID, &t.ReleaseID, &t.Downloader, &t.ExternalID,
 		&t.SavePath, &t.Status, &t.Progress, &t.SpeedBps, &t.DownloadedBytes, &t.TotalBytes, &t.Error,
 		&files, &coll, &created, &updated, &t.Dismissed,
-		&t.WorkTitle, &t.EpisodeTitle, &t.EpisodeNo, &t.EpisodeType, &t.Subgroup, &t.Resolution)
+		&t.WorkTitle, &t.CoverURL, &t.CoverCustom, &t.EpisodeTitle, &t.EpisodeNo, &t.EpisodeType, &t.Subgroup, &t.Resolution)
 	if err != nil {
 		return nil, err
 	}
