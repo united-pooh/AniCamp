@@ -1,5 +1,7 @@
 package store
 
+import "slices"
+
 // 跳过片头片尾（D23）：区间按文件（版本）存，来源 manual / fingerprint / aniskip。
 type SkipSegment struct {
 	FileID   int64   `json:"fileId"`
@@ -48,59 +50,26 @@ func (s *Store) DeleteSkip(fileID int64, kind, source string) error {
 
 // SiblingFiles 返回同作品、同字幕组的其它正片文件（手动标记「一键套用」用）。
 func (s *Store) SiblingFiles(fileID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT f2.id, f2.work_id, f2.episode_id, f2.release_id, f2.role, f2.rel_path, f2.logical_name,
-	        f2.size_bytes, f2.hash, f2.task_id, f2.added_at
-		FROM files f1
-		JOIN releases r1 ON r1.id = f1.release_id
-		JOIN files f2 ON f2.work_id = f1.work_id AND f2.role = 'main' AND f2.id <> f1.id
-		JOIN releases r2 ON r2.id = f2.release_id AND r2.subgroup = r1.subgroup
-		WHERE f1.id = ? ORDER BY f2.id`, fileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []File
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *f)
-	}
-	return out, rows.Err()
+	return s.listFiles(`JOIN files me ON me.id = ?
+		WHERE f.work_id = me.work_id AND f.role = 'main' AND f.id <> me.id AND f.subgroup <> '' AND f.subgroup = me.subgroup
+		ORDER BY f.id`, fileID)
 }
 
 // PeerFiles 返回同作品其它集的正片，给指纹比对用：集数离得近的排前面，每集只取一个文件（同字幕组的优先）。
 // 不限同一个字幕组：指纹结果按各文件自己的时间轴存，不同组的时间轴对不齐也没关系。
 func (s *Store) PeerFiles(fileID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT f2.id, f2.work_id, f2.episode_id, f2.release_id, f2.role, f2.rel_path, f2.logical_name,
-	        f2.size_bytes, f2.hash, f2.task_id, f2.added_at
-		FROM files f1
-		LEFT JOIN episodes e1 ON e1.id = f1.episode_id
-		LEFT JOIN releases r1 ON r1.id = f1.release_id
-		JOIN files f2 ON f2.work_id = f1.work_id AND f2.role = 'main' AND f2.episode_id <> f1.episode_id
-		JOIN episodes e2 ON e2.id = f2.episode_id
-		LEFT JOIN releases r2 ON r2.id = f2.release_id
-		WHERE f1.id = ?
+	files, err := s.listFiles(`JOIN files me ON me.id = ?
+		LEFT JOIN episodes e1 ON e1.id = me.episode_id
+		JOIN episodes e2 ON e2.id = f.episode_id
+		WHERE f.work_id = me.work_id AND f.role = 'main' AND f.episode_id <> me.episode_id
 		ORDER BY e2.type <> COALESCE(e1.type, 0), ABS(e2.ep_no - COALESCE(e1.ep_no, 0)), e2.id,
-		         COALESCE(r2.subgroup = r1.subgroup, 0) DESC, f2.id`, fileID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []File
+		         f.subgroup = me.subgroup DESC, f.id`, fileID)
 	seen := map[int64]bool{}
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		if !seen[f.EpisodeID] {
-			seen[f.EpisodeID] = true
-			out = append(out, *f)
-		}
-	}
-	return out, rows.Err()
+	return slices.DeleteFunc(files, func(f File) bool {
+		dup := seen[f.EpisodeID]
+		seen[f.EpisodeID] = true
+		return dup
+	}), err
 }
 
 // ComparedPeers 返回已经和 fileID 比对过 kind（op / ed）指纹的文件。
@@ -129,7 +98,7 @@ func (s *Store) MarkCompared(a, b int64, kind string) error {
 
 // UpdateFileBinding 手动把文件绑到另一集 / 另一个角色（B2 手动映射剧集）。
 func (s *Store) UpdateFileBinding(fileID, episodeID int64, role, logical string) error {
-	_, err := s.db.Exec(`UPDATE files SET episode_id = ?, role = ?, logical_name = ? WHERE id = ?`,
+	_, err := s.db.Exec(`UPDATE files SET episode_id = ?, role = ?, logical_name = ?, ep_confirmed = 1 WHERE id = ?`,
 		episodeID, role, logical, fileID)
 	return err
 }

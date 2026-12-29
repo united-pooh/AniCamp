@@ -66,7 +66,7 @@ func (s *fakeShow) add(e fakeEp) int64 {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	id, err := st.InsertFile(&store.File{WorkID: s.workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, RelPath: fmt.Sprintf("%s-%g.mkv", e.group, e.no)})
+	id, err := st.InsertFile(&store.File{WorkID: s.workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, Path: fmt.Sprintf("%s-%g.mkv", e.group, e.no)})
 	if err != nil {
 		s.t.Fatal(err)
 	}

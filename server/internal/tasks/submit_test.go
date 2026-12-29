@@ -32,7 +32,8 @@ func TestSubmitPendingKeepsOrder(t *testing.T) {
 	root := t.TempDir()
 	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 9, TitleCN: "作品"})
 	fake := &orderedFake{Fake: downloader.NewFake([]byte("x"), time.Hour)}
-	svc := New(st, downloader.NewRegistry(fake), func() (string, error) { return root, nil })
+	setRoot(t, st, root)
+	svc := New(st, downloader.NewRegistry(fake))
 
 	const n = 9
 	var want []string

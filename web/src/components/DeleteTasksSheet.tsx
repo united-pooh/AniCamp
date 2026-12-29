@@ -47,7 +47,7 @@ export function DeleteTasksSheet({ open, tasks, busy, onClose, onConfirm }: Prop
         </ul>
       )}
       {running > 0 && <p className="dim">{many ? `没下完的 ${running} 个会停止下载。` : '会停止下载。'}</p>}
-      <p className="dim">{files > 0 ? `连同文件删除会删掉 ${files} 个文件，不能恢复。` : '连同文件删除后不能恢复。'}</p>
+      <p className="dim">{files > 0 ? `连同文件删除会删掉 ${files} 个文件，在回收站里留 30 天。` : '没下完的文件删除后不能恢复。'}</p>
     </Sheet>
   )
 }

@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/mcpserver"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -113,12 +115,19 @@ func newEnv(t *testing.T) *env {
 
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
 	syncer := catalog.NewSyncer(st, bc, bd, nil)
-	svc := tasks.New(st, reg, func() (string, error) { return dir, nil })
+	if err := st.SetSetting("archiveRoot", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := library.Check(st); err != nil { // 和真实情况一样：首次设置完就放好标记
+		t.Fatal(err)
+	}
+	svc := tasks.New(st, reg)
 	cfg := config.Config{DataDir: dir, SessionTTL: time.Hour}
-	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, BackupDir: cfg.BackupDir()})
+	bk := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
+	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, Backups: bk})
 	s := New(Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
-		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
+		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op, Backups: bk, Archive: library.NewWatcher(st),
 		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 		Tracker: tracker.New(st, nil, svc, func() string { return "" }),

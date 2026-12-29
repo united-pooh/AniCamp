@@ -4,10 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -59,73 +58,6 @@ func (s *Service) RefreshMetadata(ctx context.Context, w *store.Work, replace bo
 	return out, nil
 }
 
-type MissingFile struct {
-	FileID      int64  `json:"fileId"`
-	WorkID      int64  `json:"workId"`
-	WorkTitle   string `json:"workTitle"`
-	LogicalName string `json:"logicalName"`
-	Path        string `json:"path"`
-}
-
-type VerifyResult struct {
-	Checked   int           `json:"checked"`
-	Missing   []MissingFile `json:"missing"`
-	Manifests int           `json:"manifests"`
-}
-
-// VerifyFiles 逐个核对登记的文件还在不在，并重写各作品目录里的 manifest。
-func (s *Service) VerifyFiles() (*VerifyResult, error) {
-	works, err := s.st.ListWorks(store.WorkFilter{})
-	if err != nil {
-		return nil, err
-	}
-	out := &VerifyResult{Missing: []MissingFile{}}
-	for _, wk := range works {
-		files, _ := s.st.ListFilesByWork(wk.ID)
-		if len(files) == 0 {
-			continue
-		}
-		dirs := map[string]bool{}
-		for _, f := range files {
-			_, dir, err := s.st.FilePath(f.ID)
-			if err != nil {
-				continue
-			}
-			out.Checked++
-			full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-			if _, err := os.Stat(full); err != nil {
-				out.Missing = append(out.Missing, MissingFile{f.ID, wk.ID, wk.TitleCN, f.LogicalName, full})
-			}
-			if dir != "" {
-				dirs[dir] = true
-			}
-		}
-		for dir := range dirs {
-			wcopy := wk
-			if err := s.tasks.WriteManifest(&wcopy, dir); err == nil {
-				out.Manifests++
-			}
-		}
-	}
-	return out, nil
-}
-
-// SnapshotDB 把数据库存一份到备份目录。
-func (s *Service) SnapshotDB() (name string, size int64, err error) {
-	if err := os.MkdirAll(s.backupDir, 0o755); err != nil {
-		return "", 0, err
-	}
-	name = "anicamp-" + time.Now().Format("20060102-150405") + ".db"
-	full := filepath.Join(s.backupDir, name)
-	if _, err := s.st.DB().Exec(`VACUUM INTO ?`, full); err != nil {
-		return "", 0, fmt.Errorf("备份失败：%w", err)
-	}
-	if info, err := os.Stat(full); err == nil {
-		size = info.Size()
-	}
-	return name, size, nil
-}
-
 // ---- 带记录的版本，给 MCP 用 ----
 
 func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res MetadataResult, callID int64, err error) {
@@ -149,24 +81,38 @@ func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res Me
 	return res, callID, err
 }
 
-func (s *Service) Verify(op Op) (res *VerifyResult, callID int64, err error) {
+// ScanText 用一句话说检查的结果。
+func ScanText(r *library.Report) string {
+	text := fmt.Sprintf("检查了 %d 个文件，丢失 %d 个", r.Checked, len(r.Missing))
+	for _, x := range []struct {
+		n    int
+		what string
+	}{{r.Moved, "换了位置、已认回"}, {len(r.Extra), "在盘上但不在媒体库"}, {len(r.Doubt), "集数可疑"}} {
+		if x.n > 0 {
+			text += fmt.Sprintf("，%s %d 个", x.what, x.n)
+		}
+	}
+	return text
+}
+
+func (s *Service) Verify(op Op) (res *library.Report, callID int64, err error) {
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		if res, err = s.VerifyFiles(); err != nil {
+		if res, err = library.Scan(s.st); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("检查了 %d 个文件，丢失 %d 个", res.Checked, len(res.Missing)), nil
+		return ScanText(res), nil
 	})
 	return res, callID, err
 }
 
-func (s *Service) Backup(op Op) (name string, size, callID int64, err error) {
+func (s *Service) Backup(op Op) (b *backup.Backup, callID int64, err error) {
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		if name, size, err = s.SnapshotDB(); err != nil {
+		if b, err = s.backups.Create(backup.Manual); err != nil {
 			return "", err
 		}
-		return "备份到 " + name, nil
+		return "备份到 " + b.Name, nil
 	})
-	return name, size, callID, err
+	return b, callID, err
 }

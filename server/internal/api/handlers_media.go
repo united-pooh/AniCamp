@@ -7,29 +7,34 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/archive"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
 // filePath 返回文件在磁盘上的完整路径，并校验它在归档根内。
 func (s *Server) filePath(id int64) (*store.File, string, int, error) {
-	f, dir, err := s.st.FilePath(id)
-	if err != nil {
+	f, full, err := s.st.LocateFile(id)
+	if errors.Is(err, store.ErrNotFound) {
 		return nil, "", http.StatusNotFound, errors.New("文件不存在")
 	}
-	full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-	root, _ := s.st.GetSetting("archiveRoot")
-	if !withinRoot(root, full) {
+	if err != nil {
+		return nil, "", http.StatusInternalServerError, err
+	}
+	root, _ := s.st.ArchiveRoot()
+	if !archive.Within(root, full) {
 		return nil, "", http.StatusForbidden, errors.New("文件不在归档根目录内")
 	}
 	if _, err := os.Stat(full); err != nil {
-		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上（索引与文件不一致）")
+		if _, err := library.Check(s.st); err != nil {
+			return nil, "", http.StatusServiceUnavailable, err
+		}
+		return nil, "", http.StatusNotFound, errors.New("文件已不在磁盘上")
 	}
 	return f, full, 0, nil
 }
@@ -447,7 +452,7 @@ func (s *Server) handleSetSkip(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "区间无效：需要 op / ed，且结束晚于开始")
 		return
 	}
-	if _, _, err := s.st.FilePath(id); err != nil {
+	if _, err := s.st.GetFile(id); err != nil {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
 	}
@@ -503,7 +508,7 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "要绑定的剧集无效")
 		return
 	}
-	f, dir, err := s.st.FilePath(id)
+	f, err := s.st.GetFile(id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
@@ -518,41 +523,24 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
-	role, kind := store.RoleMain, archive.KindMain
-	switch ep.Type {
-	case store.EpSP:
-		role, kind = store.RoleSP, archive.KindSP
-	case store.EpOP:
-		role, kind = store.RoleExtra, archive.KindOP
-	case store.EpED:
-		role, kind = store.RoleExtra, archive.KindED
-	case store.EpPV, store.EpExtra:
-		role, kind = store.RoleExtra, archive.KindPV
-	}
-	if f.Role == "sub" {
-		role = "sub"
-	}
-	season := archive.SeasonFromTitle(work.TitleCN, work.TitleOrig)
-	logical := archive.LogicalName(work.TitleCN, season, kind, ep.EpNo)
+	role := library.Role(ep, f.Role)
+	logical := library.LogicalName(work, ep, role)
 	note(r, "into", store.EpisodeName(ep.Type, ep.EpNo))
 	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if dir != "" {
-		_ = s.tasks.WriteManifest(work, dir)
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "logicalName": logical})
 }
 
-// handleDeleteFile 删除一个版本：默认只删索引，deleteFile=true 才删磁盘文件（C8 二次确认在前端）。
+// handleDeleteFile 删除一个版本：默认只从媒体库里去掉，deleteFile=true 才删磁盘文件（C8 二次确认在前端）。
 func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "id 无效")
 		return
 	}
-	f, dir, err := s.st.FilePath(id)
+	f, err := s.st.GetFile(id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "文件不存在")
 		return
@@ -560,23 +548,13 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	deleteFile := r.URL.Query().Get("deleteFile") == "true"
 	note(r, "deleteFile", deleteFile)
 	if deleteFile {
-		full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-		root, _ := s.st.GetSetting("archiveRoot")
-		if !withinRoot(root, full) {
-			writeErr(w, http.StatusForbidden, "文件不在归档根目录内，拒绝删除")
-			return
-		}
-		if err := os.Remove(full); err != nil && !os.IsNotExist(err) {
-			writeErr(w, http.StatusInternalServerError, "删除文件失败："+err.Error())
-			return
-		}
+		err = s.tasks.DeleteFile(f)
+	} else {
+		err = s.st.DeleteFile(id)
 	}
-	if err := s.st.DeleteFile(id); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	if err != nil {
+		s.writeLibraryErr(w, err)
 		return
-	}
-	if work, err := s.st.GetWork(f.WorkID); err == nil && dir != "" {
-		_ = s.tasks.WriteManifest(work, dir)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
@@ -26,7 +27,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	f := &fixture{Service: New(Deps{Store: st, BackupDir: filepath.Join(dir, "backups")})}
+	f := &fixture{Service: New(Deps{Store: st, Backups: backup.New(st.DB(), filepath.Join(dir, "backups"), "")})}
 	f.refresh = func(id int64) { f.refreshed = append(f.refreshed, id) }
 	f.wid = f.work(t, 1, "某番")
 	for i, e := range []*int64{&f.e1, &f.e2} {
@@ -175,10 +176,10 @@ func TestNoRecordNoChange(t *testing.T) {
 	}
 	f := setup(t)
 	_, _ = f.st.DB().Exec(`DROP TABLE mcp_calls`)
-	if _, _, _, err := f.Backup(op("backup")); err == nil {
+	if _, _, err := f.Backup(op("backup")); err == nil {
 		t.Error("记录写不进去，维护操作也不该执行")
 	}
-	if _, err := os.Stat(f.backupDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(f.backups.Dir()); !os.IsNotExist(err) {
 		t.Error("备份不该生成")
 	}
 }
@@ -332,15 +333,15 @@ func TestAssignSeriesAndUndo(t *testing.T) {
 
 func TestMaintenanceIsRecorded(t *testing.T) {
 	f := setup(t)
-	name, size, _, err := f.Backup(op("backup"))
-	if err != nil || size == 0 {
-		t.Fatalf("备份 = %q %d %v", name, size, err)
+	b, _, err := f.Backup(op("backup"))
+	if err != nil || b.Size == 0 {
+		t.Fatalf("备份 = %+v %v", b, err)
 	}
-	if _, err := os.Stat(filepath.Join(f.backupDir, name)); err != nil {
+	if _, err := os.Stat(filepath.Join(f.backups.Dir(), b.Name)); err != nil {
 		t.Fatal(err)
 	}
 	cs := f.calls(t)
-	if len(cs) != 1 || cs[0].Status != store.CallDone || !strings.Contains(cs[0].Result, name) {
+	if len(cs) != 1 || cs[0].Status != store.CallDone || !strings.Contains(cs[0].Result, b.Name) {
 		t.Fatalf("记录 = %+v", cs)
 	}
 	if _, err := f.UndoCall(op("undo_changes"), cs[0].ID); err == nil {

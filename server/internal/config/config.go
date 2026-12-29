@@ -33,6 +33,9 @@ func (c Config) DBPath() string { return filepath.Join(c.DataDir, "anicamp.db") 
 
 func (c Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
 
+// CustomDir 放用户自己上传的图，不放 cache（缓存可以清）。
+func (c Config) CustomDir() string { return filepath.Join(c.DataDir, "custom") }
+
 func (c Config) EnsureDataDir() error { return os.MkdirAll(c.DataDir, 0o755) }
 
 func env(key, def string) string {

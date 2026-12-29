@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
@@ -83,7 +84,10 @@ func newEnv(t *testing.T) *env {
 	syncer := catalog.NewSyncer(st, bc, bd, nil)
 	ms := media.New(st, hub, e.status, filepath.Join(dir, "cache"), func() string { return "" })
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
-	svc := tasks.New(st, reg, func() (string, error) { return e.archive, nil })
+	if err := st.SetSetting("archiveRoot", e.archive); err != nil {
+		t.Fatal(err)
+	}
+	svc := tasks.New(st, reg)
 	src := source.NewService(st, hub, e.status, func() string { return "127.0.0.1:1" }, func() []string { return nil })
 	ppl, err := people.New(filepath.Join(dir, "people.db"), bc, hub)
 	if err != nil {
@@ -93,7 +97,7 @@ func newEnv(t *testing.T) *env {
 
 	srv := New(Deps{
 		Store:  st,
-		Ops:    ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: src, Media: ms, Tasks: svc, BackupDir: filepath.Join(dir, "backups")}),
+		Ops:    ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: src, Media: ms, Tasks: svc, Backups: backup.New(st.DB(), filepath.Join(dir, "backups"), "")}),
 		People: ppl, Status: e.status, Reg: reg, Syncer: syncer,
 		Tracker: tracker.New(st, src, svc, func() string { return "fake" }),
 		Account: account.New(st, bc, nil, func() string { return "" }),
@@ -428,7 +432,7 @@ func TestListWatching(t *testing.T) {
 		if n == 3 {
 			continue
 		}
-		file, err := e.st.InsertFile(&store.File{WorkID: wid, EpisodeID: ep, Role: store.RoleMain, LogicalName: fmt.Sprint(n), RelPath: fmt.Sprintf("x/%d.mkv", n)})
+		file, err := e.st.InsertFile(&store.File{WorkID: wid, EpisodeID: ep, Role: store.RoleMain, LogicalName: fmt.Sprint(n), Path: fmt.Sprintf("x/%d.mkv", n)})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
+	"time"
 )
 
 // ---- 章节（B4）----
@@ -119,6 +121,24 @@ func (s *Store) ListEpisodes(workID int64) ([]Episode, error) {
 	return out, rows.Err()
 }
 
+// MatchEpisode 按集数找到章节：先对这一季的集号，对不上再对跨季的绝对集数（bgm 的排序号）。
+func MatchEpisode(eps []Episode, epType int, n float64) *Episode {
+	if n <= 0 {
+		return nil
+	}
+	for i := range eps {
+		if eps[i].Type == epType && eps[i].EpNo == n {
+			return &eps[i]
+		}
+	}
+	for i := range eps {
+		if eps[i].Type == epType && eps[i].Sort == n {
+			return &eps[i]
+		}
+	}
+	return nil
+}
+
 func (s *Store) GetEpisode(id int64) (*Episode, error) {
 	e, err := scanEpisode(s.db.QueryRow(`SELECT `+episodeColumns+` FROM episodes WHERE id = ?`, id))
 	if err == sqlErrNoRows {
@@ -129,11 +149,29 @@ func (s *Store) GetEpisode(id int64) (*Episode, error) {
 
 // ---- 版本 / 字幕组（D4）----
 
+const magnetPrefix = "magnet:?xt=urn:btih:"
+
+// splitMagnet 拆出磁链里要存的部分：能从 infohash 拼回来的，只剩后面的参数。
+func splitMagnet(magnet, infohash string) (whole, params string) {
+	head := len(magnetPrefix) + len(infohash)
+	if len(infohash) != 40 || len(magnet) < head || !strings.EqualFold(magnet[:head], magnetPrefix+infohash) ||
+		(len(magnet) > head && magnet[head] != '&') {
+		return magnet, ""
+	}
+	return "", magnet[head:]
+}
+
 // UpsertRelease 以种子 infohash（有时）或（集, 字幕组, 分辨率, 编码）为自然键。
 // 返回 (id, 是否新出现)。
 func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	var id int64
 	var err error
+	magnet, params := splitMagnet(r.Magnet, r.Infohash)
+	if params != "" {
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO magnet_params (params) VALUES (?)`, params); err != nil {
+			return 0, false, err
+		}
+	}
 	if r.Infohash != "" {
 		err = s.db.QueryRow(`SELECT id FROM releases WHERE episode_id = ? AND infohash = ?`, r.EpisodeID, r.Infohash).Scan(&id)
 	} else {
@@ -144,8 +182,9 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	if err == nil {
 		_, err = s.db.Exec(
 			`UPDATE releases SET subgroup = ?, lang = ?, resolution = ?, codec = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?,
+			 magnet_params = COALESCE((SELECT id FROM magnet_params WHERE params = ?), 0),
 			 published_at = ?, is_default = ?, title = ?, origin = ?, pack = ?, ep_from = ?, ep_to = ? WHERE id = ?`,
-			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL,
+			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, magnet, r.TorrentURL, params,
 			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, boolInt(r.Pack), r.EpFrom, r.EpTo, id)
 		return id, false, err
 	}
@@ -154,11 +193,11 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	}
 	res, err := s.db.Exec(
 		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url,
-		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to, magnet_params)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, COALESCE((SELECT id FROM magnet_params WHERE params = ?), 0))`,
 		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
-		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
-		boolInt(r.Pack), r.EpFrom, r.EpTo)
+		magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
+		boolInt(r.Pack), r.EpFrom, r.EpTo, params)
 	if err != nil {
 		return 0, false, err
 	}
@@ -182,8 +221,31 @@ func (s *Store) DropUnusedReleases(workID int64, infohashes []string) error {
 	return err
 }
 
+// PruneReleases 清掉不在追、又从 before 起就没再查过的番的发布列表，返回清了几条；下次打开作品页会重新取。
+// 下载过的、有视频的留着；自己加的 RSS 只给最近的，清了取不回来，也留着。
+func (s *Store) PruneReleases(before time.Time) (removed int64, err error) {
+	err = s.Batch(func(st *Store) error {
+		const stale = `releases_at <> '' AND releases_at < ? AND id NOT IN (SELECT work_id FROM collections WHERE status = 'doing')`
+		cutoff := before.UTC().Format(time.RFC3339)
+		res, err := st.db.Exec(`DELETE FROM releases WHERE origin IN ('mikan', 'search')
+			AND episode_id IN (SELECT id FROM episodes WHERE work_id IN (SELECT id FROM works WHERE `+stale+`))
+			AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.release_id = releases.id)
+			AND NOT EXISTS (SELECT 1 FROM files f WHERE f.release_id = releases.id)`, cutoff)
+		if err != nil {
+			return err
+		}
+		removed, _ = res.RowsAffected()
+		_, err = st.db.Exec(`UPDATE works SET releases_at = '' WHERE `+stale, cutoff)
+		return err
+	})
+	return removed, err
+}
+
 const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
- r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
+ CASE WHEN r.magnet = '' AND length(r.infohash) = 40
+   THEN '` + magnetPrefix + `' || r.infohash || COALESCE((SELECT params FROM magnet_params m WHERE m.id = r.magnet_params), '')
+   ELSE r.magnet END,
+ r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
  r.pack, r.ep_from, r.ep_to`
 
 // scanRelease 读 releaseColumns，extra 接在后面（下载 / 任务状态等附加列）。
@@ -246,25 +308,32 @@ func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release
 
 // ---- 文件 / 索引（C3）----
 
+// InsertFile 登记一个文件。字幕组、画质这些从 ReleaseID 指的发布上抄一份，以后发布删了也不影响；没有发布的用传进来的。
 func (s *Store) InsertFile(f *File) (int64, error) {
 	res, err := s.db.Exec(
-		`INSERT INTO files (work_id, episode_id, release_id, role, rel_path, logical_name, size_bytes, hash, task_id, added_at)
-		 VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		f.WorkID, f.EpisodeID, f.ReleaseID, f.Role, f.RelPath, f.LogicalName,
-		f.SizeBytes, f.Hash, f.TaskID, now())
+		`INSERT INTO files (work_id, episode_id, release_id, role, path, logical_name, size_bytes, hash, task_id, added_at,
+		   subgroup, lang, resolution, codec, source, infohash)
+		 SELECT ?,?,?,?,?,?,?,?,?,?, COALESCE(r.subgroup,?), COALESCE(r.lang,?), COALESCE(r.resolution,?),
+		   COALESCE(r.codec,?), COALESCE(r.source,?), COALESCE(r.infohash,?)
+		 FROM (SELECT 1) LEFT JOIN releases r ON r.id = ?`,
+		f.WorkID, f.EpisodeID, f.ReleaseID, f.Role, f.Path, f.LogicalName,
+		f.SizeBytes, f.Hash, f.TaskID, now(),
+		f.Subgroup, f.Lang, f.Resolution, f.Codec, f.Source, f.Infohash, f.ReleaseID)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-const fileColumns = `id, work_id, episode_id, release_id, role, rel_path, logical_name, size_bytes, hash, task_id, added_at`
+const fileColumns = `f.id, f.work_id, f.episode_id, f.release_id, f.role, f.path, f.logical_name, f.size_bytes, f.hash, f.task_id, f.added_at,
+ f.subgroup, f.lang, f.resolution, f.codec, f.source, f.infohash, f.ep_confirmed`
 
 func scanFile(sc rowScanner) (*File, error) {
 	var f File
 	var added string
-	err := sc.Scan(&f.ID, &f.WorkID, &f.EpisodeID, &f.ReleaseID, &f.Role, &f.RelPath,
-		&f.LogicalName, &f.SizeBytes, &f.Hash, &f.TaskID, &added)
+	err := sc.Scan(&f.ID, &f.WorkID, &f.EpisodeID, &f.ReleaseID, &f.Role, &f.Path,
+		&f.LogicalName, &f.SizeBytes, &f.Hash, &f.TaskID, &added,
+		&f.Subgroup, &f.Lang, &f.Resolution, &f.Codec, &f.Source, &f.Infohash, &f.EpConfirmed)
 	if err != nil {
 		return nil, err
 	}
@@ -272,8 +341,8 @@ func scanFile(sc rowScanner) (*File, error) {
 	return &f, nil
 }
 
-func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files WHERE work_id = ? ORDER BY role, logical_name, id`, workID)
+func (s *Store) listFiles(rest string, args ...any) ([]File, error) {
+	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files f `+rest, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -287,90 +356,42 @@ func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
 		out = append(out, *f)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) ListFiles() ([]File, error) {
+	return s.listFiles(`ORDER BY f.work_id, f.role, f.logical_name, f.id`)
+}
+
+func (s *Store) ListFilesByWork(workID int64) ([]File, error) {
+	return s.listFiles(`WHERE f.work_id = ? ORDER BY f.role, f.logical_name, f.id`, workID)
 }
 
 func (s *Store) ListFilesByEpisode(episodeID int64) ([]File, error) {
-	rows, err := s.db.Query(`SELECT `+fileColumns+` FROM files WHERE episode_id = ? ORDER BY id`, episodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []File
-	for rows.Next() {
-		f, err := scanFile(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *f)
-	}
-	return out, rows.Err()
+	return s.listFiles(`WHERE f.episode_id = ? ORDER BY f.id`, episodeID)
 }
 
 func (s *Store) GetFile(id int64) (*File, error) {
-	f, err := scanFile(s.db.QueryRow(`SELECT `+fileColumns+` FROM files WHERE id = ?`, id))
+	f, err := scanFile(s.db.QueryRow(`SELECT `+fileColumns+` FROM files f WHERE f.id = ?`, id))
 	if err == sqlErrNoRows {
 		return nil, ErrNotFound
 	}
 	return f, err
 }
 
+// RelocateFile 文件还是那个文件，只是换了地方。
+func (s *Store) RelocateFile(id int64, path string) error {
+	_, err := s.db.Exec(`UPDATE files SET path = ? WHERE id = ?`, path, id)
+	return err
+}
+
+func (s *Store) SetFileHash(id, size int64, hash string) error {
+	_, err := s.db.Exec(`UPDATE files SET size_bytes = ?, hash = ? WHERE id = ?`, size, hash, id)
+	return err
+}
+
 func (s *Store) DeleteFile(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM files WHERE id = ?`, id)
 	return err
-}
-
-func (s *Store) DeleteFilesByTask(taskID int64) error {
-	_, err := s.db.Exec(`DELETE FROM files WHERE task_id = ?`, taskID)
-	return err
-}
-
-// ---- manifest 镜像 ----
-
-// ManifestEntry 是写进作品目录 manifest.json 的单条记录（§6）。
-type ManifestEntry struct {
-	WorkID      int64   `json:"work_id"`
-	BgmSubject  int64   `json:"bgm_subject_id"`
-	LogicalName string  `json:"logical_name"`
-	Role        string  `json:"role"`
-	EpisodeNo   float64 `json:"episode_no"`
-	Release     struct {
-		Subgroup   string `json:"subgroup"`
-		Resolution string `json:"resolution"`
-		Codec      string `json:"codec"`
-		Source     string `json:"source"`
-	} `json:"release"`
-	RelPath string `json:"rel_path"`
-	Size    int64  `json:"size"`
-	Hash    string `json:"hash"`
-	TaskID  int64  `json:"task_id"`
-	AddedAt string `json:"added_at"`
-}
-
-func (s *Store) ManifestForWork(workID int64) ([]ManifestEntry, error) {
-	rows, err := s.db.Query(
-		`SELECT f.work_id, w.bgm_subject_id, f.logical_name, f.role, COALESCE(e.ep_no,0),
-		        COALESCE(r.subgroup,''), COALESCE(r.resolution,''), COALESCE(r.codec,''), COALESCE(r.source,''),
-		        f.rel_path, f.size_bytes, f.hash, f.task_id, f.added_at
-		 FROM files f
-		 JOIN works w ON w.id = f.work_id
-		 LEFT JOIN episodes e ON e.id = f.episode_id
-		 LEFT JOIN releases r ON r.id = f.release_id
-		 WHERE f.work_id = ? ORDER BY f.role, f.logical_name, f.id`, workID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ManifestEntry{}
-	for rows.Next() {
-		var m ManifestEntry
-		if err := rows.Scan(&m.WorkID, &m.BgmSubject, &m.LogicalName, &m.Role, &m.EpisodeNo,
-			&m.Release.Subgroup, &m.Release.Resolution, &m.Release.Codec, &m.Release.Source,
-			&m.RelPath, &m.Size, &m.Hash, &m.TaskID, &m.AddedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
 }
 
 func marshalJSON(v any) string {

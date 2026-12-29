@@ -288,7 +288,7 @@ func (f *Fake) Files(ctx context.Context, id string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if info.IsDir() || info.Name() == "manifest.json" {
+		if info.IsDir() || info.Name() == "manifest.json" { // 旧版本留在作品目录里的索引
 			return nil
 		}
 		rel, err := filepath.Rel(savePath, p)

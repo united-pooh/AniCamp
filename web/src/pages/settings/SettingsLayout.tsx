@@ -98,7 +98,9 @@ export function SettingsLayout() {
         commitModel(modelForm(r))
       }
       if (formDirty && form) {
-        const r = await api.putSettings(form)
+        const { missingFiles, ...r } = await api.putSettings(form)
+        if (missingFiles) toast.push(`新目录里找不到 ${missingFiles} 个已下载的视频`, 'error')
+        if (r.archiveRoot !== data?.archiveRoot) void qc.invalidateQueries()
         qc.setQueryData(['settings'], r)
         commit(r)
         void qc.invalidateQueries({ queryKey: ['diagnostics'] })

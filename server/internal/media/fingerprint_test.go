@@ -60,6 +60,9 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if err := st.SetSetting("archiveRoot", archive); err != nil {
+		t.Fatal(err)
+	}
 	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 1, TitleCN: "指纹测试番"})
 	var files []int64
 	for n := 1; n <= 2; n++ {
@@ -67,7 +70,7 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 		ep, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: int64(n), Type: store.EpMain, Sort: float64(n), EpNo: float64(n)})
 		rel, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep, Subgroup: "同一字幕组", Infohash: fmt.Sprintf("h%d", n)})
 		tid, _ := st.InsertTask(&store.Task{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Downloader: "fake", SavePath: archive, Status: store.TaskCompleted})
-		fid, _ := st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, RelPath: fmt.Sprintf("ep%02d.mkv", n), TaskID: tid})
+		fid, _ := st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, Path: fmt.Sprintf("ep%02d.mkv", n), TaskID: tid})
 		files = append(files, fid)
 	}
 
@@ -76,7 +79,7 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 	w, _ := st.GetWork(workID)
 	ep, _ := st.GetEpisode(f.EpisodeID)
 	// 第一次查：还没有数据，触发后台指纹检测（作品没有 MAL ID，不会去 AniSkip）
-	if _, err := m.SkipsFor(context.Background(), f, filepath.Join(archive, f.RelPath), w, ep, 90); err != nil {
+	if _, err := m.SkipsFor(context.Background(), f, filepath.Join(archive, f.Path), w, ep, 90); err != nil {
 		t.Fatal(err)
 	}
 	var opA, opB *store.SkipSegment
@@ -114,7 +117,7 @@ func TestFingerprintDetectsSharedIntroEndToEnd(t *testing.T) {
 		}
 	}
 	// 再查一次：按「手动 > 指纹 > AniSkip」返回指纹结果
-	segs, err := m.SkipsFor(context.Background(), f, filepath.Join(archive, f.RelPath), w, ep, 90)
+	segs, err := m.SkipsFor(context.Background(), f, filepath.Join(archive, f.Path), w, ep, 90)
 	if err != nil || len(segs) == 0 || segs[0].Source != store.SkipFingerprint {
 		t.Fatalf("resolved = %+v %v", segs, err)
 	}

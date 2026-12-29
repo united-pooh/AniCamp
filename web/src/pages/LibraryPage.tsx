@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { CollectionStatus, MikanHit, SubjectBrief, Work } from '../api/types'
@@ -55,7 +55,8 @@ export function LibraryPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ['works', q.trim()],
-    queryFn: () => api.works({ q: q.trim() }),
+    // 平时只列自己的番；搜的时候连放送表上的一起找
+    queryFn: () => api.works({ q: q.trim(), mine: q.trim() === '' }),
     placeholderData: (prev) => prev,
   })
   const found = useMemo(() => data?.works ?? [], [data])
@@ -131,6 +132,11 @@ export function LibraryPage() {
       {!isLoading && !q.trim() && groups.length === 0 && (
         <div className="empty">
           <p className="empty__title">{found.length === 0 ? '媒体库还是空的' : '没有这样的番'}</p>
+          {found.length === 0 && (
+            <Link className="btn btn--primary" to="/">
+              看放送表
+            </Link>
+          )}
         </div>
       )}
 

@@ -44,7 +44,7 @@ type MenuProps = {
   anchor?: React.RefObject<HTMLElement | null>
   /** 直接指定视口坐标（右键 / 长按菜单） */
   at?: { x: number; y: number }
-  /** 给了就在菜单底部（隔开一大段）加上「获取元数据… / 编辑图片…」 */
+  /** 给了就在菜单底部（隔开一大段）加上「获取元数据… / 编辑图片… / 移出媒体库…」 */
   onMetadata?: (action: MetadataAction) => void
 }
 
@@ -118,6 +118,16 @@ export function CollectionMenu({ work, onClose, anchor, at, onMetadata }: MenuPr
             }}
           >
             编辑图片…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose()
+              onMetadata('remove')
+            }}
+          >
+            移出媒体库…
           </button>
         </>
       )}

@@ -3,11 +3,10 @@ package source
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/united-pooh/anicamp/server/internal/meta"
+	"github.com/united-pooh/anicamp/server/internal/archive"
 )
 
 // Parsed 是从一条发布标题里解析出的信息。
@@ -27,13 +26,6 @@ var (
 	reBracket = regexp.MustCompile(`^\s*[\[【]([^\]】]+)[\]】]`)
 
 	reCollection = regexp.MustCompile(`(?:^|[^\d.])(\d{1,3})[-~～](\d{1,3})(?:[^\d.]|$)`)
-	reEpChinese  = regexp.MustCompile(`第\s*(\d{1,4}(?:\.\d)?)\s*[话話集]`)
-	reEpDash     = regexp.MustCompile(`\s[-–]\s*(\d{1,4}(?:\.\d)?)(?:\s*[vV](\d))?(?:\s|$|[\[(（【])`)
-	reEpBracket  = regexp.MustCompile(`[\[【](\d{1,4}(?:\.\d)?)(?:\s*[vV](\d))?(?:\s*END)?[\]】]`)
-	reEpSxxExx   = regexp.MustCompile(`(?i)S\d{1,2}E(\d{1,4})(?:[vV](\d))?`)
-	reEpTag      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:EP|E|#)\s?(\d{1,4})(?:[vV](\d))?(?:[^a-z0-9]|$)`)
-	reEpLoose    = regexp.MustCompile(`\s(\d{1,3})(?:\s*[vV](\d))?\s*(?:[|｜\[(（【]|$)`)
-	reVersion    = regexp.MustCompile(`(?i)\d[vV](\d)\b`)
 
 	reRes    = regexp.MustCompile(`(?i)(2160|1080|720|480)[pPiI]`)
 	reResWxH = regexp.MustCompile(`(?i)(?:3840|1920|1280|720|854)\s*[x×]\s*(2160|1080|720|480)`)
@@ -100,7 +92,7 @@ func ParseTitle(title string, names ...string) Parsed {
 		p.IsCollection = true
 	}
 	if !p.IsCollection {
-		p.EpNo, p.Version = episodeNumber(rest, names)
+		p.EpNo, p.Version = archive.EpisodeNumber(rest, names...)
 	}
 
 	switch {
@@ -143,80 +135,6 @@ func ParseTitle(title string, names ...string) Parsed {
 		}
 	}
 	return p
-}
-
-func episodeNumber(s string, names []string) (float64, int) {
-	for _, re := range []*regexp.Regexp{reEpChinese, reEpSxxExx, reEpDash, reEpBracket, reEpTag, reEpLoose} {
-		for _, at := range re.FindAllStringSubmatchIndex(s, -1) {
-			if re == reEpLoose && endsWithName(s[:at[3]], names) {
-				continue
-			}
-			m := make([]string, len(at)/2)
-			for i := range m {
-				if at[2*i] >= 0 {
-					m[i] = s[at[2*i]:at[2*i+1]]
-				}
-			}
-			n, err := strconv.ParseFloat(m[1], 64)
-			if err != nil || !plausibleEpisode(n) {
-				continue
-			}
-			v := 0
-			if len(m) > 2 && m[2] != "" {
-				v, _ = strconv.Atoi(m[2])
-			} else if vm := reVersion.FindStringSubmatch(s); vm != nil {
-				v, _ = strconv.Atoi(vm[1])
-			}
-			return n, v
-		}
-	}
-	return 0, 0
-}
-
-// endsWithName 判断 s 是不是正好停在某个番名上，标点、空格、大小写不同也算。
-func endsWithName(s string, names []string) bool {
-	s = meta.LettersAndDigits(s)
-	for _, name := range names {
-		if name = meta.LettersAndDigits(name); name != "" && strings.HasSuffix(s, name) {
-			return true
-		}
-	}
-	return false
-}
-
-var (
-	reNameBreak = regexp.MustCompile(`[\[\]【】()（）/／|｜★]|\s[-–]\s`)
-	reOnlyDigit = regexp.MustCompile(`^\d*$`)
-	// 第二季往后的写法，配去掉标点空格的文字用
-	reLaterSeason = regexp.MustCompile(`(s0*[2-9]|season0*[2-9]|[2-9](nd|rd|th)season|第?[2-9二三四五六七八九][季期])$`)
-)
-
-// titleNames 判断发布标题里写的是不是这部番：拆出来的某一段正好是它的名字。
-// 按名字搜会带出别的季（「某番 第二季」「[某番][S02]」），只是包含名字的不算。纯数字的番名（「86」）会跟集数混，不拿来认。
-func titleNames(title string, names []string) bool {
-	parts := reNameBreak.Split(title, -1)
-	for i := range parts {
-		parts[i] = meta.LettersAndDigits(parts[i])
-	}
-	return slices.ContainsFunc(names, func(name string) bool {
-		name = meta.LettersAndDigits(name)
-		if reOnlyDigit.MatchString(name) || !slices.Contains(parts, name) {
-			return false
-		}
-		return reLaterSeason.MatchString(name) ||
-			!slices.ContainsFunc(parts, func(p string) bool { return p != "" && reLaterSeason.FindString(p) == p })
-	})
-}
-
-func plausibleEpisode(n float64) bool {
-	if n <= 0 || n >= 2000 {
-		return false
-	}
-	switch n {
-	case 480, 720, 1080, 2160, 264, 265:
-		return false
-	}
-	return true
 }
 
 // LangLabel 把语言代码转成界面上的简短标签。

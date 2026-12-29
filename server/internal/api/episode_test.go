@@ -19,7 +19,7 @@ func TestEpisodeHidesEmptySkipMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := e.st.InsertFile(&store.File{WorkID: work, EpisodeID: ep, Role: store.RoleMain, RelPath: "e.mkv"})
+	file, err := e.st.InsertFile(&store.File{WorkID: work, EpisodeID: ep, Role: store.RoleMain, Path: "e.mkv"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,9 @@
 import type {
   AssistantConfig,
   AssistantForm,
+  Backup,
+  ExtraFile,
+  FileReport,
   EpisodeDetail,
   HLSState,
   LogEntry,
@@ -38,6 +41,7 @@ import type {
   Work,
   WorkDetail,
   WorkSources,
+  TrashedFile,
 } from './types'
 
 import type { PageRef } from '../lib/ask'
@@ -96,7 +100,10 @@ export const api = {
   settings: () => req<Settings>('/settings'),
   /** mod 只取某个模块的日志，空 = 全部 */
   logs: (mod = '', limit = 500) => req<{ entries: LogEntry[]; lastSeq: number }>(`/logs?limit=${limit}&mod=${mod}`),
-  putSettings: (b: Partial<Settings>) => req<Settings>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
+  /** missingFiles：换了归档根目录，新目录里找不到的视频数 */
+  putSettings: (b: Partial<Settings>) =>
+    req<Settings & { missingFiles?: number }>('/settings', { method: 'PUT', body: JSON.stringify(b) }),
+  confirmArchive: () => post<Settings>('/archive/confirm'),
   /** 测的是传进来的连接，不必先保存 */
   testDownloader: (name: string, { qbittorrent, aria2 }: Downloaders) =>
     post<{ ok: boolean; error?: string }>('/downloaders/test', { name, qbittorrent, aria2 }),
@@ -107,14 +114,16 @@ export const api = {
   putTranscode: (b: TranscodeConfig) => put<TranscodeInfo>('/transcode', b),
   clearTranscodeCache: () => del<{ cache: TranscodeInfo['cache']; freed: number }>('/transcode/cache'),
   syncCatalog: () => post<{ started: boolean }>('/catalog/sync'),
-  verifyLibrary: () =>
-    post<{
-      checked: number
-      manifests: number
-      missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
-    }>('/library/verify'),
-  backup: () => post<{ name: string; size: number }>('/backup'),
-  backups: () => req<{ backups: { name: string; size: number; modTime: string }[]; dir: string }>('/backups'),
+  verifyLibrary: () => post<FileReport>('/library/verify'),
+  guessExtra: (dir: string, workId: number) =>
+    req<{ extra: ExtraFile[] }>(`/library/extra?${new URLSearchParams({ dir, workId: String(workId) })}`),
+  adoptFiles: (items: { path: string; workId: number; episodeId: number }[]) =>
+    post<{ added: number; failed: number; error: string }>('/library/adopt', { items }),
+  trash: () => req<{ files: TrashedFile[]; keepDays: number }>('/trash'),
+  restoreTrash: (ids: number[]) => post<{ restored: number; error: string }>('/trash/restore', { ids }),
+  emptyTrash: () => del<{ files: number; freed: number }>('/trash'),
+  backup: () => post<Backup>('/backup'),
+  backups: () => req<{ backups: Backup[]; dir: string; error: string; copy: { dir: string; modTime: string } | null }>('/backups'),
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),
   saveAssistantConfig: (form: AssistantForm) => put<AssistantConfig>('/assistant/config', form),
   testAssistant: (form: AssistantForm) => post<{ ok: boolean; error?: string }>('/assistant/test', form),
@@ -178,7 +187,9 @@ export const api = {
   downloadMissing: (id: number, subgroup: string) =>
     post<{ created: number; noRelease: number }>(`/works/${id}/download-missing`, { subgroup }),
   mergeWork: (id: number, into: number) => post<{ workId: number }>(`/works/${id}/merge`, { into }),
-  deleteWork: (id: number) => del<{ ok: boolean }>(`/works/${id}`),
+  unmergeWork: (id: number, bgmId: number) => del<{ workId: number }>(`/works/${id}/merged/${bgmId}`),
+  removeWork: (id: number, files: boolean) => del<{ trashed: number[] }>(`/works/${id}?files=${files}`),
+  restoreWork: (id: number) => post<{ ok: boolean }>(`/works/${id}/restore`),
   mikanSearch: (q: string) => req<{ candidates: MikanHit[] }>(`/mikan/search?q=${encodeURIComponent(q)}`),
   mikanImport: (mikanId: number) => post<{ workId: number }>('/mikan/import', { mikanId }),
 

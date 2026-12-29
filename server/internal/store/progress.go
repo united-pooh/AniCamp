@@ -94,7 +94,7 @@ func (s *Store) ContinueWatching(userID int64, limit int) ([]ContinueItem, error
 		 FROM progress p
 		 JOIN works w ON w.id = p.work_id
 		 JOIN episodes e ON e.id = p.episode_id
-		 WHERE p.user_id = ? AND p.finished = 0 AND p.position_sec > 0
+		 WHERE p.user_id = ? AND p.finished = 0 AND p.position_sec > 0 AND w.removed_at = ''
 		 ORDER BY p.updated_at DESC
 		 LIMIT ?`, userID, limit)
 	if err != nil {

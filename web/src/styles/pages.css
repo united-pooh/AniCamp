@@ -1636,6 +1636,72 @@ body:has(.settings__save) .toasts {
   list-style: disc;
 }
 
+/* ---------- 检查文件 ---------- */
+.fcheck {
+  margin-top: var(--space-4);
+}
+
+.fcheck__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.fcheck__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.fcheck__list {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.fcheck__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.fcheck__main {
+  min-width: 0;
+}
+
+.fcheck__path {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.fcheck__actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.fcheck__row .select {
+  flex: 0 1 220px;
+}
+
+@media (max-width: 640px) {
+  .fcheck__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fcheck__row .select {
+    flex: none;
+  }
+}
+
 /* ---------- 下载源（D25 / D29）与待确认 ---------- */
 .rel--plain {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -49,7 +49,8 @@ func newSlowService(t *testing.T) (*Service, *slowAdapter, *store.Store, CreateR
 	ep, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 1, Type: store.EpMain, Sort: 1, EpNo: 1})
 	rel, _, _ := st.UpsertRelease(&store.Release{EpisodeID: ep, Subgroup: "ANi", Magnet: "magnet:?xt=urn:btih:aaaa", Infohash: "aaaa"})
 	adapter := &slowAdapter{}
-	svc := New(st, downloader.NewRegistry(adapter), func() (string, error) { return root, nil })
+	setRoot(t, st, root)
+	svc := New(st, downloader.NewRegistry(adapter))
 	return svc, adapter, st, CreateRequest{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Downloader: "slow"}
 }
 
@@ -169,7 +170,7 @@ func TestStartSubmitsPendingTasks(t *testing.T) {
 	if _, err := svc.Create(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	restarted := New(svc.st, svc.reg, svc.rootFn)
+	restarted := New(svc.st, svc.reg)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	restarted.Start(ctx)

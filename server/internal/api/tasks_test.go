@@ -60,7 +60,7 @@ func (e *env) seedTasks(t *testing.T, statuses ...string) (workID int64, ids []i
 			t.Fatal(err)
 		}
 		if status == "completed" {
-			if _, err := e.st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, RelPath: fmt.Sprintf("%d.mkv", n), TaskID: id}); err != nil {
+			if _, err := e.st.InsertFile(&store.File{WorkID: workID, EpisodeID: ep, ReleaseID: rel, Role: store.RoleMain, Path: fmt.Sprintf("%d.mkv", n), TaskID: id}); err != nil {
 				t.Fatal(err)
 			}
 		}

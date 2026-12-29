@@ -66,7 +66,8 @@ func TestFailedOperationIsLoggedWithReason(t *testing.T) {
 // 设置里有密码和 token：写明改了哪几项，但值不能进日志。
 func TestSettingsLogNamesChangesWithoutSecrets(t *testing.T) {
 	e := newEnv(t)
-	body := `{"archiveRoot":"","pollMinutes":15,"mikanDomain":"mikanime.tv","bgmToken":"tok-very-private","downloaders":{"active":"fake","qbittorrent":{"password":"pw-very-private"}}}`
+	root, _ := e.st.ArchiveRoot()
+	body := `{"archiveRoot":"` + root + `","pollMinutes":15,"mikanDomain":"mikanime.tv","bgmToken":"tok-very-private","downloaders":{"active":"fake","qbittorrent":{"password":"pw-very-private"}}}`
 	got := e.send(t, "PUT", "/api/v1/settings", body, http.StatusOK)
 	changed := attr(got, "changed")
 	for _, want := range []string{"检测间隔 30 分钟 → 15 分钟", "蜜柑域名 mikanani.me → mikanime.tv", "bgm token", "qBittorrent"} {
@@ -117,7 +118,7 @@ func TestPlaybackIsLogged(t *testing.T) {
 	e := newEnv(t)
 	w, _ := e.st.UpsertWork(&store.Work{BgmSubjectID: 7, TitleCN: "葬送的芙莉莲"})
 	ep, _ := e.st.UpsertEpisode(&store.Episode{WorkID: w, BgmEpID: 1, Type: store.EpMain, Sort: 3, EpNo: 3})
-	f, err := e.st.DB().Exec(`INSERT INTO files (work_id, episode_id, rel_path, role, added_at) VALUES (?,?,?,?,?)`, w, ep, "a.mkv", store.RoleMain, "2026-01-01")
+	f, err := e.st.DB().Exec(`INSERT INTO files (work_id, episode_id, path, role, added_at) VALUES (?,?,?,?,?)`, w, ep, "a.mkv", store.RoleMain, "2026-01-01")
 	if err != nil {
 		t.Fatal(err)
 	}

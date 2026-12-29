@@ -259,6 +259,12 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 		warnings = append(warnings, "AniList 放送时刻："+err.Error())
 	}
 
+	if n, err := s.st.PruneReleases(time.Now().AddDate(0, 0, -30)); err != nil {
+		warnings = append(warnings, "清理旧的发布列表："+err.Error())
+	} else if n > 0 {
+		logx.L("catalog").Info("清掉了很久没用的发布列表", "releases", n)
+	}
+
 	_ = s.st.SetSetting("catalogSyncedAt", time.Now().UTC().Format(time.RFC3339))
 	if len(failed) > 0 {
 		max := len(failed)
@@ -280,18 +286,24 @@ type importOpts struct {
 	relations int // 沿前传 / 续集追几层
 }
 
-// ImportSubject 导入单个 bgm 条目（B6 远程搜索后添加、关联条目补全）。
+// ImportSubject 把一个 bgm 条目加进媒体库（B6）。以前移出过的加回来，进度和收藏还在。
 func (s *Syncer) ImportSubject(ctx context.Context, bgmID int64) (int64, error) {
+	if w, err := s.st.WorkByBgm(bgmID); err == nil && w.Removed {
+		return w.ID, s.st.AddWork(w.ID)
+	}
 	_ = s.bd.Ensure(ctx)
 	id, err := s.importSubject(ctx, bgmID, importOpts{episodes: true, relations: 2})
 	if err != nil {
 		return 0, err
 	}
 	_ = ClusterSeries(s.st)
-	return id, nil
+	return id, s.st.AddWork(id)
 }
 
 func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (int64, error) {
+	if w, err := s.st.WorkByBgm(bgmID); err == nil && (w.Removed || w.BgmSubjectID != bgmID) {
+		return w.ID, nil // 用户移出去的、已经并到别的作品上的，不更新也不重建
+	}
 	ctx, span := trace.Start(ctx, "导入条目", "bgmId", bgmID)
 	defer span.Finish()
 	// 三份数据互不依赖，一起取；写库仍按 作品 → 章节 → 关联 的顺序

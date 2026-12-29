@@ -123,6 +123,12 @@ export function WorkPage() {
     },
   })
 
+  const rejoin = useMutation({
+    mutationFn: () => api.restoreWork(workId),
+    onSuccess: () => qc.invalidateQueries(),
+    onError: (e: Error) => toast.push(e.message, 'error'),
+  })
+
   const work = data?.work
   const color = useAmbient(work?.coverUrl)
   const episodes = useMemo(() => data?.episodes ?? [], [data])
@@ -321,6 +327,12 @@ export function WorkPage() {
           </p>
 
           <div className="work__actions">
+            {work.removed && (
+              <button type="button" className="btn btn--primary btn--lg" disabled={rejoin.isPending} onClick={() => rejoin.mutate()}>
+                <Icon name="plus" size={16} />
+                重新加入媒体库
+              </button>
+            )}
             {resume ? (
               <button
                 type="button"
@@ -336,7 +348,8 @@ export function WorkPage() {
                 {playing ? '继续' : lit ? '播放' : '重看'}第 {epNumber(resume.epNo)} 话
               </button>
             ) : (
-              canGet && (
+              canGet &&
+              !work.removed && (
                 <button type="button" className="btn btn--primary btn--lg" onClick={() => openBatch()}>
                   <Icon name="tasks" size={17} />
                   下载
@@ -561,6 +574,7 @@ export function WorkPage() {
             autoEpTo={work.autoEpTo}
             excludes={work.excludes}
             subgroups={knownSubgroups}
+            merged={data?.merged ?? []}
             onSaved={invalidate}
           />,
         )}

@@ -3,17 +3,19 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
-	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/backup"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 )
 
@@ -161,61 +163,103 @@ func (s *Server) handleCatalogSync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"started": started, "catalog": s.syncer.State()})
 }
 
-// ---- C7 一致性校验：索引 ↔ 文件存在性，重写 manifest ----
+// ---- C7 检查文件：硬盘和媒体库对照 ----
+
+func (s *Server) writeLibraryErr(w http.ResponseWriter, err error) {
+	code := http.StatusInternalServerError
+	if errors.Is(err, library.ErrOffline) {
+		code = http.StatusServiceUnavailable
+	}
+	writeErr(w, code, err.Error())
+}
 
 func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
-	res, err := s.ops.VerifyFiles()
+	res, err := library.Scan(s.st)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		s.writeLibraryErr(w, err)
 		return
 	}
-	note(r, "checked", res.Checked, "missing", len(res.Missing))
+	note(r, "checked", res.Checked, "missing", len(res.Missing), "moved", res.Moved, "extra", len(res.Extra), "doubt", len(res.Doubt))
 	writeJSON(w, http.StatusOK, res)
 }
 
-// ---- G3 备份：DB 快照 + 各作品目录里的 manifest 即完整 ----
+// handleGuessExtra 给一个目录指定番以后，重新认里面没进媒体库的文件各是第几集。
+func (s *Server) handleGuessExtra(w http.ResponseWriter, r *http.Request) {
+	workID, err := strconv.ParseInt(r.URL.Query().Get("workId"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "作品无效")
+		return
+	}
+	items, err := library.Guess(s.st, r.URL.Query().Get("dir"), workID)
+	if err != nil {
+		s.writeLibraryErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"extra": items})
+}
+
+// handleAdopt 把盘上已有的视频加进媒体库，文件不动。
+func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Items []library.Pick `json:"items"`
+	}
+	if err := readJSON(r, &req); err != nil || len(req.Items) == 0 {
+		writeErr(w, http.StatusBadRequest, "没有选文件")
+		return
+	}
+	out := struct {
+		Added  int    `json:"added"`
+		Failed int    `json:"failed"`
+		Error  string `json:"error"` // 第一个失败的原因
+	}{}
+	for _, p := range req.Items {
+		_, err := library.Adopt(s.st, p)
+		if errors.Is(err, library.ErrOffline) {
+			s.writeLibraryErr(w, err)
+			return
+		}
+		if err != nil {
+			out.Failed++
+			out.Error = firstNonEmpty(out.Error, err.Error())
+			continue
+		}
+		out.Added++
+	}
+	note(r, "added", out.Added, "failed", out.Failed)
+	if out.Error != "" {
+		note(r, "err", out.Error)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ---- G3 备份 ----
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	name, size, err := s.ops.SnapshotDB()
+	b, err := s.backups.Create(backup.Manual)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	note(r, "name", name)
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": size})
+	note(r, "name", b.Name)
+	writeJSON(w, http.StatusOK, b)
 }
 
 func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
-	entries, _ := os.ReadDir(s.cfg.BackupDir())
-	type item struct {
-		Name    string `json:"name"`
-		Size    int64  `json:"size"`
-		ModTime string `json:"modTime"`
+	list, err := s.backups.List()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	out := []item{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".db") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		out = append(out, item{e.Name(), info.Size(), info.ModTime().UTC().Format(time.RFC3339)})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
-	writeJSON(w, http.StatusOK, map[string]any{"backups": out, "dir": s.cfg.BackupDir()})
+	writeJSON(w, http.StatusOK, map[string]any{"backups": list, "dir": s.backups.Dir(), "error": s.backups.LastError(), "copy": s.backups.LastCopy()})
 }
-
-var reBackupName = regexp.MustCompile(`^anicamp-\d{8}-\d{6}\.db$`)
 
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !reBackupName.MatchString(name) {
-		writeErr(w, http.StatusBadRequest, "备份名无效")
+	full, err := s.backups.Path(name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	full := filepath.Join(s.cfg.BackupDir(), name)
 	if _, err := os.Stat(full); err != nil {
 		writeErr(w, http.StatusNotFound, "备份不存在")
 		return

@@ -96,6 +96,8 @@ export type Work = {
   episodesAt: string
   collection: CollectionStatus
   favorite: boolean
+  /** 已经移出媒体库 */
+  removed: boolean
   stat: WorkStat
   lights: Lights
 }
@@ -112,8 +114,6 @@ export type Release = {
   codec: string
   source: string
   sizeBytes: number
-  magnet: string
-  torrentUrl: string
   publishedAt: string
   isDefault: boolean
   title: string
@@ -136,11 +136,17 @@ export type FileItem = {
   episodeId: number
   releaseId: number
   role: 'main' | 'sp' | 'extra' | 'sub'
-  relPath: string
+  /** 相对归档根目录 */
+  path: string
   logicalName: string
   sizeBytes: number
   hash: string
   taskId: number
+  subgroup: string
+  lang: string
+  resolution: string
+  codec: string
+  source: string
   addedAt: string
 }
 
@@ -279,10 +285,57 @@ export type HomePayload = {
   week: WeekDay[]
   pendingCount: number
   failing: SourceStatus[] | null
+  /** 归档目录没挂上时的原因，正常时为空 */
+  archiveError: string
   tracker: TrackerState
   catalog: CatalogState
   catalogEmpty: boolean
 }
+
+/** 备份的来由：每天自动、数据库升级前、手动 */
+/** 在盘上、不在媒体库里的文件 */
+export type ExtraFile = {
+  path: string
+  sizeBytes: number
+  /** 0 = 认不出是哪部番 */
+  workId: number
+  workTitle: string
+  episodeId: number
+  /** 「第 3 集」；认不出时是空串 */
+  episode: string
+  /** 番和集都认出来了，可以直接加 */
+  ready: boolean
+}
+
+export type FileReport = {
+  checked: number
+  /** 换了位置或改了名、已经认回来的 */
+  moved: number
+  missing: { fileId: number; workId: number; workTitle: string; logicalName: string; path: string }[]
+  extra: ExtraFile[]
+  doubt: {
+    fileId: number
+    workId: number
+    workTitle: string
+    path: string
+    episodeId: number
+    episode: string
+    suggestId: number
+    suggest: string
+  }[]
+}
+
+/** 回收站里的一个文件 */
+export type TrashedFile = {
+  id: number
+  workId: number
+  workTitle: string
+  logicalName: string
+  sizeBytes: number
+  deletedAt: string
+}
+
+export type Backup = { name: string; kind: '' | 'auto' | 'upgrade' | 'reset'; size: number; modTime: string }
 
 export type WorkRSS = { id: number; workId: number; url: string; isBackup: boolean }
 
@@ -290,6 +343,8 @@ export type WorkDetail = {
   work: Work
   episodes: Episode[]
   packs: Release[]
+  /** 并到这部上的条目 */
+  merged: { bgmSubjectId: number; title: string }[]
   series: Series[]
   rss: WorkRSS[]
   refreshing: boolean
@@ -370,6 +425,8 @@ export type Settings = {
   globalExcludes: string[]
   autoSkip: boolean
   hasData: boolean
+  /** 归档目录没挂上时的原因，正常时为空 */
+  archiveError: string
 }
 
 export type ProbeResult = {
@@ -509,7 +566,6 @@ export type HLSState = {
 }
 
 export type FileVersion = FileItem & {
-  release: Release | null
   skips: SkipSegment[]
 }
 

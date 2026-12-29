@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { api } from '../api/client'
 import type { HomePayload, Work } from '../api/types'
 import { WithCollectionMenu, useCollection } from '../components/CollectionMenu'
@@ -162,6 +162,7 @@ function StageEpisode({ row: { play } }: { row: FollowRow }) {
 
 function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
   const { catalog, catalogEmpty } = data
+  const reduce = useReducedMotion()
   if (catalogEmpty) {
     return (
       <section className="stage stage--empty">
@@ -191,9 +192,21 @@ function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
       <div className="stage__body">
         <h1 className="stage__title display">{rows.length ? '都看完了' : '还没有在追的番'}</h1>
         <div className="stage__actions">
-          <Link className="btn btn--primary btn--lg" to="/library">
-            去媒体库挑
-          </Link>
+          {rows.length ? (
+            <Link className="btn btn--primary btn--lg" to="/library">
+              去媒体库挑
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--primary btn--lg"
+              onClick={() =>
+                document.getElementById('week-title')?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth' })
+              }
+            >
+              看放送表
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -203,7 +216,7 @@ function EmptyStage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
 function Notices({ data }: { data: HomePayload }) {
   const failing = data.failing ?? []
   const syncing = data.catalog.running && !data.catalogEmpty // 还是空库时，舞台上已经在说了
-  if (!syncing && !data.pendingCount && !failing.length) return null
+  if (!syncing && !data.pendingCount && !failing.length && !data.archiveError) return null
   return (
     <div className="notices">
       {syncing && (
@@ -216,6 +229,13 @@ function Notices({ data }: { data: HomePayload }) {
         <Link className="notice notice--action" to="/pending">
           <span className="notice__dot" aria-hidden />
           {data.pendingCount} 部番没对上蜜柑番剧，查不到更新
+          <Icon name="chevron-right" size={15} />
+        </Link>
+      )}
+      {data.archiveError && (
+        <Link className="notice notice--danger notice--action" to="/settings/storage" title={data.archiveError}>
+          <span className="notice__dot" aria-hidden />
+          归档目录没挂上，视频暂时放不了
           <Icon name="chevron-right" size={15} />
         </Link>
       )}

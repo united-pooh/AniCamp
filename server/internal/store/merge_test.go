@@ -22,7 +22,7 @@ func TestMergeWorks(t *testing.T) {
 
 	rel, _, _ := st.UpsertRelease(&Release{EpisodeID: fr1, Subgroup: "A", Infohash: "h1"})
 	tid, _ := st.InsertTask(&Task{WorkID: from, EpisodeID: fr1, ReleaseID: rel, Downloader: "fake", Status: TaskCompleted})
-	fid, _ := st.InsertFile(&File{WorkID: from, EpisodeID: fr1, ReleaseID: rel, Role: RoleMain, RelPath: "a.mkv", TaskID: tid})
+	fid, _ := st.InsertFile(&File{WorkID: from, EpisodeID: fr1, ReleaseID: rel, Role: RoleMain, Path: "a.mkv", TaskID: tid})
 	_ = st.UpsertProgress(&Progress{UserID: u.ID, WorkID: from, EpisodeID: fr1, PositionSec: 100, DurationSec: 1400})
 	_ = st.SetCollectionStatus(u.ID, from, ColDoing)
 	_ = st.SetFavorite(u.ID, from, true)

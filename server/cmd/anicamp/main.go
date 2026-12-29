@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,9 +20,11 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/api"
 	"github.com/united-pooh/anicamp/server/internal/assets"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/mcpserver"
 	"github.com/united-pooh/anicamp/server/internal/media"
@@ -68,7 +71,13 @@ func main() {
 		fatal("启动失败", err)
 	}
 
-	st, err := store.Open(cfg.DBPath())
+	st, err := store.Open(cfg.DBPath(), store.BeforeUpgrade(func(db *sql.DB, from int) error {
+		b, err := backup.New(db, cfg.BackupDir(), cfg.CustomDir()).Create(backup.Upgrade)
+		if err == nil {
+			lg.Info("数据库要升级，已先备份", "from", from, "name", b.Name)
+		}
+		return err
+	}))
 	if err != nil {
 		fatal("打开数据库失败", err)
 	}
@@ -97,16 +106,7 @@ func main() {
 	// 演示下载器始终可用：真实落盘，没有 qB / aria2 的机器上也能走通主流程。
 	reg := downloader.NewRegistry(downloader.NewFake(assets.SampleMP4, 12*time.Second))
 
-	svc := tasks.New(st, reg, func() (string, error) {
-		root, err := st.GetSetting("archiveRoot")
-		if err != nil {
-			return "", err
-		}
-		if root == "" {
-			return "", errArchiveRootUnset
-		}
-		return root, nil
-	})
+	svc := tasks.New(st, reg)
 	activeDownloader := func() string {
 		var d struct {
 			Active string `json:"active"`
@@ -133,7 +133,7 @@ func main() {
 	trk := tracker.New(st, sources, svc, activeDownloader)
 	mediaSvc := media.New(st, hub, status, cacheDir, setting("tmdbKey"))
 	mediaSvc.ExtraImage = sources.Mikan().OwnsImage
-	mediaSvc.CustomDir = filepath.Join(cfg.DataDir, "custom") // 用户自己上传的图，不放 cache（缓存可以清）
+	mediaSvc.CustomDir = cfg.CustomDir()
 	ppl, err := people.New(filepath.Join(cfg.DataDir, "people.db"), bgmClient, hub)
 	if err != nil {
 		fatal("打开人物数据库失败", err)
@@ -151,13 +151,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	changed := make(chan struct{}, 1)
-	library := func() {
+	refill := func() {
 		select {
 		case changed <- struct{}{}:
 		default:
 		}
 	}
-	syncer.OnImport, ppl.OnImported = library, library
+	syncer.OnImport, ppl.OnImported = refill, refill
 	go keepLibraryFilled(ctx, changed, st, mediaSvc, ppl)
 	go mediaSvc.WarmHardware()
 	svc.Start(ctx)
@@ -168,7 +168,12 @@ func main() {
 		return id
 	})
 
-	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, BackupDir: cfg.BackupDir()})
+	backups := backup.New(st.DB(), cfg.BackupDir(), cfg.CustomDir())
+	backups.Offsite = func() (string, error) { return library.BackupDir(st) }
+	backups.Start(ctx)
+	root := library.NewWatcher(st)
+	root.Start(ctx)
+	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Sources: sources, Media: mediaSvc, Tasks: svc, Backups: backups})
 	mcpSrv := mcpserver.New(mcpserver.Deps{
 		Store: st, Ops: op, People: ppl, Status: status, Reg: reg, Syncer: syncer, Tracker: trk, Account: acct,
 		SearchBgm: bgmClient.Search, SearchMikan: sources.SearchMikan, MikanReleases: sources.ReleaseTitles, DataDir: cfg.DataDir,
@@ -176,7 +181,7 @@ func main() {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
 		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
-		Ops: op, MCP: mcpSrv,
+		Ops: op, Backups: backups, Archive: root, MCP: mcpSrv,
 	})
 	httpSrv := &http.Server{
 		Handler:           trace.Handler(srv.Handler()),
@@ -250,11 +255,3 @@ func fatal(msg string, err error) {
 	slog.Error(msg, "err", err)
 	os.Exit(1)
 }
-
-type archiveRootError struct{}
-
-func (archiveRootError) Error() string {
-	return "尚未设置归档根目录，请先完成首次设置"
-}
-
-var errArchiveRootUnset = archiveRootError{}

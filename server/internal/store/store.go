@@ -1,7 +1,10 @@
 // Package store 是 SQLite 存储层。
 //
-// 「索引即库」（D10）：媒体库的真相是这里的 files 表 + 各作品目录下的 manifest.json，
-// 绝不靠扫描目录推断集数。两者不一致时以 DB 为准，可用 C7 的一致性校验重建 manifest。
+// 「索引即库」（D10）：媒体库的真相是这里的 files 表，绝不靠扫描目录推断集数。
+// 表按「丢了能不能找回来」分三类，前两类不依赖第三类：
+//   - 找不回来的：进度、收藏、改名、手动改绑、手动标的片头片尾
+//   - 能从硬盘重建的：files（路径、对应哪一集、字幕组）
+//   - 能从网上重取的：bgm 资料、releases、tasks
 package store
 
 import (
@@ -16,8 +19,9 @@ import (
 )
 
 type Store struct {
-	db   conn
-	pool *sql.DB
+	db            conn
+	pool          *sql.DB
+	beforeUpgrade func(db *sql.DB, from int) error
 }
 
 // conn 是普通连接和事务共有的部分：同一套存取方法放在事务里也能用（见 Batch）。
@@ -27,7 +31,15 @@ type conn interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-func Open(path string) (*Store, error) {
+// Option 调整打开数据库的方式。
+type Option func(*Store)
+
+// BeforeUpgrade 在旧版本的库升级之前调用 fn，from 是升级前的版本；fn 报错就不升级，库保持原样。
+func BeforeUpgrade(fn func(db *sql.DB, from int) error) Option {
+	return func(s *Store) { s.beforeUpgrade = fn }
+}
+
+func Open(path string, opts ...Option) (*Store, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
 		path,
@@ -46,6 +58,9 @@ func Open(path string) (*Store, error) {
 	// 单机自用：单连接避免写锁竞争，WAL 下读也不受影响。
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, pool: db}
+	for _, opt := range opts {
+		opt(s)
+	}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -73,35 +88,55 @@ func (s *Store) Batch(fn func(st *Store) error) error {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
+// migrate 建表并升级到最新版本。所有步骤在一个事务里：有一步失败，库就停在原来的版本。
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(schema); err != nil {
-		return err
-	}
-	var version int
+	var version, tables int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	for i := version; i < len(migrations); i++ {
-		tx, err := s.pool.Begin()
-		if err != nil {
-			return err
-		}
-		for _, stmt := range migrations[i] {
-			if _, err := tx.Exec(stmt); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
-			}
-		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables > 0 && version < len(migrations) && s.beforeUpgrade != nil {
+		if err := s.beforeUpgrade(s.pool, version); err != nil {
+			return fmt.Errorf("升级前备份失败，没有升级：%w", err)
 		}
 	}
-	return nil
+	err := s.Batch(func(st *Store) error {
+		if version == 0 { // 后来不用的表已经删了，别再建出来
+			if _, err := st.db.Exec(schema); err != nil {
+				return err
+			}
+		}
+		for i := version; i < len(migrations); i++ {
+			for _, stmt := range migrations[i] {
+				if _, err := st.db.Exec(stmt); err != nil {
+					return fmt.Errorf("迁移 %d 失败（%s）：%w", i+1, strings.TrimSpace(stmt), err)
+				}
+			}
+			if fn := migrationFuncs[i]; fn != nil {
+				if err := fn(st.db); err != nil {
+					return fmt.Errorf("迁移 %d 失败：%w", i+1, err)
+				}
+			}
+			if _, err := st.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil && tables > 0 && version < len(migrations) {
+		_, _ = s.pool.Exec(`VACUUM`) // 把升级腾出来的空间还给硬盘；没做成只是文件大一点
+	}
+	return err
 }
+
+// migrationFuncs[i] 是 migrations[i] 里 SQL 写不了的部分，跟在它后面跑。
+var migrationFuncs = map[int]func(db conn) error{9: ownPaths}
+
+// magnetFromHash 挑出能从 infohash 拼回来的磁链。
+const magnetFromHash = `length(infohash) = 40 AND lower(substr(magnet, 1, 60)) = 'magnet:?xt=urn:btih:' || infohash
+ AND substr(magnet, 61, 1) IN ('', '&')`
 
 // migrations[i] 把库从版本 i 升到 i+1。只追加，不改已发布的条目。
 var migrations = [][]string{
@@ -262,6 +297,72 @@ var migrations = [][]string{
 		   created_at   TEXT NOT NULL,
 		   last_used_at TEXT NOT NULL DEFAULT ''
 		 )`,
+	},
+	// 文件自己记路径和版本信息，不再靠下载任务和发布列表；作品记住自己的归档目录。
+	{
+		`ALTER TABLE files RENAME COLUMN rel_path TO path`,
+		`ALTER TABLE files ADD COLUMN subgroup TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN lang TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN resolution TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN codec TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE files ADD COLUMN infohash TEXT NOT NULL DEFAULT ''`,
+		`UPDATE files SET (subgroup, lang, resolution, codec, source, infohash) =
+		   (SELECT subgroup, lang, resolution, codec, source, infohash FROM releases r WHERE r.id = files.release_id)
+		 WHERE EXISTS (SELECT 1 FROM releases r WHERE r.id = files.release_id)`,
+		`ALTER TABLE works ADD COLUMN archive_dir TEXT NOT NULL DEFAULT ''`,
+	},
+	// 用户确认过这个文件就是这一集：文件名看着像别的集也不再问。
+	{
+		`ALTER TABLE files ADD COLUMN ep_confirmed INTEGER NOT NULL DEFAULT 0`,
+	},
+	// 移出媒体库的番留着记录；合并掉的番记住并到了哪部。同步再取到它们时不会又冒出来。
+	{
+		`ALTER TABLE works ADD COLUMN removed_at TEXT NOT NULL DEFAULT ''`,
+		`CREATE TABLE merged_works (
+		   bgm_subject_id INTEGER PRIMARY KEY,
+		   title          TEXT NOT NULL,
+		   work_id        INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   merged_at      TEXT NOT NULL
+		 )`,
+	},
+	// 回收站：删掉的文件先留着，记录和 files 一样，恢复时原样放回。
+	{
+		`CREATE TABLE trash (
+		   id           INTEGER PRIMARY KEY,
+		   work_id      INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+		   episode_id   INTEGER NOT NULL,
+		   role         TEXT NOT NULL,
+		   path         TEXT NOT NULL,
+		   logical_name TEXT NOT NULL,
+		   size_bytes   INTEGER NOT NULL,
+		   hash         TEXT NOT NULL,
+		   added_at     TEXT NOT NULL,
+		   subgroup     TEXT NOT NULL,
+		   lang         TEXT NOT NULL,
+		   resolution   TEXT NOT NULL,
+		   codec        TEXT NOT NULL,
+		   source       TEXT NOT NULL,
+		   infohash     TEXT NOT NULL,
+		   ep_confirmed INTEGER NOT NULL,
+		   trash_path   TEXT NOT NULL,
+		   deleted_at   TEXT NOT NULL
+		 )`,
+	},
+	// 用户自己加进媒体库的番，和同步放送表、补系列时带进来的分得开。
+	{
+		`ALTER TABLE works ADD COLUMN added_at TEXT NOT NULL DEFAULT ''`,
+	},
+	// 磁链里只有种子校验值每条不同，后面的服务器列表几千条都一样：列表只存一份，磁链用的时候拼。
+	// follows、subscriptions 早就换成了 collections 和作品自己的设置。
+	{
+		`CREATE TABLE magnet_params (id INTEGER PRIMARY KEY, params TEXT NOT NULL UNIQUE)`,
+		`ALTER TABLE releases ADD COLUMN magnet_params INTEGER NOT NULL DEFAULT 0`,
+		`INSERT INTO magnet_params (params) SELECT DISTINCT substr(magnet, 61) FROM releases WHERE length(magnet) > 60 AND ` + magnetFromHash,
+		`UPDATE releases SET magnet = '', magnet_params = COALESCE((SELECT id FROM magnet_params WHERE params = substr(magnet, 61)), 0)
+		 WHERE ` + magnetFromHash,
+		`DROP TABLE IF EXISTS follows`,
+		`DROP TABLE IF EXISTS subscriptions`,
 	},
 }
 

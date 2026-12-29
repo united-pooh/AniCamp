@@ -36,7 +36,7 @@ func TestHomeListsWhatToWatchNext(t *testing.T) {
 	watching, eps := add(1, "看到一半")
 	caughtUp, done := add(2, "追平了")
 	rel, _, _ := e.st.UpsertRelease(&store.Release{EpisodeID: eps[1], Subgroup: "甲", Infohash: "h"})
-	file, err := e.st.InsertFile(&store.File{WorkID: watching, EpisodeID: eps[1], ReleaseID: rel, Role: store.RoleMain, RelPath: "e.mkv"})
+	file, err := e.st.InsertFile(&store.File{WorkID: watching, EpisodeID: eps[1], ReleaseID: rel, Role: store.RoleMain, Path: "e.mkv"})
 	if err != nil {
 		t.Fatal(err)
 	}

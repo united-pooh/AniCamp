@@ -1,7 +1,7 @@
 // Package archive 负责归档规范（C1/C2）与资源角色分流（C4）。
 //
 // 铁律：文件永不改名、永不搬移。下载器直接落盘到归档目录，
-// 标准名（SxxExx）只写进索引（DB + manifest.json），仅供展示与逻辑引用。
+// 标准名（SxxExx）只写进数据库，仅供展示与逻辑引用。
 package archive
 
 import (
@@ -26,14 +26,52 @@ func Sanitize(name string) string {
 	return s
 }
 
-// WorkDir 计算作品归档目录：<归档根>/<系列名>/<作品名>。
-// 没有系列的作品直接落在归档根下（§6：一个番一个目录）。
-func WorkDir(root, seriesName, workTitle string) string {
+// WorkDir 计算作品的归档目录（相对归档根目录）：<系列名>/<作品名>，没有系列就是 <作品名>。
+func WorkDir(seriesName, workTitle string) string {
 	work := Sanitize(workTitle)
 	if strings.TrimSpace(seriesName) == "" {
-		return filepath.Join(root, work)
+		return work
 	}
-	return filepath.Join(root, Sanitize(seriesName), work)
+	return Sanitize(seriesName) + "/" + work
+}
+
+// Rel 把完整路径换成数据库里的写法：相对归档根目录、用 / 分隔；不在根目录里的保留绝对路径。
+func Rel(root, full string) string {
+	if abs, err := filepath.Abs(full); err == nil {
+		full = abs
+	}
+	if !Within(root, full) || root == "" {
+		return full
+	}
+	root, _ = filepath.Abs(root)
+	rel, err := filepath.Rel(root, full)
+	if err != nil {
+		return full
+	}
+	return filepath.ToSlash(rel)
+}
+
+// Abs 是 Rel 的反过来：数据库里的路径 → 磁盘上的完整路径。
+func Abs(root, path string) string {
+	path = filepath.FromSlash(path)
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	return filepath.Join(root, path)
+}
+
+// Within 判断 path 在不在归档根目录里；没设根目录时不限制。
+func Within(root, path string) bool {
+	if root == "" {
+		return true
+	}
+	root, err1 := filepath.Abs(root)
+	path, err2 := filepath.Abs(path)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // pad2 把集号格式化成两位（01、12），小数集（12.5）原样保留。

@@ -1042,6 +1042,10 @@
   overflow: auto;
 }
 
+.sheet__body > .check {
+  margin-top: var(--space-3);
+}
+
 .sheet__foot {
   display: flex;
   justify-content: flex-end;
@@ -1089,6 +1093,7 @@
 }
 
 .toast__action {
+  flex: none;
   margin-left: var(--space-2);
   padding: 2px var(--space-2);
   border-radius: var(--radius-sm);

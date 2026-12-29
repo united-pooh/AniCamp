@@ -12,9 +12,11 @@ import (
 
 	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/assistant"
+	"github.com/united-pooh/anicamp/server/internal/backup"
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
+	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/llm"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/mcpserver"
@@ -53,6 +55,8 @@ type Deps struct {
 	People  *people.Service
 	Logs    *logx.Store
 	Ops     *ops.Service
+	Backups *backup.Service
+	Archive *library.Watcher
 	MCP     *mcpserver.Server
 }
 
@@ -72,6 +76,8 @@ type Server struct {
 	people  *people.Service
 	logs    *logx.Store
 	ops     *ops.Service
+	backups *backup.Service
+	archive *library.Watcher
 	mux     *http.ServeMux
 
 	assistant *assistant.Service
@@ -80,7 +86,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops, backups: d.Backups, archive: d.Archive,
 		mux: http.NewServeMux(),
 	}
 	s.assistant = assistant.New(assistant.Deps{Stream: llm.New(d.Hub).Stream, Connect: d.MCP.Connect, Config: s.assistantConfig})
@@ -110,6 +116,7 @@ func (s *Server) routes() {
 	// A4 / A5 / D28 / G
 	m.Handle("GET /api/v1/settings", s.auth(http.HandlerFunc(s.handleGetSettings)))
 	s.op("PUT /api/v1/settings", "保存设置", s.handlePutSettings)
+	s.op("POST /api/v1/archive/confirm", "确认归档目录", s.handleConfirmArchive)
 	m.Handle("GET /api/v1/transcode", s.auth(http.HandlerFunc(s.handleGetTranscode)))
 	s.op("PUT /api/v1/transcode", "保存转码设置", s.handlePutTranscode)
 	s.op("DELETE /api/v1/transcode/cache", "清空转码缓存", s.handleClearTranscodeCache)
@@ -117,10 +124,15 @@ func (s *Server) routes() {
 	s.op("POST /api/v1/proxy/test", "测试代理", s.handleTestProxy)
 	m.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))
 	s.op("POST /api/v1/catalog/sync", "同步放送表", s.handleCatalogSync)
-	s.op("POST /api/v1/library/verify", "检查丢失的文件", s.handleVerifyLibrary)
-	s.op("POST /api/v1/backup", "备份数据库", s.handleBackup)
-	m.Handle("GET /api/v1/backups", s.auth(http.HandlerFunc(s.handleListBackups)))
-	m.Handle("GET /api/v1/backups/{name}", s.auth(http.HandlerFunc(s.handleDownloadBackup)))
+	s.op("POST /api/v1/library/verify", "检查文件", s.handleVerifyLibrary)
+	m.Handle("GET /api/v1/library/extra", s.auth(http.HandlerFunc(s.handleGuessExtra)))
+	s.op("POST /api/v1/library/adopt", "加入媒体库", s.handleAdopt)
+	m.Handle("GET /api/v1/trash", s.auth(http.HandlerFunc(s.handleListTrash)))
+	s.op("POST /api/v1/trash/restore", "从回收站恢复", s.handleRestoreTrash)
+	s.op("DELETE /api/v1/trash", "清空回收站", s.handleEmptyTrash)
+	s.op("POST /api/v1/backup", "备份", s.handleBackup)
+	m.Handle("GET /api/v1/backups", s.auth(admin(s.handleListBackups)))
+	m.Handle("GET /api/v1/backups/{name}", s.auth(admin(s.handleDownloadBackup)))
 	s.op("POST /api/v1/account/bgm/sync", "从 bgm 拉取收藏", s.handleAccountSync)
 
 	// F1 首页：我的追番 + 放送日历（§8.3 / §8.4）
@@ -143,7 +155,9 @@ func (s *Server) routes() {
 	s.op("POST /api/v1/works/{id}/refresh", "刷新下载源", s.handleRefreshWork)
 	s.op("POST /api/v1/works/{id}/download-missing", "补下缺的集", s.handleDownloadMissing)
 	s.op("POST /api/v1/works/{id}/merge", "合并作品", s.handleMergeWork)
-	s.op("DELETE /api/v1/works/{id}", "删除作品", s.handleDeleteWork)
+	s.op("DELETE /api/v1/works/{id}/merged/{bgmId}", "拆开合并的作品", s.handleUnmerge)
+	s.op("DELETE /api/v1/works/{id}", "移出媒体库", s.handleRemoveWork)
+	s.op("POST /api/v1/works/{id}/restore", "重新加入媒体库", s.handleRestoreWork)
 	m.Handle("GET /api/v1/mikan/search", s.auth(http.HandlerFunc(s.handleMikanSearch)))
 	s.op("POST /api/v1/mikan/import", "从蜜柑导入作品", s.handleMikanImport)
 	m.Handle("GET /api/v1/series", s.auth(http.HandlerFunc(s.handleListSeries)))

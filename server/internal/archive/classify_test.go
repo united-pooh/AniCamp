@@ -101,10 +101,10 @@ func TestLogicalName(t *testing.T) {
 }
 
 func TestWorkDirAndSanitize(t *testing.T) {
-	if got := WorkDir("/archive", "药屋少女系列", "药屋少女的呢喃"); got != "/archive/药屋少女系列/药屋少女的呢喃" {
+	if got := WorkDir("药屋少女系列", "药屋少女的呢喃"); got != "药屋少女系列/药屋少女的呢喃" {
 		t.Errorf("WorkDir = %q", got)
 	}
-	if got := WorkDir("/archive", "", "A/B:C"); got != "/archive/A B C" {
+	if got := WorkDir("", "A/B:C"); got != "A B C" {
 		t.Errorf("WorkDir sanitize = %q", got)
 	}
 }

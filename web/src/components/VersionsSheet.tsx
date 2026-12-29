@@ -55,7 +55,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
           {files.map((f) => (
             <div key={f.id} className="version">
               <div className="version__name">{f.logicalName}</div>
-              <div className="version__path mono">{f.relPath}</div>
+              <div className="version__path mono">{f.path}</div>
               <div className="version__meta dim">{formatBytes(f.sizeBytes)}</div>
               <div className="version__actions">
                 <Select
@@ -90,7 +90,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
                     disabled={remove.isPending}
                     onClick={() => remove.mutate({ id: f.id, disk: true })}
                   >
-                    确认删除，不能恢复
+                    确认删除（回收站里留 30 天）
                   </button>
                 ) : (
                   <button type="button" className="btn btn--subtle btn--sm" onClick={() => setConfirmDisk(f.id)}>

@@ -78,7 +78,7 @@ func (s *Store) PendingTasks() ([]Task, error) {
 
 // MarkTaskSubmitted 记下下载器给的编号和种子里的文件清单；状态等下次轮询再更新。
 func (s *Store) MarkTaskSubmitted(t *Task) error {
-	_, err := s.db.Exec(`UPDATE tasks SET external_id = ?, files_json = ?, is_collection = ?, updated_at = ? WHERE id = ?`,
+	_, err := s.db.Exec(`UPDATE tasks SET external_id = ?, files_json = ?, is_collection = ?, error = '', updated_at = ? WHERE id = ?`,
 		t.ExternalID, marshalJSON(t.Files), boolInt(t.IsCollection), now(), t.ID)
 	return err
 }
@@ -162,7 +162,7 @@ func (s *Store) ActiveTasks() ([]Task, error) {
 	return out, rows.Err()
 }
 
-// DismissTask 把任务移出列表；行还留着，它的文件才找得到目录。
+// DismissTask 把任务移出列表；行还留着，以后删视频时才能让下载器停止做种。
 func (s *Store) DismissTask(id int64) error {
 	_, err := s.db.Exec(`UPDATE tasks SET dismissed = 1, updated_at = ? WHERE id = ?`, now(), id)
 	return err
@@ -182,12 +182,8 @@ func (s *Store) TaskForRelease(releaseID int64) (*Task, error) {
 	return t, err
 }
 
-// LatestSavePath 返回这部作品最近一个任务的归档目录（没有时为空串）。
-func (s *Store) LatestSavePath(workID int64) (string, error) {
-	var p string
-	err := s.db.QueryRow(`SELECT save_path FROM tasks WHERE work_id = ? AND save_path <> '' ORDER BY id DESC LIMIT 1`, workID).Scan(&p)
-	if err == sqlErrNoRows {
-		return "", nil
-	}
-	return p, err
+// CountSubmittedTasks 数一数交给了下载器、还没下完的任务（含暂停的）。
+func (s *Store) CountSubmittedTasks() (n int, err error) {
+	err = s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE external_id <> '' AND status IN ('waiting','downloading','paused')`).Scan(&n)
+	return n, err
 }

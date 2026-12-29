@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -26,11 +27,11 @@ func TestTitleNames(t *testing.T) {
 		"[某组] 银魂环游记 [01][1080p]":                                     false,
 		"[某组][航海王][86][1080p]":                                       false,
 	} {
-		if got := titleNames(title, names); got != want {
+		if got := archive.NamesWork(title, names); got != want {
 			t.Errorf("%s：%v，应为 %v", title, got, want)
 		}
 	}
-	if !titleNames("[某组][某番 第二季][S02][01]", []string{"某番 第二季"}) {
+	if !archive.NamesWork("[某组][某番 第二季][S02][01]", []string{"某番 第二季"}) {
 		t.Error("本来就是第二季的，写了 S02 也要收")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -137,7 +138,7 @@ func (s *Service) searchByName(ctx context.Context, w *store.Work) ([]Item, erro
 	aired, _ := time.Parse("2006-01-02", w.AirDate)
 	out := slices.DeleteFunc(slices.Concat(found...), func(it Item) bool {
 		older := !aired.IsZero() && !it.PublishedAt.IsZero() && it.PublishedAt.Before(aired.AddDate(0, 0, -45))
-		return older || !titleNames(it.Title, names)
+		return older || !archive.NamesWork(it.Title, names)
 	})
 	if len(out) == 0 {
 		return nil, errors.Join(errs...)
@@ -317,18 +318,18 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			res.Excluded++
 			continue
 		}
-		p := ParseTitle(it.Title, w.TitleCN, w.TitleOrig, w.TitleRomaji)
+		p := ParseTitle(it.Title, w.Names()...)
 		var ep *store.Episode
 		if p.IsCollection {
 			// 合集挂在起始集上，集数范围另记，入库时按文件自己的集数分流。
 			// 写了范围、起始集却对不上的（多半是按绝对集数写的下一季）跟单集一样不收；没写范围的「全集」挂第一集。
-			if ep = matchEpisode(eps, p.EpNo); ep == nil && p.EpEnd == 0 {
+			if ep = store.MatchEpisode(eps, store.EpMain, p.EpNo); ep == nil && p.EpEnd == 0 {
 				ep = firstMainEpisode(eps)
 			}
 		} else if p.EpNo == 0 {
 			ep = movie
 		} else {
-			ep = matchEpisode(eps, p.EpNo)
+			ep = store.MatchEpisode(eps, store.EpMain, p.EpNo)
 		}
 		if ep == nil {
 			res.Unmatched++
@@ -430,23 +431,6 @@ func firstMainEpisode(eps []store.Episode) *store.Episode {
 		}
 	}
 	return first
-}
-
-func matchEpisode(eps []store.Episode, n float64) *store.Episode {
-	if n <= 0 {
-		return nil
-	}
-	for i := range eps {
-		if eps[i].Type == store.EpMain && eps[i].EpNo == n {
-			return &eps[i]
-		}
-	}
-	for i := range eps {
-		if eps[i].Type == store.EpMain && eps[i].Sort == n {
-			return &eps[i]
-		}
-	}
-	return nil
 }
 
 type excluder struct {

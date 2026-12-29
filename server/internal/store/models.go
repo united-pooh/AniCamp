@@ -22,6 +22,7 @@ const (
 	RoleMain  = "main"
 	RoleSP    = "sp"
 	RoleExtra = "extra"
+	RoleSub   = "sub" // 外挂字幕
 	RoleIgnor = "ignored"
 )
 
@@ -101,6 +102,8 @@ type Work struct {
 	// 按用户装饰（D26）
 	Collection string `json:"collection"` // wish / doing / collect / on_hold / dropped / ''
 	Favorite   bool   `json:"favorite"`
+
+	Removed bool `json:"removed"` // 已经移出媒体库
 }
 
 // Name 是日志和记录里用的作品名。
@@ -112,6 +115,9 @@ func (w *Work) Name() string {
 	}
 	return fmt.Sprintf("#%d", w.ID)
 }
+
+// Names 是这部番的各种名字，认集数时用来排除番名里自带的数字。改过显示名的，原来的名字也在里面。
+func (w *Work) Names() []string { return []string{w.TitleCN, w.TitleAuto, w.TitleOrig, w.TitleRomaji} }
 
 // SourceCandidate 是「待确认」时给用户挑的蜜柑番剧候选（D25）。
 type SourceCandidate struct {
@@ -197,8 +203,8 @@ type Release struct {
 	Codec       string  `json:"codec"`
 	Source      string  `json:"source"`
 	SizeBytes   int64   `json:"sizeBytes"`
-	Magnet      string  `json:"magnet"`
-	TorrentURL  string  `json:"torrentUrl"`
+	Magnet      string  `json:"-"`
+	TorrentURL  string  `json:"-"`
 	PublishedAt string  `json:"publishedAt"`
 	IsDefault   bool    `json:"isDefault"`
 	Title       string  `json:"title"` // 种子原始标题，只在字幕组弹层里显示（D25）
@@ -215,17 +221,28 @@ type Release struct {
 }
 
 type File struct {
-	ID          int64     `json:"id"`
-	WorkID      int64     `json:"workId"`
-	EpisodeID   int64     `json:"episodeId"`
-	ReleaseID   int64     `json:"releaseId"`
-	Role        string    `json:"role"`
-	RelPath     string    `json:"relPath"`
-	LogicalName string    `json:"logicalName"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	Hash        string    `json:"hash"`
-	TaskID      int64     `json:"taskId"`
-	AddedAt     time.Time `json:"addedAt"`
+	ID          int64  `json:"id"`
+	WorkID      int64  `json:"workId"`
+	EpisodeID   int64  `json:"episodeId"`
+	ReleaseID   int64  `json:"releaseId"`
+	Role        string `json:"role"`
+	Path        string `json:"path"` // 相对归档根目录，用 / 分隔；在根目录外的是绝对路径
+	LogicalName string `json:"logicalName"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	Hash        string `json:"hash"`
+	TaskID      int64  `json:"taskId"` // 哪次下载来的；任务可能已经删了，只用来认出同一次下载的字幕
+
+	// 入库时从发布上抄来的，发布删了也还在
+	Subgroup   string `json:"subgroup"`
+	Lang       string `json:"lang"`
+	Resolution string `json:"resolution"`
+	Codec      string `json:"codec"`
+	Source     string `json:"source"`
+	Infohash   string `json:"-"`
+
+	EpConfirmed bool `json:"-"` // 用户确认过是这一集
+
+	AddedAt time.Time `json:"addedAt"`
 }
 
 type Task struct {

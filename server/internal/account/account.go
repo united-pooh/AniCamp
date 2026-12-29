@@ -140,6 +140,9 @@ func (a *Sync) Pull(ctx context.Context, userID int64) (*PullResult, error) {
 			_ = a.st.SetCollectionStatus(userID, id, status)
 			continue
 		}
+		if w.Removed {
+			continue // 移出媒体库的，bgm 上在看也不拉回来
+		}
 		if local[w.ID].Status != "" {
 			res.Kept++
 			continue
