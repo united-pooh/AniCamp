@@ -203,8 +203,8 @@ type Release struct {
 	Codec       string  `json:"codec"`
 	Source      string  `json:"source"`
 	SizeBytes   int64   `json:"sizeBytes"`
-	Magnet      string  `json:"magnet"`
-	TorrentURL  string  `json:"torrentUrl"`
+	Magnet      string  `json:"-"`
+	TorrentURL  string  `json:"-"`
 	PublishedAt string  `json:"publishedAt"`
 	IsDefault   bool    `json:"isDefault"`
 	Title       string  `json:"title"` // 种子原始标题，只在字幕组弹层里显示（D25）

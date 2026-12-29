@@ -127,7 +127,7 @@ func TestEveryTableIsClassified(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	dropped := []string{"sessions", "mcp_tokens", "mcp_calls", "mcp_changes", "work_rss", "releases", "tasks"}
+	dropped := []string{"sessions", "mcp_tokens", "mcp_calls", "mcp_changes", "work_rss", "releases", "magnet_params", "tasks"}
 	seen := 0
 	for rows.Next() {
 		var name string

@@ -259,6 +259,12 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 		warnings = append(warnings, "AniList 放送时刻："+err.Error())
 	}
 
+	if n, err := s.st.PruneReleases(time.Now().AddDate(0, 0, -30)); err != nil {
+		warnings = append(warnings, "清理旧的发布列表："+err.Error())
+	} else if n > 0 {
+		logx.L("catalog").Info("清掉了很久没用的发布列表", "releases", n)
+	}
+
 	_ = s.st.SetSetting("catalogSyncedAt", time.Now().UTC().Format(time.RFC3339))
 	if len(failed) > 0 {
 		max := len(failed)

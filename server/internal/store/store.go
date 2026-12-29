@@ -102,9 +102,11 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("升级前备份失败，没有升级：%w", err)
 		}
 	}
-	return s.Batch(func(st *Store) error {
-		if _, err := st.db.Exec(schema); err != nil {
-			return err
+	err := s.Batch(func(st *Store) error {
+		if version == 0 { // 后来不用的表已经删了，别再建出来
+			if _, err := st.db.Exec(schema); err != nil {
+				return err
+			}
 		}
 		for i := version; i < len(migrations); i++ {
 			for _, stmt := range migrations[i] {
@@ -123,10 +125,18 @@ func (s *Store) migrate() error {
 		}
 		return nil
 	})
+	if err == nil && tables > 0 && version < len(migrations) {
+		_, _ = s.pool.Exec(`VACUUM`) // 把升级腾出来的空间还给硬盘；没做成只是文件大一点
+	}
+	return err
 }
 
 // migrationFuncs[i] 是 migrations[i] 里 SQL 写不了的部分，跟在它后面跑。
 var migrationFuncs = map[int]func(db conn) error{9: ownPaths}
+
+// magnetFromHash 挑出能从 infohash 拼回来的磁链。
+const magnetFromHash = `length(infohash) = 40 AND lower(substr(magnet, 1, 60)) = 'magnet:?xt=urn:btih:' || infohash
+ AND substr(magnet, 61, 1) IN ('', '&')`
 
 // migrations[i] 把库从版本 i 升到 i+1。只追加，不改已发布的条目。
 var migrations = [][]string{
@@ -342,6 +352,17 @@ var migrations = [][]string{
 	// 用户自己加进媒体库的番，和同步放送表、补系列时带进来的分得开。
 	{
 		`ALTER TABLE works ADD COLUMN added_at TEXT NOT NULL DEFAULT ''`,
+	},
+	// 磁链里只有种子校验值每条不同，后面的服务器列表几千条都一样：列表只存一份，磁链用的时候拼。
+	// follows、subscriptions 早就换成了 collections 和作品自己的设置。
+	{
+		`CREATE TABLE magnet_params (id INTEGER PRIMARY KEY, params TEXT NOT NULL UNIQUE)`,
+		`ALTER TABLE releases ADD COLUMN magnet_params INTEGER NOT NULL DEFAULT 0`,
+		`INSERT INTO magnet_params (params) SELECT DISTINCT substr(magnet, 61) FROM releases WHERE length(magnet) > 60 AND ` + magnetFromHash,
+		`UPDATE releases SET magnet = '', magnet_params = COALESCE((SELECT id FROM magnet_params WHERE params = substr(magnet, 61)), 0)
+		 WHERE ` + magnetFromHash,
+		`DROP TABLE IF EXISTS follows`,
+		`DROP TABLE IF EXISTS subscriptions`,
 	},
 }
 

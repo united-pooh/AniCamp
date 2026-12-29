@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
+	"time"
 )
 
 // ---- 章节（B4）----
@@ -147,11 +149,29 @@ func (s *Store) GetEpisode(id int64) (*Episode, error) {
 
 // ---- 版本 / 字幕组（D4）----
 
+const magnetPrefix = "magnet:?xt=urn:btih:"
+
+// splitMagnet 拆出磁链里要存的部分：能从 infohash 拼回来的，只剩后面的参数。
+func splitMagnet(magnet, infohash string) (whole, params string) {
+	head := len(magnetPrefix) + len(infohash)
+	if len(infohash) != 40 || len(magnet) < head || !strings.EqualFold(magnet[:head], magnetPrefix+infohash) ||
+		(len(magnet) > head && magnet[head] != '&') {
+		return magnet, ""
+	}
+	return "", magnet[head:]
+}
+
 // UpsertRelease 以种子 infohash（有时）或（集, 字幕组, 分辨率, 编码）为自然键。
 // 返回 (id, 是否新出现)。
 func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	var id int64
 	var err error
+	magnet, params := splitMagnet(r.Magnet, r.Infohash)
+	if params != "" {
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO magnet_params (params) VALUES (?)`, params); err != nil {
+			return 0, false, err
+		}
+	}
 	if r.Infohash != "" {
 		err = s.db.QueryRow(`SELECT id FROM releases WHERE episode_id = ? AND infohash = ?`, r.EpisodeID, r.Infohash).Scan(&id)
 	} else {
@@ -162,8 +182,9 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	if err == nil {
 		_, err = s.db.Exec(
 			`UPDATE releases SET subgroup = ?, lang = ?, resolution = ?, codec = ?, source = ?, size_bytes = ?, magnet = ?, torrent_url = ?,
+			 magnet_params = COALESCE((SELECT id FROM magnet_params WHERE params = ?), 0),
 			 published_at = ?, is_default = ?, title = ?, origin = ?, pack = ?, ep_from = ?, ep_to = ? WHERE id = ?`,
-			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, r.Magnet, r.TorrentURL,
+			r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes, magnet, r.TorrentURL, params,
 			r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Origin, boolInt(r.Pack), r.EpFrom, r.EpTo, id)
 		return id, false, err
 	}
@@ -172,11 +193,11 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	}
 	res, err := s.db.Exec(
 		`INSERT INTO releases (episode_id, subgroup, lang, resolution, codec, source, size_bytes, magnet, torrent_url,
-		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to)
-		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		   published_at, is_default, title, infohash, origin, first_seen_at, pack, ep_from, ep_to, magnet_params)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, COALESCE((SELECT id FROM magnet_params WHERE params = ?), 0))`,
 		r.EpisodeID, r.Subgroup, r.Lang, r.Resolution, r.Codec, r.Source, r.SizeBytes,
-		r.Magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
-		boolInt(r.Pack), r.EpFrom, r.EpTo)
+		magnet, r.TorrentURL, r.PublishedAt, boolInt(r.IsDefault), r.Title, r.Infohash, r.Origin, now(),
+		boolInt(r.Pack), r.EpFrom, r.EpTo, params)
 	if err != nil {
 		return 0, false, err
 	}
@@ -200,8 +221,31 @@ func (s *Store) DropUnusedReleases(workID int64, infohashes []string) error {
 	return err
 }
 
+// PruneReleases 清掉不在追、又从 before 起就没再查过的番的发布列表，返回清了几条；下次打开作品页会重新取。
+// 下载过的、有视频的留着；自己加的 RSS 只给最近的，清了取不回来，也留着。
+func (s *Store) PruneReleases(before time.Time) (removed int64, err error) {
+	err = s.Batch(func(st *Store) error {
+		const stale = `releases_at <> '' AND releases_at < ? AND id NOT IN (SELECT work_id FROM collections WHERE status = 'doing')`
+		cutoff := before.UTC().Format(time.RFC3339)
+		res, err := st.db.Exec(`DELETE FROM releases WHERE origin IN ('mikan', 'search')
+			AND episode_id IN (SELECT id FROM episodes WHERE work_id IN (SELECT id FROM works WHERE `+stale+`))
+			AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.release_id = releases.id)
+			AND NOT EXISTS (SELECT 1 FROM files f WHERE f.release_id = releases.id)`, cutoff)
+		if err != nil {
+			return err
+		}
+		removed, _ = res.RowsAffected()
+		_, err = st.db.Exec(`UPDATE works SET releases_at = '' WHERE `+stale, cutoff)
+		return err
+	})
+	return removed, err
+}
+
 const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
- r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
+ CASE WHEN r.magnet = '' AND length(r.infohash) = 40
+   THEN '` + magnetPrefix + `' || r.infohash || COALESCE((SELECT params FROM magnet_params m WHERE m.id = r.magnet_params), '')
+   ELSE r.magnet END,
+ r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
  r.pack, r.ep_from, r.ep_to`
 
 // scanRelease 读 releaseColumns，extra 接在后面（下载 / 任务状态等附加列）。

@@ -114,8 +114,6 @@ export type Release = {
   codec: string
   source: string
   sizeBytes: number
-  magnet: string
-  torrentUrl: string
   publishedAt: string
   isDefault: boolean
   title: string
