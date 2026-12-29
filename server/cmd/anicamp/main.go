@@ -167,7 +167,7 @@ func main() {
 	srv := api.New(api.Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
 		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
-		Ops: op, MCP: mcpSrv.Handler(),
+		Ops: op, MCP: mcpSrv,
 	})
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,

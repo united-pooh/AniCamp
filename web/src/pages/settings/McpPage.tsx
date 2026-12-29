@@ -7,6 +7,7 @@ import { copyText } from '../../lib/copy'
 import { relativeTime } from '../../lib/format'
 
 type Access = 'read' | 'write'
+
 const ACCESS: { value: Access; label: string }[] = [
   { value: 'read', label: '只读' },
   { value: 'write', label: '可修改' },

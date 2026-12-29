@@ -31,7 +31,7 @@
 | 间距 | `--space-1…10` | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 |
 | 字号 | `--text-xs…2xl` | 11.5 → 28 |
 | 动效 | `--dur-fast` `--dur` `--dur-slow` `--dur-image` `--ease` `--scale-hover` | 140 / 200 / 420 / 600ms |
-| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-sheet` `--z-toast` `--z-player` `--z-select` | 应用级层；**0–3 留给组件内部叠放** |
+| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-assistant` `--z-sheet` `--z-toast` `--z-player` `--z-select` | 应用级层；**0–3 留给组件内部叠放** |
 | 布局 | `--sidebar-w` `--gutter` `--rail-gap` | 外壳与栅格 |
 
 渐变里的色标是唯一例外：hero / 播放器 / 卡片上的遮罩渐变允许自定义色标，但必须从透明过渡到 `--bg` 或 `--ink`。
@@ -58,6 +58,7 @@
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
 | `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
+| `Assistant` | 聊天助手 | 右侧滑出（宽 `--assistant-w`）、手机占满屏；不加遮罩，页面照常能用；Esc 关闭，焦点回到入口 |
 | `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
 
 徽标（`.badge`）只用这几种：`--ghost`（中性）/ `--accent`（进行中）/ `--danger` / `--check`（已看）/ `--count`（数量）/ `--follow`。

@@ -1,4 +1,6 @@
 import type {
+  AssistantConfig,
+  AssistantForm,
   EpisodeDetail,
   HLSState,
   LogEntry,
@@ -112,6 +114,15 @@ export const api = {
     }>('/library/verify'),
   backup: () => post<{ name: string; size: number }>('/backup'),
   backups: () => req<{ backups: { name: string; size: number; modTime: string }[]; dir: string }>('/backups'),
+  assistantConfig: () => req<AssistantConfig>('/assistant/config'),
+  saveAssistantConfig: (form: AssistantForm) => put<AssistantConfig>('/assistant/config', form),
+  testAssistant: (form: AssistantForm) => post<{ ok: boolean; error?: string }>('/assistant/test', form),
+  assistantSend: (text: string) => post<{ ok: boolean }>('/assistant/messages', { text }),
+  assistantStop: () => post<{ ok: boolean }>('/assistant/stop'),
+  assistantNew: () => post<{ ok: boolean }>('/assistant/new'),
+  assistantConfirm: (item: number, version: number, apply: boolean) =>
+    post<{ ok: boolean }>('/assistant/confirm', { item, version, apply }),
+
   mcpTokens: () => req<{ tokens: McpToken[] }>('/mcp/tokens'),
   newMcpToken: (name: string, canWrite: boolean) => post<{ token: string; info: McpToken }>('/mcp/tokens', { name, canWrite }),
   deleteMcpToken: (id: number) => del<{ ok: boolean }>(`/mcp/tokens/${id}`),

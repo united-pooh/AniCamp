@@ -87,6 +87,18 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
+type actorKey struct{}
+
+// Connect 给自带助手开一条内存里的连接：不走 HTTP，也不用令牌，每次修改都记在 actor 名下。
+// 用的是和外部客户端同一套工具，助手没有别的路能改到库。
+func (s *Server) Connect(ctx context.Context, actor ops.Actor) (*mcp.ClientSession, error) {
+	server, client := mcp.NewInMemoryTransports()
+	if _, err := s.full.Connect(context.WithValue(ctx, actorKey{}, actor), server, nil); err != nil {
+		return nil, err
+	}
+	return mcp.NewClient(&mcp.Implementation{Name: "assistant", Version: "1"}, nil).Connect(ctx, client, nil)
+}
+
 func reject(r *http.Request, reason string) {
 	logx.L("mcp").Warn("连接被拒绝", "reason", reason, "from", r.RemoteAddr)
 }
@@ -142,6 +154,7 @@ type call struct {
 	text    string      // 维护类的结果
 	record  int64
 	preview bool
+	whole   bool // 长文字不截短：助手要把完整的改动列给用户看
 }
 
 type callKey struct{}
@@ -237,6 +250,8 @@ func (s *Server) logCalls(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		if x := req.GetExtra(); x != nil && x.TokenInfo != nil {
 			c.actor, _ = x.TokenInfo.Extra["actor"].(ops.Actor)
+		} else if a, ok := ctx.Value(actorKey{}).(ops.Actor); ok {
+			c.actor, c.whole = a, true
 		}
 		defer func() {
 			// 工具不在 HTTP 的 goroutine 里跑，不接住的话整个服务都会退出

@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useAuth } from '../lib/auth'
+import type { ChatState } from '../lib/chat'
+import { Assistant } from './Assistant'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
 import { PageBoundary } from './PageBoundary'
@@ -17,11 +19,34 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/settings', label: '设置', icon: 'settings' },
 ]
 
+const OPEN_KEY = 'assistant.open'
+
+/** 助手开没开：刷新、看完视频回来还是原样。没设置模型或不是管理员时没有助手。 */
+function useAssistant(isAdmin: boolean) {
+  const { data } = useQuery({ queryKey: ['assistant'], queryFn: api.assistantConfig, enabled: isAdmin })
+  const [open, setOpen] = useState(() => sessionStorage.getItem(OPEN_KEY) === '1')
+  const [state, setState] = useState<ChatState>('idle')
+  const toggle = useCallback((next: boolean) => {
+    setOpen(next)
+    sessionStorage.setItem(OPEN_KEY, next ? '1' : '')
+  }, [])
+  const side = useRef<HTMLButtonElement>(null)
+  const tab = useRef<HTMLButtonElement>(null)
+  // 关掉后焦点回到入口；侧栏和标签栏同一时间只显示一个，没显示的那个接不到焦点
+  const close = useCallback(() => {
+    toggle(false)
+    side.current?.focus({ preventScroll: true })
+    tab.current?.focus({ preventScroll: true })
+  }, [toggle])
+  return { ready: isAdmin && !!data?.model, open, toggle, close, setState, side, tab, waiting: state === 'waiting' && !open }
+}
+
 export function AppShell() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const toast = useToast()
+  const assistant = useAssistant(user?.isAdmin ?? false)
   const { data: taskData } = useQuery({
     queryKey: ['tasks', 'active'],
     queryFn: () => api.tasks(),
@@ -74,6 +99,20 @@ export function AppShell() {
           <ThumbTrail jelly />
         </nav>
 
+        {assistant.ready && (
+          <button
+            ref={assistant.side}
+            type="button"
+            className="navitem sidebar__assistant"
+            aria-expanded={assistant.open}
+            onClick={() => assistant.toggle(!assistant.open)}
+          >
+            <Icon name="chat" />
+            <span>助手</span>
+            {assistant.waiting && <span className="navitem__badge">待确认</span>}
+          </button>
+        )}
+
         <div className="sidebar__foot">
           <div className="userchip">
             <span className="userchip__avatar" aria-hidden>
@@ -121,8 +160,23 @@ export function AppShell() {
             )}
           </NavLink>
         ))}
+        {assistant.ready && (
+          <button
+            ref={assistant.tab}
+            type="button"
+            className="tabitem"
+            aria-expanded={assistant.open}
+            onClick={() => assistant.toggle(true)}
+          >
+            <Icon name="chat" size={20} />
+            <span>助手</span>
+            {assistant.waiting && <span className="tabitem__dot" aria-hidden />}
+          </button>
+        )}
         <ThumbTrail jelly />
       </nav>
+
+      {assistant.ready && <Assistant open={assistant.open} onClose={assistant.close} onState={assistant.setState} />}
     </div>
   )
 }

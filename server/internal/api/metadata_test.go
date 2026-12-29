@@ -114,7 +114,7 @@ func newEnv(t *testing.T) *env {
 	s := New(Deps{
 		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
 		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
-		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}).Handler(),
+		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())

@@ -176,7 +176,7 @@ func newID(n int) string {
 // Handler 给每个接口请求记一个步骤。请求带 W3C traceparent 时接在调用方的 trace 后面。
 func Handler(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !enabled.Load() || strings.HasSuffix(r.URL.Path, "/logs/stream") {
+		if p := r.URL.Path; !enabled.Load() || strings.HasSuffix(p, "/logs/stream") || strings.HasSuffix(p, "/assistant/stream") {
 			mux.ServeHTTP(w, r)
 			return
 		}

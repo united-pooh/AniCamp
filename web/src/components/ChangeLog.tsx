@@ -26,24 +26,25 @@ function when(iso: string) {
   return d.getFullYear() === new Date().getFullYear() ? day : `${d.getFullYear()}-${day}`
 }
 
-type Undo = { onUndo: () => void; busy: boolean }
+type RowProps = { object: string; field: string; before: string; after: string; undone?: boolean; children?: React.ReactNode }
 
-function Row({ change: c, onUndo, busy }: { change: ChangeItem } & Undo) {
+/** 一项改动：哪一集的什么，从什么改成什么。children 是右边的按钮。 */
+export function ChangeRow({ object, field, before, after, undone, children }: RowProps) {
   const [open, setOpen] = useState(false)
-  const long = c.before.length + c.after.length > LONG
+  const long = before.length + after.length > LONG
   const fold = long && !open ? 'clamp-2' : ''
   return (
-    <li className={`change__row ${c.undoneAt ? 'change__row--undone' : ''}`}>
+    <li className={`change__row ${undone ? 'change__row--undone' : ''}`}>
       <div className="change__what">
-        <span className="change__object">{c.object}</span>
-        <span className="dim">{FIELDS[c.field] ?? c.field}</span>
+        <span className="change__object">{object}</span>
+        <span className="dim change__field">{field}</span>
       </div>
       <div className={`change__diff ${long ? 'change__diff--long' : ''}`}>
-        <span className={`change__before ${fold}`}>{c.before || '空'}</span>
+        <span className={`change__before ${fold}`}>{before || '空'}</span>
         <span className="change__arrow" role="img" aria-label="改成">
           <Icon name={long ? 'chevron-down' : 'chevron-right'} size={13} />
         </span>
-        <span className={fold}>{c.after || '空'}</span>
+        <span className={fold}>{after || '空'}</span>
       </div>
       <div className="change__acts">
         {long && (
@@ -51,15 +52,25 @@ function Row({ change: c, onUndo, busy }: { change: ChangeItem } & Undo) {
             {open ? '收起' : '展开'}
           </button>
         )}
-        {c.undoneAt ? (
-          <span className="note change__done">已撤销</span>
-        ) : (
-          <button type="button" className="btn btn--subtle btn--sm" onClick={onUndo} disabled={busy}>
-            撤销
-          </button>
-        )}
+        {children}
       </div>
     </li>
+  )
+}
+
+type Undo = { onUndo: () => void; busy: boolean }
+
+function Row({ change: c, onUndo, busy }: { change: ChangeItem } & Undo) {
+  return (
+    <ChangeRow object={c.object} field={FIELDS[c.field] ?? c.field} before={c.before} after={c.after} undone={!!c.undoneAt}>
+      {c.undoneAt ? (
+        <span className="note change__done">已撤销</span>
+      ) : (
+        <button type="button" className="btn btn--subtle btn--sm" onClick={onUndo} disabled={busy}>
+          撤销
+        </button>
+      )}
+    </ChangeRow>
   )
 }
 

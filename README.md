@@ -56,7 +56,7 @@ cd web && npm install && npm run build
 环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_FFMPEG_DIR`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
 
 日志：终端彩色输出；同时写进数据目录的 `logs/anicamp.log`（单个文件 10MB 滚动，保留 5 个、30 天）；「日志」页可实时查看并导出日志文件。写入前会去掉密码、token 和密钥。
-在页面上做的每个改动（收藏状态、下载、设置、播放……）都会记一条 `mod=action`，成功失败都记；日志页点「只看操作」筛出来。AI 通过 MCP 做的改动也在里面，带 `via=<令牌名>`；它的查询记在 `mod=mcp`。
+在页面上做的每个改动（收藏状态、下载、设置、播放……）都会记一条 `mod=action`，成功失败都记；日志页点「只看操作」筛出来。AI 通过 MCP 做的改动也在里面，带 `via=<令牌名>`（自带的助手是 `via=助手`）；它的查询记在 `mod=mcp`。
 
 查慢在哪里：启动时设 `ANICAMP_TRACE=<文件>`，每个请求、查询、外网访问、ffmpeg 步骤的起止时间会写进这个文件（只记路由，不记查询参数和密钥；平时不要开）。然后在 `server/` 下：
 
@@ -84,6 +84,16 @@ headers = { Authorization = "Bearer ${ANICAMP_MCP_TOKEN}" }
 ```
 
 别的客户端同理：Streamable HTTP，请求头带 `Authorization: Bearer <令牌>`。AniCamp 没开时，paw 里这个服务器会显示连不上。
+
+#### 自带的助手
+
+不想另开客户端，可以直接在 AniCamp 里聊。在「设置 → 助手」填好接口类型（OpenAI 兼容 / Anthropic）、地址、模型名和 API Key 并保存，侧栏底部（手机在标签栏）就会出现「助手」，只有管理员看得到。把地址和模型名清空再保存就是停用，存着的 API Key 一起删掉。
+
+- 只改一项会直接生效；一次改多项会先列出「旧 → 新」，点「应用」才写入。
+- 对话跟着浏览器：刷新还在，关掉浏览器就清空，12 小时没动静或服务重启也会清空。浏览器开了「恢复上次打开的标签页」时，对话可能会跟着恢复。
+- 你说的话和查到的作品资料会发给你填的模型服务；API Key 存在本机数据库里，页面和日志里都看不到。
+
+#### 改动和安全
 
 - 改过的标题和简介单独存，以后从 bgm 同步不会冲掉。
 - 每次修改都写进日志（「只看操作」里能看到），并留在「日志 → 修改记录」，可以撤销一项或整次；后来又改过的不会硬撤，会告诉你。
