@@ -869,11 +869,34 @@ test('助手：点建议就带着这一页发出去，回答里的链接能点',
   await page.waitForSelector('.assistant', { state: 'detached' })
 })
 
+test('助手：电脑上帐篷站在页边，滚到哪里都不压内容', async () => {
+  for (const width of [900, 1440]) {
+    const page = await open({ viewport: { width, height: 800 } })
+    await home(page)
+    const tent = await box(page, '.tent')
+    const covered = await page.evaluate(async (left) => {
+      const rights = [...document.querySelectorAll('.main a, .main button')].filter((e) => !e.closest('.stage, .rail')).map((e) => e.getBoundingClientRect().right)
+      return Math.max(...rights) - left
+    }, tent.x)
+    assert(covered <= 1, `${width} 宽时有按钮伸进帐篷 ${Math.round(covered)}px`)
+  }
+})
+
+test('助手：手机上往下滑收起帐篷，往上滑回来', async () => {
+  const page = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  await home(page)
+  await page.waitForSelector('.tent')
+  await page.evaluate(() => window.scrollBy({ top: 400, behavior: 'instant' }))
+  await page.waitForSelector('.tent', { state: 'detached' })
+  await page.evaluate(() => window.scrollBy({ top: -40, behavior: 'instant' }))
+  await page.waitForSelector('.tent')
+})
+
 test('助手：没接模型时入口还在，点进去能直接去填', async () => {
   const page = await open()
   await page.route('**/api/v1/assistant/config', (route) => route.fulfill({ json: { kind: '', baseUrl: '', model: '', hasKey: false } }))
   await home(page)
-  await page.click('.sidebar__assistant')
+  await page.click('.tent')
   await page.click('.assistant__blank .btn')
   await page.waitForSelector('#model-url')
 })
@@ -892,7 +915,7 @@ test('助手：还没连上就发消息，等连上了再送出去', async () =>
   })
   await withModel(page)
   await home(page)
-  await page.click('.sidebar__assistant')
+  await page.click('.tent')
   await page.fill('.askbox__input', '你好')
   await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.querySelector('.askbox__input').value === '')
