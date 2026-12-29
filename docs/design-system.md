@@ -71,7 +71,8 @@
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
 | `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
-| `Assistant` | 聊天助手 | 右侧滑出（宽 `--assistant-w`）、手机占满屏；不加遮罩，页面照常能用；Esc 关闭，焦点回到入口 |
+| `Assistant` | 聊天助手 | ⌘J / Ctrl+J 或侧栏打开；右侧滑出（宽 `--assistant-w`），1280 以上页面让出位置，再窄就盖在上面，手机占满屏；不加遮罩，页面照常能用；Esc 关闭，焦点回到入口。新页面要在这里有建议，改 `lib/ask.ts` |
+| `AssistantFace` | 助手的样子：帐篷里探出的一双眼睛 | 只给助手用；回答时传 `busy`。眼睛是纸色，不用灯色 |
 | `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
 
 灯串的状态字母由服务端给（`server/internal/store/lights.go`），前端同一套（`web/src/lib/lights.ts`），两边要一起改：
