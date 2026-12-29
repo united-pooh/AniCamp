@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Parsed 是从一条发布标题里解析出的信息。
@@ -65,7 +66,8 @@ var (
 )
 
 // ParseTitle 解析发布标题。认不出的字段留空，调用方据此决定是否采用。
-func ParseTitle(title string) Parsed {
+// names 是这部番的各种名字：番名末尾自带的数字（「某番 2 [1080p]」）不当成集数。
+func ParseTitle(title string, names ...string) Parsed {
 	var p Parsed
 	t := strings.TrimSpace(title)
 
@@ -96,7 +98,7 @@ func ParseTitle(title string) Parsed {
 		p.IsCollection = true
 	}
 	if !p.IsCollection {
-		p.EpNo, p.Version = episodeNumber(rest)
+		p.EpNo, p.Version = episodeNumber(rest, names)
 	}
 
 	switch {
@@ -141,9 +143,18 @@ func ParseTitle(title string) Parsed {
 	return p
 }
 
-func episodeNumber(s string) (float64, int) {
+func episodeNumber(s string, names []string) (float64, int) {
 	for _, re := range []*regexp.Regexp{reEpChinese, reEpSxxExx, reEpDash, reEpBracket, reEpTag, reEpLoose} {
-		for _, m := range re.FindAllStringSubmatch(s, -1) {
+		for _, at := range re.FindAllStringSubmatchIndex(s, -1) {
+			if re == reEpLoose && endsWithName(s[:at[3]], names) {
+				continue
+			}
+			m := make([]string, len(at)/2)
+			for i := range m {
+				if at[2*i] >= 0 {
+					m[i] = s[at[2*i]:at[2*i+1]]
+				}
+			}
 			n, err := strconv.ParseFloat(m[1], 64)
 			if err != nil || !plausibleEpisode(n) {
 				continue
@@ -158,6 +169,26 @@ func episodeNumber(s string) (float64, int) {
 		}
 	}
 	return 0, 0
+}
+
+// endsWithName 判断 s 是不是正好停在某个番名上，标点、空格、大小写不同也算。
+func endsWithName(s string, names []string) bool {
+	s = lettersAndDigits(s)
+	for _, name := range names {
+		if name = lettersAndDigits(name); name != "" && strings.HasSuffix(s, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func lettersAndDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
 }
 
 func plausibleEpisode(n float64) bool {

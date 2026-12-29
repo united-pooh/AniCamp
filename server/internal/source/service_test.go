@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -107,5 +108,53 @@ func TestRefreshKeepsSeasonPacksApart(t *testing.T) {
 	}
 	if !ranges["1-12"] || !ranges["0-0"] {
 		t.Errorf("集数范围 = %v", ranges)
+	}
+}
+
+// 以前把番名里的数字当成集数、挂错地方的发布，再拉一次就撤掉；已经下载过的留着，任务记录要用。
+func TestRefreshDropsMisreadReleases(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>[甲] Some Anime 2 [WebRip][2160p]</title><enclosure url="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/></item>
+<item><title>[乙] Some Anime 2 [WebRip][1080p]</title><enclosure url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/></item>
+<item><title>[丙] Some Anime 2 - 02 [1080p]</title><enclosure url="magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"/></item>
+</channel></rss>`))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	workID, _ := st.UpsertWork(&store.Work{BgmSubjectID: 1, TitleCN: "某番 第二季", TitleRomaji: "Some Anime 2"})
+	_ = st.SetWorkSource(workID, 0, "ok", nil, "")
+	ep2, _ := st.UpsertEpisode(&store.Episode{WorkID: workID, BgmEpID: 2, Type: store.EpMain, Sort: 2, EpNo: 2})
+	_, _ = st.AddWorkRSS(workID, srv.URL+"/feed", false)
+	for group, hash := range map[string]string{"甲": strings.Repeat("a", 40), "乙": strings.Repeat("b", 40)} {
+		id, _, err := st.UpsertRelease(&store.Release{EpisodeID: ep2, Subgroup: group, Infohash: hash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group == "乙" {
+			if _, err := st.InsertTask(&store.Task{WorkID: workID, EpisodeID: ep2, ReleaseID: id, Downloader: "x", Status: store.TaskCompleted}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	svc := NewService(st, netx.NewHub(), netx.NewStatusBoard(), func() string { return "" }, func() []string { return nil })
+	if _, err := svc.Refresh(context.Background(), workID); err != nil {
+		t.Fatal(err)
+	}
+	byEp, _, err := st.ListReleasesForWork(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]bool{}
+	for _, r := range byEp[ep2] {
+		groups[r.Subgroup] = true
+	}
+	if len(groups) != 2 || !groups["乙"] || !groups["丙"] {
+		t.Errorf("第 2 集的字幕组 = %v，应只剩下载过的「乙」和真正第 2 集的「丙」", groups)
 	}
 }

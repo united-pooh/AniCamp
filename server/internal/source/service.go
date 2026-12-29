@@ -239,6 +239,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 	}
 	seen := map[string]bool{}
 	var found []store.Release
+	var unplaced []string // 对不上集数的：以前认错集数存下来的要撤掉
 	for _, it := range all {
 		key := it.Infohash
 		if key == "" {
@@ -252,7 +253,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			res.Excluded++
 			continue
 		}
-		p := ParseTitle(it.Title)
+		p := ParseTitle(it.Title, w.TitleCN, w.TitleOrig, w.TitleRomaji)
 		var ep *store.Episode
 		if p.IsCollection {
 			// 合集挂在起始集上，集数范围另记，入库时按文件自己的集数分流。
@@ -265,6 +266,9 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		}
 		if ep == nil {
 			res.Unmatched++
+			if it.Infohash != "" {
+				unplaced = append(unplaced, it.Infohash)
+			}
 			continue
 		}
 		subgroup := it.Subgroup
@@ -290,6 +294,9 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		found = append(found, rel)
 	}
 	err = s.st.Batch(func(st *store.Store) error {
+		if err := st.DropUnusedReleases(workID, unplaced); err != nil {
+			return err
+		}
 		for _, rel := range found {
 			id, isNew, err := st.UpsertRelease(&rel)
 			if err != nil {

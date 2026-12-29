@@ -166,6 +166,22 @@ func (s *Store) UpsertRelease(r *Release) (int64, bool, error) {
 	return id, true, err
 }
 
+// DropUnusedReleases 删掉这部番里这些种子的发布；下载过或入过库的留着。
+func (s *Store) DropUnusedReleases(workID int64, infohashes []string) error {
+	if len(infohashes) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(infohashes)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM releases WHERE infohash IN (SELECT value FROM json_each(?))
+		AND episode_id IN (SELECT id FROM episodes WHERE work_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.release_id = releases.id)
+		AND NOT EXISTS (SELECT 1 FROM files f WHERE f.release_id = releases.id)`, string(raw), workID)
+	return err
+}
+
 const releaseColumns = `r.id, r.episode_id, r.subgroup, r.lang, r.resolution, r.codec, r.source, r.size_bytes,
  r.magnet, r.torrent_url, r.published_at, r.is_default, r.title, r.infohash, r.origin, r.first_seen_at,
  r.pack, r.ep_from, r.ep_to`
