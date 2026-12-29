@@ -1707,7 +1707,7 @@
 }
 
 @media (min-width: 861px) {
-  body:has(.assistant) :is(.toasts, .settings__save) {
+  body:has(.assistant) :is(.toasts, .settings__save, .bulkbar) {
     right: calc(var(--assistant-w) + var(--space-6));
   }
 }
