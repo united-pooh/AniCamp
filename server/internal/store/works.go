@@ -683,6 +683,13 @@ func (s *Store) SetWorkStatus(workID int64, status string) error {
 	return err
 }
 
+// KeepAiring 把标成完结、正片却有 today 或之后才播的作品改回放送中。
+func (s *Store) KeepAiring(today string) error {
+	_, err := s.db.Exec(`UPDATE works SET status = 'RELEASING', updated_at = ? WHERE status = 'FINISHED'
+		AND EXISTS (SELECT 1 FROM episodes e WHERE e.work_id = works.id AND e.type = ? AND e.air_date >= ?)`, now(), EpMain, today)
+	return err
+}
+
 // LegacyWorkIDs 返回切片一 AniList 演示种子留下的作品（没有 bgm 条目 ID）。
 func (s *Store) LegacyWorkIDs() ([]int64, error) {
 	rows, err := s.db.Query(`SELECT id FROM works WHERE bgm_subject_id = 0`)
