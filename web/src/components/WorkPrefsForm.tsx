@@ -147,7 +147,7 @@ function MergedList({ workId, merged }: Pick<Props, 'workId' | 'merged'>) {
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
   return (
-    <div className="field">
+    <div className="field merge">
       <span className="field__label">已并进来的番</span>
       <span className="field__hint">拆开后，下载和进度留在这部。</span>
       {merged.map((m) => (

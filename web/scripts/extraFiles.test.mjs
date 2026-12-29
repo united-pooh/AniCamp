@@ -30,6 +30,7 @@ test('说得出这组是哪几集', () => {
   assert.equal(describeGroup(groupExtra(eps(1))[0]), '第 1 集')
   assert.equal(describeGroup(groupExtra(eps(3))[0]), '第 1 集、第 2 集、第 3 集 · 3 个文件')
   assert.equal(describeGroup(groupExtra(eps(12))[0]), '第 1 集、第 2 集、第 3 集 等 · 12 个文件')
+  assert.equal(describeGroup(groupExtra([...eps(10)].reverse())[0]), '第 1 集、第 2 集、第 3 集 等 · 10 个文件')
   assert.equal(describeGroup(groupExtra([file('a/谁知道.mkv', { episode: '' })])[0]), '谁知道.mkv')
 })
 

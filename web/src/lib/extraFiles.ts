@@ -26,6 +26,7 @@ export function groupExtra(files: ExtraFile[]): ExtraGroup[] {
 export function describeGroup(g: ExtraGroup): string {
   const names = [...new Set(g.files.map((f) => f.episode).filter(Boolean))]
   if (names.length === 0) return g.files.length === 1 ? nameOf(g.files[0].path) : `${g.files.length} 个文件`
+  names.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))
   const shown = names.slice(0, 3).join('、')
   return g.files.length > 1 ? `${shown}${names.length > 3 ? ' 等' : ''} · ${g.files.length} 个文件` : shown
 }
