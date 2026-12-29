@@ -125,7 +125,7 @@ func (s *Server) handlePeopleCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// ---- 库外作品：先看简介，再决定加不加 ----
+// ---- 库外作品：搜 bgm、看简介，再决定加不加 ----
 
 type subjectDTO struct {
 	BgmID     int64   `json:"bgmId"`
@@ -138,6 +138,39 @@ type subjectDTO struct {
 	Format    string  `json:"format"`
 	Episodes  int     `json:"episodes"`
 	Summary   string  `json:"summary"`
+}
+
+func (s *Server) subjectOf(sub *meta.Subject) subjectDTO {
+	out := subjectDTO{
+		BgmID: sub.ID, Title: catalog.PickTitle(sub.NameCN, "", sub.Name), TitleOrig: sub.Name,
+		Cover: firstNonEmpty(sub.Images.Large, sub.Images.Common, sub.Images.Medium),
+		Date:  sub.Date, Score: sub.Rating.Score, Format: sub.Platform, Episodes: sub.MainEpisodes(),
+		Summary: meta.PlainText(sub.Summary),
+	}
+	if wk, err := s.st.WorkByBgm(sub.ID); err == nil {
+		out.WorkID = wk.ID
+	}
+	return out
+}
+
+func (s *Server) handleSearchSubjects(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeErr(w, http.StatusBadRequest, "缺少搜索词")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	subs, err := s.bgm.Search(ctx, q, 20)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "搜索 bgm 失败："+err.Error())
+		return
+	}
+	out := make([]subjectDTO, len(subs))
+	for i := range subs {
+		out[i] = s.subjectOf(&subs[i])
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"subjects": out})
 }
 
 func (s *Server) handleSubject(w http.ResponseWriter, r *http.Request) {
@@ -158,16 +191,7 @@ func (s *Server) handleSubject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	out := subjectDTO{
-		BgmID: sub.ID, Title: catalog.PickTitle(sub.NameCN, "", sub.Name), TitleOrig: sub.Name,
-		Cover: firstNonEmpty(sub.Images.Large, sub.Images.Common, sub.Images.Medium),
-		Date:  sub.Date, Score: sub.Rating.Score, Format: sub.Platform, Episodes: max(sub.TotalEpisodes, sub.Eps),
-		Summary: meta.PlainText(sub.Summary),
-	}
-	if wk, err := s.st.WorkByBgm(id); err == nil {
-		out.WorkID = wk.ID
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, s.subjectOf(sub))
 }
 
 func (s *Server) handleSubjectImport(w http.ResponseWriter, r *http.Request) {

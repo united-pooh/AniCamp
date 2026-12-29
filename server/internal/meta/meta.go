@@ -5,9 +5,11 @@
 package meta
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode"
 )
 
 type Images struct {
@@ -78,6 +80,27 @@ func (s *Subject) InfoboxValue(key string) string {
 		}
 	}
 	return ""
+}
+
+// MainEpisodes 是正片集数。TotalEpisodes 把 OP、ED、预告也数进去了，没写正片集数时才用。
+func (s *Subject) MainEpisodes() int {
+	return cmp.Or(s.Eps, s.TotalEpisodes)
+}
+
+// Names 是条目的所有名字：原名、中文名、别名。
+func (s *Subject) Names() []string {
+	_, aliases := InfoboxNames(s.Infobox)
+	return append([]string{s.Name, s.NameCN}, aliases...)
+}
+
+// LettersAndDigits 去掉标点、空格和大小写的差别，比较名字用。
+func LettersAndDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
 }
 
 // InfoboxNames 从人物或角色的信息框里取简体中文名和别名。

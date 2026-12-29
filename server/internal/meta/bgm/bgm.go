@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,9 @@ import (
 )
 
 const DefaultBaseURL = "https://api.bgm.tv"
+
+// subjectAnime 是 bgm 条目类型里的「动画」。
+const subjectAnime = 2
 
 // SourceName 是 netx.StatusBoard 里的数据源名。
 const SourceName = "bgm.tv"
@@ -126,6 +130,26 @@ func (c *Client) Subject(ctx context.Context, id int64) (*meta.Subject, error) {
 		return nil, err
 	}
 	return &s, nil
+}
+
+// Search 按名字搜动画，最像的在前，别名也算。
+// bgm 会把只沾一个字的也排进来（搜「魂环」带出整个银魂），有名字里真带这几个字的就只留它们。
+func (c *Client) Search(ctx context.Context, keyword string, limit int) ([]meta.Subject, error) {
+	var page struct {
+		Data []meta.Subject `json:"data"`
+	}
+	body := map[string]any{"keyword": keyword, "sort": "match", "filter": map[string]any{"type": []int{subjectAnime}}}
+	if err := c.do(ctx, http.MethodPost, "/v0/search/subjects?limit="+strconv.Itoa(limit), body, &page); err != nil {
+		return nil, err
+	}
+	want := meta.LettersAndDigits(keyword)
+	named := slices.DeleteFunc(slices.Clone(page.Data), func(s meta.Subject) bool {
+		return !slices.ContainsFunc(s.Names(), func(n string) bool { return strings.Contains(meta.LettersAndDigits(n), want) })
+	})
+	if len(named) > 0 {
+		return named, nil
+	}
+	return page.Data, nil
 }
 
 type pagedEpisodes struct {

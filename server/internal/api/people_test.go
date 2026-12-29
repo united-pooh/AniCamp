@@ -100,6 +100,32 @@ func TestSubjectPreviewDoesNotTouchLibrary(t *testing.T) {
 	}
 }
 
+func TestSearchSubjects(t *testing.T) {
+	e := newEnv(t)
+	wid, _ := e.st.UpsertWork(&store.Work{BgmSubjectID: 500, TitleCN: "库里的番"})
+	var out struct {
+		Subjects []struct {
+			BgmID, WorkID int64
+			Title, Cover  string
+			Episodes      int
+		}
+	}
+	e.json(t, "GET", "/api/v1/subjects?q=%E7%9A%84%E7%95%AA", "", 200, &out)
+	if len(out.Subjects) != 2 {
+		t.Fatalf("%+v", out)
+	}
+	if s := out.Subjects[0]; s.BgmID != 501 || s.WorkID != 0 || s.Title != "库外的番" || s.Episodes != 12 || s.Cover == "" {
+		t.Errorf("库外的番：%+v", s)
+	}
+	if s := out.Subjects[1]; s.WorkID != wid {
+		t.Errorf("已经在库里的要标出来：%+v", s)
+	}
+	e.json(t, "GET", "/api/v1/subjects?q=+", "", 400, nil)
+	if ws, _ := e.st.ListWorks(store.WorkFilter{}); len(ws) != 1 {
+		t.Errorf("只是搜索不该加进媒体库：%d 部", len(ws))
+	}
+}
+
 func TestPeopleImportState(t *testing.T) {
 	e := newEnv(t)
 	var st struct {
