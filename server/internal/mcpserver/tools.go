@@ -1,9 +1,11 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,7 +16,9 @@ import (
 
 func (s *Server) addTools() {
 	add(s, tool{name: "search_library", title: "搜索媒体库", desc: "按名字搜媒体库里的作品、系列和人物，返回编号。"}, s.searchLibrary)
-	add(s, tool{name: "get_work", title: "查看作品", desc: "一部作品和它每一集的信息、蜜柑对应和候选、所在系列。没有剧集时用 fill_metadata 拉取。"}, s.getWork)
+	add(s, tool{name: "get_work", title: "查看作品", desc: "一部作品和它每一集的信息、蜜柑对应和候选、所在系列。没有剧集时用 fill_metadata 拉取。" +
+		fmt.Sprintf("一次最多给 %d 集，episodesTotal 比给出的多时，用 epFrom、epTo 取后面的。", maxEpisodes)}, s.getWork)
+	add(s, tool{name: "list_watching", title: "查看在追的番", desc: "在追的番各看到哪了，能接着看的在前。nextEp 是接下来该看的集，没有这一项就是现在没有能看的；ready 是下好没看的集数，released 是有字幕组发布、还没下载的集数。总集数超过 28 的番，这几个数只算看到的位置附近 24 集。"}, s.listWatching)
 	add(s, tool{name: "list_gaps", title: "列出缺什么",
 		desc:  "列出缺内容的作品或剧集：episode_title 缺中文标题，episode_summary 缺单集简介，work_summary 缺作品简介，mikan_pending 蜜柑番剧待确认，tmdb 没有 TMDB 对应。还没放送的集缺标题很正常。",
 		enums: map[string][]any{"kind": {store.GapEpisodeTitle, store.GapEpisodeSummary, store.GapWorkSummary, store.GapMikan, store.GapTmdb}},
@@ -120,9 +124,13 @@ func (s *Server) searchLibrary(_ context.Context, c *call, in searchIn) (any, er
 }
 
 type getWorkIn struct {
-	ID               int64 `json:"id" jsonschema:"作品编号"`
-	EpisodeSummaries bool  `json:"episodeSummaries,omitempty" jsonschema:"带上每一集的简介，默认只说有没有"`
+	ID               int64   `json:"id" jsonschema:"作品编号"`
+	EpisodeSummaries bool    `json:"episodeSummaries,omitempty" jsonschema:"带上每一集的简介，默认只说有没有"`
+	EpFrom           float64 `json:"epFrom,omitempty" jsonschema:"只要从这一集开始的正片"`
+	EpTo             float64 `json:"epTo,omitempty" jsonschema:"只要到这一集为止的正片"`
 }
+
+const maxEpisodes = 200
 
 type episodeRow struct {
 	ID         int64  `json:"id"`
@@ -160,6 +168,13 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	total := len(eps)
+	if in.EpFrom > 0 || in.EpTo > 0 {
+		eps = slices.DeleteFunc(eps, func(e store.Episode) bool {
+			return e.Type != store.EpMain || e.EpNo < in.EpFrom || in.EpTo > 0 && e.EpNo > in.EpTo
+		})
+	}
+	eps = eps[:min(len(eps), maxEpisodes)]
 	files, err := s.Store.ListFilesByWork(w.ID)
 	if err != nil {
 		return nil, err
@@ -182,17 +197,18 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 	}
 	out := struct {
 		workRow
-		TitleFromBgm string       `json:"titleFromBgm,omitempty"`
-		Summary      string       `json:"summary"`
-		AirDate      string       `json:"airDate,omitempty"`
-		Studio       string       `json:"studio,omitempty"`
-		BgmID        int64        `json:"bgmId,omitempty"`
-		TmdbID       string       `json:"tmdbId,omitempty"`
-		Mikan        mikanRow     `json:"mikan"`
-		Episodes     []episodeRow `json:"episodes"`
+		TitleFromBgm  string       `json:"titleFromBgm,omitempty"`
+		Summary       string       `json:"summary"`
+		AirDate       string       `json:"airDate,omitempty"`
+		Studio        string       `json:"studio,omitempty"`
+		BgmID         int64        `json:"bgmId,omitempty"`
+		TmdbID        string       `json:"tmdbId,omitempty"`
+		Mikan         mikanRow     `json:"mikan"`
+		EpisodesTotal int          `json:"episodesTotal"`
+		Episodes      []episodeRow `json:"episodes"`
 	}{
 		workRow: rowOf(w), Summary: meta.PlainText(w.Summary), AirDate: w.AirDate, Studio: w.Studio,
-		BgmID: w.BgmSubjectID, TmdbID: w.TmdbID, Mikan: mk, Episodes: []episodeRow{},
+		BgmID: w.BgmSubjectID, TmdbID: w.TmdbID, Mikan: mk, EpisodesTotal: total, Episodes: []episodeRow{},
 	}
 	if w.TitleOverride != "" {
 		out.TitleFromBgm = w.TitleAuto
@@ -207,6 +223,38 @@ func (s *Server) getWork(_ context.Context, c *call, in getWorkIn) (any, error) 
 	}
 	c.count = len(out.Episodes)
 	return out, nil
+}
+
+type watchingRow struct {
+	workRow
+	NextEp   float64 `json:"nextEp,omitempty"`
+	Halfway  bool    `json:"halfway,omitempty"` // nextEp 已经看了一部分
+	Seen     int     `json:"seen"`
+	Ready    int     `json:"ready"`
+	Released int     `json:"released"`
+	Total    int     `json:"total"`
+}
+
+func (s *Server) listWatching(_ context.Context, c *call, _ struct{}) (any, error) {
+	works, err := s.Store.ListWorks(store.WorkFilter{UserID: c.actor.UserID, Collection: store.ColDoing})
+	if err != nil {
+		return nil, err
+	}
+	lights, err := s.Store.Lights(c.actor.UserID, works, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]watchingRow, 0, len(works))
+	for i := range works {
+		l := lights[works[i].ID]
+		n := func(cell byte) int { return strings.Count(l.Cells, string(cell)) }
+		half := n(store.LightPartial)
+		rows = append(rows, watchingRow{workRow: rowOf(&works[i]), NextEp: l.PlayEp, Halfway: half > 0,
+			Seen: n(store.LightSeen), Ready: half + n(store.LightReady), Released: n(store.LightReleased), Total: l.Total})
+	}
+	slices.SortStableFunc(rows, func(a, b watchingRow) int { return cmp.Compare(min(b.Ready, 1), min(a.Ready, 1)) })
+	c.count = len(rows)
+	return map[string]any{"works": rows}, nil
 }
 
 type gapsIn struct {
