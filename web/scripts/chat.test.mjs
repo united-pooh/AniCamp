@@ -33,3 +33,20 @@ test('还没写完的标记和像标签的文字照原文显示', () => {
   assert.deepEqual(plain(parseChatText('```\n半截')), ['code:半截'])
   assert.deepEqual(parseChatText(''), [])
 })
+
+test('站内链接能点，别的地址照原文显示', () => {
+  const line = (text) => parseChatText(text)[0].lines[0]
+  assert.deepEqual(line('先看 [《某番》](/works/36)，再看 **[第 2 集](/episodes/7)**。'), [
+    { text: '先看 ' },
+    { text: '《某番》', to: '/works/36' },
+    { text: '，再看 ' },
+    { text: '第 2 集', to: '/episodes/7' },
+    { text: '。' },
+  ])
+  for (const bad of ['[点我](https://example.com)', '[点我](//example.com/works/1)', '[点我](javascript:alert(1))', '[点我](/settings/1)', '[点我](/works/1/../../logout)']) {
+    assert.ok(line(bad).every((s) => !s.to), bad)
+    assert.equal(line(bad).map((s) => s.text).join(''), bad)
+  }
+  assert.deepEqual(line('先看 [《某番》](/wor'), [{ text: '先看 《某番》' }])
+  assert.deepEqual(line('字幕组 [LoliHouse]'), [{ text: '字幕组 [LoliHouse]' }])
+})

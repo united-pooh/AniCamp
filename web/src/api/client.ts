@@ -40,6 +40,7 @@ import type {
   WorkSources,
 } from './types'
 
+import type { PageRef } from '../lib/ask'
 import { parsePgs } from '../lib/pgs'
 import type { PgsPart } from '../lib/pgs'
 
@@ -117,7 +118,7 @@ export const api = {
   assistantConfig: () => req<AssistantConfig>('/assistant/config'),
   saveAssistantConfig: (form: AssistantForm) => put<AssistantConfig>('/assistant/config', form),
   testAssistant: (form: AssistantForm) => post<{ ok: boolean; error?: string }>('/assistant/test', form),
-  assistantSend: (text: string) => post<{ ok: boolean }>('/assistant/messages', { text }),
+  assistantSend: (text: string, page: PageRef | null) => post<{ ok: boolean }>('/assistant/messages', { text, page }),
   assistantStop: () => post<{ ok: boolean }>('/assistant/stop'),
   assistantNew: () => post<{ ok: boolean }>('/assistant/new'),
   assistantConfirm: (item: number, version: number, apply: boolean) =>

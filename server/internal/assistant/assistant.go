@@ -34,6 +34,7 @@ const (
 // Item 是对话里显示的一条。
 type Item struct {
 	Kind    string   `json:"kind"`           // user、text、tool、changes、note
+	Page    string   `json:"page,omitempty"` // user 时是提问时开着的页面
 	Text    string   `json:"text,omitempty"` // tool 时是工具的中文名；changes 时是出错或要重新核对的原因
 	State   string   `json:"state,omitempty"`
 	Changes []Change `json:"changes,omitempty"`
@@ -70,6 +71,9 @@ type UpdateItem struct {
 	Index int `json:"i"`
 	Item
 }
+
+// Page 是提问时开着的页面：Name 给人看，Info 给模型看。
+type Page struct{ Name, Info string }
 
 var (
 	ErrBusy      = errors.New("还在回答上一条")
@@ -166,7 +170,7 @@ func (s *Service) conv(id string, userID int64) *conv {
 // ---- 页面用的操作 ----
 
 // Send 发一条消息并开始回答；回答在后台跑，页面刷新、关掉都不影响。
-func (s *Service) Send(id string, actor ops.Actor, text string) error {
+func (s *Service) Send(id string, actor ops.Actor, text string, page *Page) error {
 	text = strings.TrimSpace(text)
 	if n := utf8.RuneCountInString(text); n == 0 || n > maxText {
 		return ErrText
@@ -193,10 +197,15 @@ func (s *Service) Send(id string, actor ops.Actor, text string) error {
 	r := &run{cancel: cancel, done: make(chan struct{}), decide: make(chan bool, 1)}
 	c.run = r
 	t := &turn{s: s, c: c, r: r, cfg: cfg, actor: actor, start: len(c.history)}
-	t.history = append(c.history[:len(c.history):len(c.history)], llm.Message{Role: llm.User, Text: text})
+	item, asked := Item{Kind: "user", Text: text}, text
+	if page != nil {
+		item.Page, asked = page.Name, fmt.Sprintf(pageNote, page.Info)+text
+	}
+	t.history = append(c.history[:len(c.history):len(c.history)], llm.Message{Role: llm.User, Text: asked})
 	c.history = t.history
 	c.bump()
-	c.items = append(c.items, Item{Kind: "user", Text: text, rev: c.rev})
+	item.rev = c.rev
+	c.items = append(c.items, item)
 	go t.loop(ctx)
 	return nil
 }

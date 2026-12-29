@@ -1,17 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { RefObject } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UseMutationResult } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { api } from '../api/client'
+import { episodeAsks, episodePageName, otherAsks, pageRef, seriesAsks, workAsks } from '../lib/ask'
+import type { Ask, PageRef } from '../lib/ask'
 import { applyUpdate, parseChatText } from '../lib/chat'
 import type { Chat, ChatItem, ChatState, ChatUpdate, Span } from '../lib/chat'
 import { EXIT, SPRING } from '../lib/motion'
+import { episodeQuery, seriesQuery, workQuery } from '../lib/pageQueries'
+import { AssistantFace } from './AssistantFace'
 import { ChangeRow } from './ChangeLog'
 import { Icon } from './Icon'
 import { useToast } from './Toast'
 
 const RETRY = 3000
+const MODEL_PAGE = '/settings/assistant'
 /** 离底部这么近就算在看最新的，来了新内容继续往下跟 */
 const NEAR = 60
+/** 手机上面板占满屏，要去别的页面得先收起来 */
+const coversPage = () => matchMedia('(max-width: 860px)').matches
 
 /**
  * 面板开着，或者还在回答时，跟服务器保持连接；对话都在服务器上，重新连上会先收到全部内容。
@@ -20,6 +30,7 @@ const NEAR = 60
 function useChat(open: boolean) {
   const qc = useQueryClient()
   const [chat, setChat] = useState<Chat>({ state: 'idle', items: [] })
+  const [loaded, setLoaded] = useState(false)
   const [{ connected, markConnected }] = useState(() => {
     let markConnected = () => {}
     const connected = new Promise<void>((resolve) => (markConnected = resolve))
@@ -35,6 +46,7 @@ function useChat(open: boolean) {
       es.onmessage = (ev) => {
         const u = JSON.parse(ev.data as string) as ChatUpdate
         markConnected()
+        setLoaded(true)
         setChat((cur) => applyUpdate(cur, u))
         const changed = u.items.some((it) => it.kind === 'changes' && (it.state === 'applied' || it.state === 'failed'))
         // 助手改过的标题、系列在各个页面都会显示
@@ -51,11 +63,34 @@ function useChat(open: boolean) {
       clearTimeout(timer)
     }
   }, [active, qc, markConnected])
-  return { chat, connected }
+  return { chat, loaded, connected }
+}
+
+type OpenPage = { ref: PageRef; name: string }
+
+/** 现在开着哪一页、在这一页上值得问什么。用的是页面自己取好的数据，不另外发请求。 */
+function useOpenPage(failed: number): { page: OpenPage | null; asks: Ask[] } {
+  const { pathname } = useLocation()
+  const ref = pageRef(pathname)
+  const id = (kind: PageRef['kind']) => (ref?.kind === kind ? ref.id : 0)
+  const work = useQuery({ ...workQuery(id('work')), enabled: false }).data
+  const episode = useQuery({ ...episodeQuery(id('episode')), enabled: false }).data
+  const series = useQuery({ ...seriesQuery(id('series')), enabled: false }).data
+  if (ref?.kind === 'work' && work) return { page: { ref, name: work.work.titleCn }, asks: workAsks(work) }
+  if (ref?.kind === 'episode' && episode) return { page: { ref, name: episodePageName(episode) }, asks: episodeAsks(episode) }
+  if (ref?.kind === 'series' && series) return { page: { ref, name: series.name }, asks: seriesAsks(series.works.length) }
+  return { page: null, asks: ref ? [] : otherAsks(pathname, failed) }
 }
 
 function Line({ parts }: { parts: Span[] }) {
   return parts.map((s, i) => {
+    if (s.to) {
+      return (
+        <Link key={i} to={s.to}>
+          {s.text}
+        </Link>
+      )
+    }
     if (s.style === 'bold') return <strong key={i}>{s.text}</strong>
     if (s.style === 'code') return <code key={i}>{s.text}</code>
     return <span key={i}>{s.text}</span>
@@ -115,10 +150,15 @@ function Changes({ item, index }: { item: ChatItem; index: number }) {
   )
 }
 
-function Item({ item, index }: { item: ChatItem; index: number }) {
+function Item({ item, index, page }: { item: ChatItem; index: number; page?: string }) {
   switch (item.kind) {
     case 'user':
-      return <p className="assistant__mine">{item.text}</p>
+      return (
+        <div className="assistant__mine">
+          {page && <span className="assistant__about">{page}</span>}
+          <p>{item.text}</p>
+        </div>
+      )
     case 'text':
       return <Answer text={item.text ?? ''} />
     case 'changes':
@@ -135,33 +175,41 @@ function Item({ item, index }: { item: ChatItem; index: number }) {
   }
 }
 
-function Composer({ state, connected }: { state: ChatState; connected: Promise<void> }) {
+type Send = UseMutationResult<{ ok: boolean }, Error, string>
+type Input = RefObject<HTMLTextAreaElement | null>
+
+/** 手机上不自动聚焦，免得键盘一弹出来就挡住对话 */
+const focusInput = (input: Input) => {
+  if (matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true })
+}
+
+type ComposerProps = {
+  input: Input
+  state: ChatState
+  send: Send
+  page: OpenPage | null
+  about: boolean
+  setAbout: (on: boolean) => void
+}
+
+function Composer({ input, state, send, page, about, setAbout }: ComposerProps) {
   const toast = useToast()
   const [text, setText] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
-  const send = useMutation({
-    mutationFn: (message: string) => connected.then(() => api.assistantSend(message)),
-    onSuccess: () => setText(''),
-    onError: (e: Error) => toast.push(e.message, 'error'),
-  })
   const stop = useMutation({ mutationFn: api.assistantStop, onError: (e: Error) => toast.push(e.message, 'error') })
   const submit = () => {
-    if (text.trim() && state !== 'running' && !send.isPending) send.mutate(text)
+    if (text.trim() && state !== 'running' && !send.isPending) send.mutate(text, { onSuccess: () => setText('') })
   }
 
   useLayoutEffect(() => {
     const el = input.current!
     el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight + 2}px`
-  }, [text])
-  // 手机上不自动聚焦，免得键盘一弹出来就挡住对话
-  useEffect(() => {
-    if (matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true })
-  }, [])
+    el.style.height = `${el.scrollHeight}px`
+  }, [text, input])
+  useEffect(() => focusInput(input), [input])
 
   return (
     <form
-      className="assistant__foot"
+      className="askbox"
       onSubmit={(e) => {
         e.preventDefault()
         submit()
@@ -169,12 +217,12 @@ function Composer({ state, connected }: { state: ChatState; connected: Promise<v
     >
       <textarea
         ref={input}
-        className="input assistant__input"
+        className="askbox__input"
         rows={1}
         maxLength={4000}
         value={text}
-        placeholder="输入消息"
-        aria-label="输入消息"
+        placeholder="问问助手"
+        aria-label="问问助手"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // 输入法选字时的回车不能当成发送
@@ -183,28 +231,88 @@ function Composer({ state, connected }: { state: ChatState; connected: Promise<v
           submit()
         }}
       />
-      {state === 'running' ? (
-        <button type="button" className="btn btn--ghost" onClick={() => stop.mutate()} disabled={stop.isPending}>
-          停止
-        </button>
-      ) : (
-        <button type="submit" className="btn btn--ghost" disabled={!text.trim() || send.isPending}>
-          发送
-        </button>
-      )}
+      <div className="askbox__bar">
+        {page && (
+          <button type="button" className="askbox__page" aria-pressed={about} aria-label={`带上这一页：${page.name}`} onClick={() => setAbout(!about)}>
+            {!about && <Icon name="plus" size={13} />}
+            <span>{page.name}</span>
+            {about && <Icon name="close" size={13} />}
+          </button>
+        )}
+        {state === 'running' ? (
+          <button type="button" className="askbox__send" aria-label="停止" onClick={() => stop.mutate()} disabled={stop.isPending}>
+            <Icon name="stop" size={18} />
+          </button>
+        ) : (
+          <button type="submit" className="askbox__send" aria-label="发送" disabled={!text.trim() || send.isPending}>
+            <Icon name="arrow-up" size={18} />
+          </button>
+        )}
+      </div>
     </form>
   )
 }
 
-/** 聊天助手：从右侧滑出，手机上占满屏幕。不挡住页面，可以边看边聊。 */
-export function Assistant({ open, onClose, onState }: { open: boolean; onClose: () => void; onState: (s: ChatState) => void }) {
+function Asks({ asks, busy, onAsk }: { asks: Ask[]; busy: boolean; onAsk: (text: string) => void }) {
+  return (
+    <div className="assistant__blank">
+      <AssistantFace size={64} />
+      <h3 className="assistant__hello">要我做点什么？</h3>
+      <ul className="asks">
+        {asks.map((a) => (
+          <li key={a.label}>
+            <button type="button" className="asks__item" onClick={() => onAsk(a.ask)} disabled={busy}>
+              <Icon name={a.icon} size={18} />
+              {a.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function NoModel({ onLeave }: { onLeave: () => void }) {
+  const here = useLocation().pathname === MODEL_PAGE
+  return (
+    <div className="assistant__blank assistant__blank--setup">
+      <AssistantFace size={64} />
+      <h3 className="assistant__hello">还没接上 AI 模型</h3>
+      {!here && (
+        <Link className="btn btn--primary" to={MODEL_PAGE} onClick={() => coversPage() && onLeave()}>
+          去填写
+        </Link>
+      )}
+    </div>
+  )
+}
+
+type Props = {
+  open: boolean
+  /** 填没填模型；还在取设置时是 undefined */
+  configured: boolean | undefined
+  failedTasks: number
+  onClose: () => void
+  onState: (s: ChatState) => void
+}
+
+/** 聊天助手：从右侧滑出，手机上占满屏幕。不挡住页面，可以边看边聊；知道现在开着哪一页。 */
+export function Assistant({ open, configured, failedTasks, onClose, onState }: Props) {
   const toast = useToast()
-  const { chat, connected } = useChat(open)
+  const { chat, loaded, connected } = useChat(open && !!configured)
+  const { page, asks } = useOpenPage(failedTasks)
+  const key = page && `${page.ref.kind}-${page.ref.id}`
+  // 说了「不带这一页」只管这一页，换一页又带上
+  const [skipped, setSkipped] = useState<string | null>(null)
+  const about = key !== null && skipped !== key
   const list = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
   const follow = useRef(true)
-  const fresh = useMutation({
-    mutationFn: api.assistantNew,
-    onError: (e: Error) => toast.push(e.message, 'error'),
+  const onError = (e: Error) => toast.push(e.message, 'error')
+  const fresh = useMutation({ mutationFn: api.assistantNew, onError })
+  const send = useMutation({
+    mutationFn: (text: string) => connected.then(() => api.assistantSend(text, about && page ? page.ref : null)),
+    onError,
   })
   const last = chat.items[chat.items.length - 1]
   useEffect(() => onState(chat.state), [chat.state, onState])
@@ -213,6 +321,7 @@ export function Assistant({ open, onClose, onState }: { open: boolean; onClose: 
     if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight
   }, [chat, last, open])
 
+  let from: string | undefined
   return (
     <AnimatePresence initial={false}>
       {open && (
@@ -229,35 +338,66 @@ export function Assistant({ open, onClose, onState }: { open: boolean; onClose: 
           }}
         >
           <header className="assistant__head">
+            <AssistantFace size={26} busy={chat.state === 'running'} />
             <h2 className="assistant__title">助手</h2>
-            <button
-              type="button"
-              className="btn btn--subtle btn--sm"
-              onClick={() => fresh.mutate()}
-              disabled={chat.items.length === 0 || fresh.isPending}
-            >
-              新对话
-            </button>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
-              <Icon name="close" />
+            {chat.items.length > 0 && (
+              <button
+                type="button"
+                className="icon-btn"
+                data-tip="新对话"
+                data-tip-side="bottom"
+                aria-label="新对话"
+                onClick={() => {
+                  fresh.mutate()
+                  focusInput(input)
+                }}
+                disabled={fresh.isPending}
+              >
+                <Icon name="chat-plus" size={20} />
+              </button>
+            )}
+            <button type="button" className="icon-btn" data-tip="收起" data-tip-side="bottom" data-tip-align="end" onClick={onClose} aria-label="收起">
+              <Icon name="collapse-right" size={20} />
             </button>
           </header>
-          <div
-            className="assistant__list"
-            ref={list}
-            role="log"
-            aria-label="对话"
-            onScroll={(e) => {
-              const el = e.currentTarget
-              follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR
-            }}
-          >
-            {chat.items.map((it, i) => (
-              <Item key={i} item={it} index={i} />
-            ))}
-            {chat.state === 'running' && last?.kind !== 'text' && <span className="assistant__busy" role="img" aria-label="正在回答" />}
-          </div>
-          <Composer state={chat.state} connected={connected} />
+          {configured === false && <NoModel onLeave={onClose} />}
+          {configured && (
+            <>
+              {loaded && chat.items.length === 0 && (
+                <Asks
+                  asks={asks}
+                  busy={send.isPending}
+                  onAsk={(text) => {
+                    send.mutate(text)
+                    focusInput(input)
+                  }}
+                />
+              )}
+              <div
+                className="assistant__list"
+                ref={list}
+                role="log"
+                aria-label="对话"
+                hidden={chat.items.length === 0}
+                onClick={(e) => {
+                  if ((e.target as Element).closest('a') && coversPage()) onClose()
+                }}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR
+                }}
+              >
+                {chat.items.map((it, i) => {
+                  // 和上一句说的是同一页就不重复写
+                  const changed = it.kind === 'user' && it.page !== from
+                  if (it.kind === 'user') from = it.page
+                  return <Item key={i} item={it} index={i} page={changed ? it.page : undefined} />
+                })}
+                {chat.state === 'running' && last?.kind !== 'text' && <span className="assistant__busy" role="img" aria-label="正在回答" />}
+              </div>
+              <Composer input={input} state={chat.state} send={send} page={page} about={about} setAbout={(on) => setSkipped(on ? null : key)} />
+            </>
+          )}
         </motion.aside>
       )}
     </AnimatePresence>

@@ -1337,14 +1337,130 @@
 .assistant__head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+}
+
+.assistant__head .face {
+  margin-right: var(--space-1);
 }
 
 .assistant__title {
   margin-right: auto;
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+/* 还没聊的时候：都靠下，离输入框近 */
+.assistant__blank {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  overflow-y: auto;
+}
+
+.assistant__blank--setup {
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.assistant__blank > .face {
+  flex: none;
+}
+
+.assistant__hello {
+  margin: 0;
   font-size: var(--text-lg);
   font-weight: 680;
+}
+
+.asks {
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0;
+  list-style: none;
+}
+
+.asks__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-base);
+  text-align: left;
+  transition: background var(--dur) var(--ease);
+}
+
+.asks__item .icon {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.asks__item:hover {
+  background: var(--tint);
+}
+
+.face {
+  display: block;
+  fill: none;
+  overflow: visible;
+}
+
+.face__door {
+  fill: var(--bg);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.face__eyes {
+  fill: var(--text);
+}
+
+.face__eyes ellipse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 5.2s linear infinite;
+}
+
+.face--busy .face__eyes {
+  animation: look 2.4s var(--ease) infinite;
+}
+
+@keyframes blink {
+  0%,
+  95%,
+  100% {
+    transform: none;
+  }
+
+  97.5% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes look {
+  0%,
+  40%,
+  100% {
+    transform: translateX(-1.4px);
+  }
+
+  50%,
+  90% {
+    transform: translateX(1.4px);
+  }
+}
+
+.assistant__list[hidden] {
+  display: none;
 }
 
 .assistant__list {
@@ -1364,6 +1480,21 @@
 .assistant__mine {
   align-self: flex-end;
   max-width: 85%;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-1);
+}
+
+.assistant__about {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant__mine p {
   padding: 9px 14px;
   border-radius: var(--radius-lg);
   background: var(--surface-3);
@@ -1374,6 +1505,19 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.assistant__answer a {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--text-faint);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur) var(--ease);
+}
+
+.assistant__answer a:hover {
+  text-decoration-color: currentColor;
 }
 
 .assistant__answer ul,
@@ -1453,21 +1597,113 @@
   animation: pulse 1.6s var(--ease) infinite;
 }
 
-.assistant__foot {
-  display: flex;
-  align-items: flex-end;
+.askbox {
+  flex: none;
+  display: grid;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
+  margin: 0 var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sheet);
+  background: var(--surface-2);
+  cursor: text;
+  transition: border-color var(--dur) var(--ease);
 }
 
-.assistant__input {
-  flex: 1;
-  min-width: 0;
-  max-height: 160px;
-  padding: 10px 13px;
+.askbox:focus-within {
+  border-color: var(--text-faint);
+}
+
+.askbox__input {
+  width: 100%;
+  min-height: 44px;
+  max-height: 200px;
+  padding: 2px var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
   line-height: 1.45;
   resize: none;
+}
+
+/* 焦点画在整个输入框上 */
+.askbox__input:focus-visible {
+  outline: none;
+}
+
+.askbox__input::placeholder {
+  color: var(--text-faint);
+}
+
+.askbox__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.askbox__page {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--tint-hover);
+  color: var(--text-dim);
+  font-size: var(--text-sm);
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.askbox__page:hover {
+  background: var(--tint-active);
+  color: var(--text);
+}
+
+.askbox__page[aria-pressed='false'] {
+  border-color: var(--line-strong);
+  background: none;
+  color: var(--text-faint);
+}
+
+.askbox__page span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.askbox__page .icon {
+  flex: none;
+}
+
+.askbox__send {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+
+.askbox__send:active:not(:disabled) {
+  transform: scale(var(--scale-press));
+}
+
+.askbox__send:disabled {
+  background: var(--tint-hover);
+  color: var(--text-faint);
 }
 
 @media (min-width: 861px) {
@@ -1476,11 +1712,50 @@
   }
 }
 
+/* 屏幕够宽时页面让出位置，不被面板盖住 */
+@media (min-width: 1280px) {
+  .main {
+    transition: padding-right var(--dur-slow) var(--ease);
+  }
+
+  .shell--chat .main {
+    padding-right: var(--assistant-w);
+  }
+
+  .shell--chat .stage__strip {
+    max-width: 54%;
+  }
+
+  .assistant {
+    border-left-color: var(--line);
+    box-shadow: none;
+  }
+}
+
 @media (max-width: 860px) {
   .assistant {
     left: 0;
     width: auto;
     border-left: 0;
+  }
+
+  .asks__item {
+    min-height: 46px;
+    font-size: var(--text-md);
+  }
+
+  /* 小于 16px 时 iOS 点进输入框会把页面放大 */
+  .askbox__input {
+    font-size: 16px;
+  }
+
+  .askbox__page {
+    height: 34px;
+  }
+
+  .askbox__send {
+    width: 38px;
+    height: 38px;
   }
 }
 

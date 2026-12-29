@@ -31,7 +31,7 @@ const MORE: NavLinkItem[] = [
 
 const OPEN_KEY = 'assistant.open'
 
-/** 助手开没开：刷新、看完视频回来还是原样。没设置模型或不是管理员时没有助手。 */
+/** 助手开没开：刷新、看完视频回来还是原样。只有管理员有助手；⌘J / Ctrl+J 随时开关。 */
 function useAssistant(isAdmin: boolean) {
   const { data } = useQuery({ queryKey: ['assistant'], queryFn: api.assistantConfig, enabled: isAdmin })
   const [open, setOpen] = useState(() => sessionStorage.getItem(OPEN_KEY) === '1')
@@ -48,7 +48,18 @@ function useAssistant(isAdmin: boolean) {
     side.current?.focus({ preventScroll: true })
     tab.current?.focus({ preventScroll: true })
   }, [toggle])
-  return { ready: isAdmin && !!data?.model, open, toggle, close, setState, side, tab, waiting: state === 'waiting' && !open }
+  useEffect(() => {
+    if (!isAdmin) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'j' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      e.preventDefault()
+      if (open) close()
+      else toggle(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isAdmin, open, close, toggle])
+  return { ready: isAdmin, configured: data && !!data.model, open: isAdmin && open, toggle, close, setState, side, tab, waiting: state === 'waiting' && !open }
 }
 
 /** ⌘K / Ctrl+K 随时能开；/ 只在没有输入框占着焦点时开 */
@@ -140,6 +151,7 @@ export function AppShell() {
     queryFn: () => api.tasks(),
     refetchInterval: 3000,
   })
+  const failedCount = (taskData?.tasks ?? []).filter((t) => t.status === 'failed').length
   const activeCount = (taskData?.tasks ?? []).filter(
     (t) => t.status === 'downloading' || t.status === 'waiting',
   ).length
@@ -159,7 +171,7 @@ export function AppShell() {
   const inMore = MORE.some((m) => location.pathname.startsWith(m.to))
 
   return (
-    <div className="shell">
+    <div className={`shell ${assistant.open ? 'shell--chat' : ''}`}>
       <aside className="sidebar" aria-label="主导航">
         <Link className="sidebar__brand" to="/" aria-label="AniCamp">
           <Logo size={38} />
@@ -180,6 +192,7 @@ export function AppShell() {
               type="button"
               className="navitem sidebar__assistant"
               aria-expanded={assistant.open}
+              aria-keyshortcuts="Meta+J Control+J"
               onClick={() => assistant.toggle(!assistant.open)}
             >
               <Icon name="chat" size={22} />
@@ -274,7 +287,15 @@ export function AppShell() {
       </Sheet>
 
       <Finder open={finder.open} onClose={finder.hide} />
-      {assistant.ready && <Assistant open={assistant.open} onClose={assistant.close} onState={assistant.setState} />}
+      {assistant.ready && (
+        <Assistant
+          open={assistant.open}
+          configured={assistant.configured}
+          failedTasks={failedCount}
+          onClose={assistant.close}
+          onState={assistant.setState}
+        />
+      )}
     </div>
   )
 }

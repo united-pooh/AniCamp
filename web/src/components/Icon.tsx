@@ -32,6 +32,17 @@ export type IconName =
   | 'match-case'
   | 'whole-word'
   | 'regex'
+  | 'chat-plus'
+  | 'collapse-right'
+  | 'stop'
+  | 'translate'
+  | 'text'
+  | 'recap'
+  | 'sparkle'
+  | 'moon'
+  | 'link'
+  | 'alert'
+  | 'database'
 
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5',
@@ -72,10 +83,21 @@ const PATHS: Record<IconName, string> = {
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7.5 9a7.5 7.5 0 0 1 15 0',
   series: 'M4 8h11v12H4zM8 8V4h12v12h-5',
   heart: 'M12 20.3 4.6 12.9a4.9 4.9 0 0 1 6.9-6.9l.5.5.5-.5a4.9 4.9 0 0 1 6.9 6.9z',
+  'chat-plus': 'M4 5.5h16v11H11l-4.5 3.5v-3.5H4zM12 8.2v5.6M9.2 11h5.6',
+  'collapse-right': 'M6 6l6 6-6 6M13 6l6 6-6 6',
+  stop: 'M7.5 7.5h9v9h-9z',
+  translate: 'M3 6h9M7.5 3.8V6M10.6 6c-.8 3.7-3.2 6.5-7 8.2M5 9c1.2 2.3 3 4 5.5 5.1M12.5 20.5l4-10 4 10M13.9 17h5.2',
+  text: 'M4 6h16M4 12h16M4 18h10',
+  recap: 'M4.3 14a8 8 0 1 0 1.7-7.4L4 8.7M4 4v4.7h4.7M12 8v4.2l3 1.8',
+  sparkle: 'M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM19 16v4M17 18h4',
+  moon: 'M20 14.2A8.3 8.3 0 0 1 9.8 4 8.3 8.3 0 1 0 20 14.2Z',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  alert: 'M12 4 2.8 20h18.4zM12 10v4.5M12 17.2h.01',
+  database: 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3ZM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3',
   logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3',
 }
 
-const SOLID = new Set<IconName>(['play'])
+const SOLID = new Set<IconName>(['play', 'stop'])
 
 export function Icon({ name, size = 18, filled = SOLID.has(name) }: { name: IconName; size?: number; filled?: boolean }) {
   return (
