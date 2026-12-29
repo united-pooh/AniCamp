@@ -18,7 +18,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
 3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
 4. **动效走 token**：CSS 位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`，按下 `--scale-press`；弹簧等 JS 参数只来自 `web/src/lib/motion.ts`。换页动画由 `<PageStage>` 统一管，**页面里不要再写入场动画**（配对与还原的写法见 `docs/design-system.md` §4）。`prefers-reduced-motion` 下位移降为瞬时。
-5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
+5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/tent/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
 
 ## 常用取值
 

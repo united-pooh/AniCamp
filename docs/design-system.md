@@ -39,8 +39,8 @@
 | 间距 | `--space-1…10` | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 |
 | 字号 | `--text-xs…2xl` | 11.5 → 28 |
 | 动效 | `--dur-fast` `--dur` `--dur-slow` `--dur-image` `--ease` `--scale-hover` | 140 / 200 / 420 / 600ms |
-| 层级 | `--z-rail` `--z-sidebar` `--z-menu` `--z-tabbar` `--z-assistant` `--z-sheet` `--z-toast` `--z-player` `--z-select` | 应用级层；**0–3 留给组件内部叠放** |
-| 布局 | `--sidebar-w` `--gutter` `--rail-gap` | 外壳与栅格 |
+| 层级 | `--z-rail` `--z-sidebar` `--z-tent` `--z-menu` `--z-tabbar` `--z-assistant` `--z-sheet` `--z-toast` `--z-player` `--z-select` | 应用级层；**0–3 留给组件内部叠放** |
+| 布局 | `--sidebar-w` `--gutter` `--tent` `--rail-gap` | 外壳与栅格 |
 
 渐变里的色标是唯一例外：hero / 播放器 / 卡片上的遮罩渐变允许自定义色标，但必须从透明过渡到 `--bg` 或 `--ink`。
 
@@ -71,7 +71,8 @@
 | `Toast` | 一次性反馈 | `info` / `success` / `error`，通过 `useToast().push`；页面上已经显示的结果不再弹一遍 |
 | `PlayerButton` | 播放器里的图标按钮 | 图标居中；`label` 同时是悬浮说明和 `aria-label` |
 | `data-tip` | 只有图标、看不出含义的按钮 | 属性值就是说明文字；`data-tip-side="bottom"`、`data-tip-align="start \| end"` 避免贴边溢出 |
-| `Assistant` | 聊天助手 | ⌘J / Ctrl+J 或侧栏打开；右侧滑出（宽 `--assistant-w`），1280 以上页面让出位置，再窄就盖在上面，手机占满屏；不加遮罩，页面照常能用；Esc 关闭，焦点回到入口。新页面要在这里有建议，改 `lib/ask.ts` |
+| `Assistant` | 聊天助手 | ⌘J / Ctrl+J 或右下角的帐篷打开；右侧滑出（宽 `--assistant-w`），1280 以上页面让出位置，再窄就盖在上面，手机占满屏；不加遮罩，页面照常能用；Esc 关闭，焦点回到帐篷。新页面要在这里有建议，改 `lib/ask.ts` |
+| `AssistantTent` | 右下角的帐篷，助手的入口 | 面板开着时收起。电脑上站在右侧页边里（`--gutter` 按 `--tent` 算出来），滚到哪里都不压内容；手机上往下滑收起、往上滑回来，批量操作时也收起。右下角再加固定的东西，要给它让位 |
 | `AssistantFace` | 助手的样子：帐篷里探出的一双眼睛 | 只给助手用；回答时传 `busy`。眼睛是纸色，不用灯色 |
 | `SubgroupSheet` | 选字幕组 | 偏好置顶 + 「上次使用」chip |
 
@@ -130,7 +131,7 @@
 
 ## 7. 布局与响应式
 
-- 外壳：桌面是 80px 窄栏（首页、媒体库、下载、搜索；底部助手、日志、设置、头像），手机是底部标签栏（首页、媒体库、下载、搜索、更多）。
+- 外壳：桌面是 80px 窄栏（首页、媒体库、下载、搜索；底部日志、设置、头像），右下角是助手的帐篷，手机是底部标签栏（首页、媒体库、下载、搜索、更多）。
 - 首页从上到下：舞台（接着看）→ 提示（有事才出现）→「在追」一部一行 →「放送表」七天。
 - 手机上一屏一列，主按钮撑满宽；触屏不显示 `data-tip`。
 - 页面内容统一 `padding: 0 var(--gutter)`；rail 用 `Rail` 自带的 gutter，不要重复加。
