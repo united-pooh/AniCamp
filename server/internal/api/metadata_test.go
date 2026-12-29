@@ -20,9 +20,11 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/config"
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/logx"
+	"github.com/united-pooh/anicamp/server/internal/mcpserver"
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/ops"
 	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/tasks"
@@ -105,10 +107,14 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { ppl.Close() })
 
 	reg := downloader.NewRegistry(downloader.NewFake([]byte("x"), time.Hour))
+	syncer := catalog.NewSyncer(st, bc, bd, nil)
+	svc := tasks.New(st, reg, func() (string, error) { return dir, nil })
+	cfg := config.Config{DataDir: dir, SessionTTL: time.Hour}
+	op := ops.New(ops.Deps{Store: st, Syncer: syncer, Media: ms, Tasks: svc, BackupDir: cfg.BackupDir()})
 	s := New(Deps{
-		Config: config.Config{DataDir: dir, SessionTTL: time.Hour}, Store: st,
-		Reg: reg, Tasks: tasks.New(st, reg, func() (string, error) { return dir, nil }), Hub: hub, Status: status,
-		Syncer: catalog.NewSyncer(st, bc, bd, nil), Bgm: bc, Media: ms, People: ppl, Logs: logs,
+		Config: cfg, Store: st, Reg: reg, Tasks: svc, Hub: hub, Status: status,
+		Syncer: syncer, Bgm: bc, Media: ms, People: ppl, Logs: logs, Ops: op,
+		MCP:     mcpserver.New(mcpserver.Deps{Store: st, Ops: op}).Handler(),
 		Account: account.New(st, bc, nil, func() string { return "" }),
 	})
 	srv := httptest.NewServer(s.Handler())
@@ -254,7 +260,7 @@ func TestMetadataEndpoint(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("补齐 = %d %s", resp.StatusCode, raw)
 	}
-	var got metadataResp
+	var got ops.MetadataResult
 	_ = json.Unmarshal(raw, &got)
 	if !got.Work || got.Episodes != 1 || got.StillsError == "" {
 		t.Errorf("补齐结果 = %+v（没填 TMDB key 时剧照这步应带说明，其余照常）", got)

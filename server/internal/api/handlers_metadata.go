@@ -49,14 +49,6 @@ type metadataReq struct {
 	Mode string `json:"mode"` // missing = 补齐缺少的；replace = 覆盖所有
 }
 
-type metadataResp struct {
-	Work        bool   `json:"work"`
-	Episodes    int    `json:"episodes"`
-	Stills      int    `json:"stills"`
-	Banner      bool   `json:"banner"`
-	StillsError string `json:"stillsError,omitempty"` // 剧照这一步没成（没填 TMDB key / 没有 TMDB 对应 / 网络），其余部分照常
-}
-
 func parseMode(r *http.Request) (replace bool, err error) {
 	var req metadataReq
 	if err := readJSON(r, &req); err != nil {
@@ -69,45 +61,6 @@ func parseMode(r *http.Request) (replace bool, err error) {
 		return true, nil
 	}
 	return false, errors.New("mode 只能是 missing（补齐缺少的）或 replace（覆盖所有）")
-}
-
-// refreshMetadata 作品级（episodeID = 0）或单集级的「获取元数据」：bgm 的信息 + TMDB 的剧照 / 背景图。
-func (s *Server) refreshMetadata(ctx context.Context, w *store.Work, replace bool, episodeID int64) (metadataResp, error) {
-	var out metadataResp
-	_ = s.syncer.BangumiData().Ensure(ctx) // 取 TMDB / 蜜柑等外部 ID；失败不拦，用缓存的
-	mode := media.StillsMissing
-	if replace {
-		mode = media.StillsReplace
-	}
-	early := *w
-	if bd, ok := s.syncer.BangumiData().Get(w.BgmSubjectID); ok && early.TmdbID == "" {
-		early.TmdbID = bd.TmdbID
-	}
-	applyStills := s.media.PrepareStills(ctx, &early, mode, episodeID) // 和下面的 bgm 请求同时取
-
-	oldCover, oldBanner := w.CoverURL, w.BannerURL
-	mr, err := s.syncer.RefreshMetadata(ctx, w, replace, episodeID)
-	out.Work, out.Episodes = mr.Work, mr.Episodes
-	if err != nil {
-		return out, err
-	}
-	fresh, err := s.st.GetWork(w.ID)
-	if err != nil {
-		return out, err
-	}
-	if replace && episodeID == 0 { // 海报 / 背景图的缓存清掉，下次显示时重新取
-		if fresh.CoverURL != oldCover {
-			s.media.PurgeImage(oldCover)
-		}
-		s.media.PurgeImage(fresh.CoverURL)
-		s.media.PurgeImage(oldBanner)
-	}
-	sr, err := applyStills(fresh)
-	out.Stills, out.Banner = sr.Stills, sr.Banner
-	if err != nil {
-		out.StillsError = err.Error()
-	}
-	return out, nil
 }
 
 func (s *Server) metadataHandler(episodeScope bool) http.HandlerFunc {
@@ -139,7 +92,7 @@ func (s *Server) metadataHandler(episodeScope bool) http.HandlerFunc {
 		note(r, "replace", replace)
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
-		res, err := s.refreshMetadata(ctx, work, replace, episodeID)
+		res, err := s.ops.RefreshMetadata(ctx, work, replace, episodeID)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, err.Error())
 			return

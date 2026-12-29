@@ -105,11 +105,14 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 }
 
 // ConfirmSource 用户在待确认里选定（或手动填）蜜柑番剧 ID。mikanID = 0 表示清除对应。
-func (s *Service) ConfirmSource(workID, mikanID int64) error {
+func (s *Service) ConfirmSource(workID, mikanID int64) error { return Confirm(s.st, workID, mikanID) }
+
+// Confirm 同 ConfirmSource，用传进来的 st，可以放在事务里。
+func Confirm(st *store.Store, workID, mikanID int64) error {
 	if mikanID <= 0 {
-		return s.st.SetWorkSource(workID, 0, "", nil, "")
+		return st.SetWorkSource(workID, 0, "", nil, "")
 	}
-	return s.st.SetWorkSource(workID, mikanID, "ok", nil, "")
+	return st.SetWorkSource(workID, mikanID, "ok", nil, "")
 }
 
 func (s *Service) SearchMikan(ctx context.Context, keyword string) ([]Candidate, error) {

@@ -88,8 +88,8 @@ func (s *Store) ContinueWatching(userID int64, limit int) ([]ContinueItem, error
 		limit = 12
 	}
 	rows, err := s.db.Query(
-		`SELECT p.work_id, w.title_cn, w.cover_url, w.banner_url, w.accent_color,
-		        p.episode_id, e.ep_no, e.type, e.title, p.file_id,
+		`SELECT p.work_id, COALESCE(NULLIF(w.title_override,''), w.title_cn), w.cover_url, w.banner_url, w.accent_color,
+		        p.episode_id, e.ep_no, e.type, COALESCE(NULLIF(e.title_override,''), e.title), p.file_id,
 		        p.position_sec, p.duration_sec, p.finished, p.updated_at
 		 FROM progress p
 		 JOIN works w ON w.id = p.work_id

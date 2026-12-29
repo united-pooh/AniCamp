@@ -406,7 +406,7 @@ func (s *Server) maybeRefreshReleases(w *store.Work) bool {
 	if !last.IsZero() && time.Since(last) < 30*time.Minute {
 		return false
 	}
-	s.refreshAsync(w.ID)
+	s.ops.RefreshReleases(w.ID)
 	return true
 }
 
@@ -444,7 +444,7 @@ func (s *Server) handleSetCollection(w http.ResponseWriter, r *http.Request) {
 	s.account.PushCollection(work, req.Status)
 	if req.Status == store.ColDoing {
 		// 标成在看：立刻去找下载源，首页「有更新 / 等字幕」才有数据。
-		s.refreshAsync(id)
+		s.ops.RefreshReleases(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": req.Status})
 }
@@ -630,18 +630,9 @@ func (s *Server) handleSetMikan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.MikanID > 0 {
-		s.refreshAsync(id)
+		s.ops.RefreshReleases(id)
 	}
 	s.handleWorkSources(w, r)
-}
-
-// refreshAsync 在后台拉一次发布。同一部番同时只跑一个，失败由 source 记一次日志，这里不重复记。
-func (s *Server) refreshAsync(id int64) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		_, _ = s.sources.Refresh(ctx, id)
-	}()
 }
 
 func (s *Server) handleAddRSS(w http.ResponseWriter, r *http.Request) {
@@ -668,7 +659,7 @@ func (s *Server) handleAddRSS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.refreshAsync(id)
+	s.ops.RefreshReleases(id)
 	s.handleWorkSources(w, r)
 }
 

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/united-pooh/anicamp/server/internal/netx"
-	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
 // ---- D28 测试代理 ----
@@ -165,77 +164,29 @@ func (s *Server) handleCatalogSync(w http.ResponseWriter, r *http.Request) {
 // ---- C7 一致性校验：索引 ↔ 文件存在性，重写 manifest ----
 
 func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
-	works, err := s.st.ListWorks(store.WorkFilter{})
+	res, err := s.ops.VerifyFiles()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	type missing struct {
-		FileID      int64  `json:"fileId"`
-		WorkID      int64  `json:"workId"`
-		WorkTitle   string `json:"workTitle"`
-		LogicalName string `json:"logicalName"`
-		Path        string `json:"path"`
-	}
-	miss := []missing{}
-	checked, manifests := 0, 0
-	for _, wk := range works {
-		files, _ := s.st.ListFilesByWork(wk.ID)
-		if len(files) == 0 {
-			continue
-		}
-		dirs := map[string]bool{}
-		for _, f := range files {
-			_, dir, err := s.st.FilePath(f.ID)
-			if err != nil {
-				continue
-			}
-			checked++
-			full := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-			if _, err := os.Stat(full); err != nil {
-				miss = append(miss, missing{f.ID, wk.ID, wk.TitleCN, f.LogicalName, full})
-			}
-			if dir != "" {
-				dirs[dir] = true
-			}
-		}
-		for dir := range dirs {
-			wcopy := wk
-			if err := s.tasks.WriteManifest(&wcopy, dir); err == nil {
-				manifests++
-			}
-		}
-	}
-	note(r, "checked", checked, "missing", len(miss))
-	writeJSON(w, http.StatusOK, map[string]any{"checked": checked, "missing": miss, "manifests": manifests})
+	note(r, "checked", res.Checked, "missing", len(res.Missing))
+	writeJSON(w, http.StatusOK, res)
 }
 
 // ---- G3 备份：DB 快照 + 各作品目录里的 manifest 即完整 ----
 
-func (s *Server) backupDir() string { return filepath.Join(s.cfg.DataDir, "backups") }
-
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	if err := os.MkdirAll(s.backupDir(), 0o755); err != nil {
+	name, size, err := s.ops.SnapshotDB()
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	name := "anicamp-" + time.Now().Format("20060102-150405") + ".db"
-	full := filepath.Join(s.backupDir(), name)
-	if _, err := s.st.DB().Exec(`VACUUM INTO ?`, full); err != nil {
-		writeErr(w, http.StatusInternalServerError, "备份失败："+err.Error())
-		return
-	}
 	note(r, "name", name)
-	info, _ := os.Stat(full)
-	size := int64(0)
-	if info != nil {
-		size = info.Size()
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "size": size})
 }
 
 func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
-	entries, _ := os.ReadDir(s.backupDir())
+	entries, _ := os.ReadDir(s.cfg.BackupDir())
 	type item struct {
 		Name    string `json:"name"`
 		Size    int64  `json:"size"`
@@ -253,7 +204,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 		out = append(out, item{e.Name(), info.Size(), info.ModTime().UTC().Format(time.RFC3339)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
-	writeJSON(w, http.StatusOK, map[string]any{"backups": out, "dir": s.backupDir()})
+	writeJSON(w, http.StatusOK, map[string]any{"backups": out, "dir": s.cfg.BackupDir()})
 }
 
 var reBackupName = regexp.MustCompile(`^anicamp-\d{8}-\d{6}\.db$`)
@@ -264,7 +215,7 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "备份名无效")
 		return
 	}
-	full := filepath.Join(s.backupDir(), name)
+	full := filepath.Join(s.cfg.BackupDir(), name)
 	if _, err := os.Stat(full); err != nil {
 		writeErr(w, http.StatusNotFound, "备份不存在")
 		return
