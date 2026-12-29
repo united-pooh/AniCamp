@@ -383,6 +383,44 @@ func TestRescan(t *testing.T) {
 	}
 }
 
+// 刚改过路径就播放：按新路径找，不能拿旧清单回答。
+func TestFindAfterPathChange(t *testing.T) {
+	var p Places
+	x, dir := newIndex(t, &p)
+	ctx := context.Background()
+	write(t, filepath.Join(dir, "old", "old.ttf"), named("甲", 400, true).sfnt(0))
+	write(t, filepath.Join(dir, "new", "new.ttf"), named("甲", 400, true).sfnt(0))
+	write(t, filepath.Join(dir, "new", "more.ttf"), named("乙", 400, true).sfnt(0))
+	p.Main = filepath.Join(dir, "old")
+	x.Rescan(ctx)
+
+	p.Main = filepath.Join(dir, "new")
+	m := x.Find(ctx, []string{"甲", "乙"}, nil)
+	if got := ids(m.Fonts); !slices.Equal(got, []string{"new.ttf", "more.ttf"}) || len(m.Missing) > 0 {
+		t.Errorf("换路径后找到 %q，缺 %q", got, m.Missing)
+	}
+
+	// 改路径时正好有一次扫描在跑，它扫的还是旧路径：等它完了要再扫一次
+	gate := make(chan struct{})
+	x.runs.DoChan("", func() (any, error) { <-gate; return nil, nil })
+	p.Main = filepath.Join(dir, "old")
+	time.AfterFunc(50*time.Millisecond, func() { close(gate) })
+	if got := ids(x.Find(ctx, []string{"甲"}, nil).Fonts); !slices.Equal(got, []string{"old.ttf"}) {
+		t.Errorf("旧的扫描完了没有再扫：%q", got)
+	}
+
+	// 等到时间了还没扫到新路径：宁可说缺，也不给旧路径的字体
+	gate = make(chan struct{})
+	defer close(gate)
+	x.runs.DoChan("", func() (any, error) { <-gate; return nil, nil })
+	p.Main = filepath.Join(dir, "new")
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if m := x.Find(ctx, []string{"甲"}, nil); len(m.Fonts) > 0 || m.Substitute != nil || len(m.Missing) != 1 {
+		t.Errorf("没扫到新路径时给了旧字体：%+v", m)
+	}
+}
+
 func TestCheckPath(t *testing.T) {
 	dir := t.TempDir()
 	good, bad := write(t, filepath.Join(dir, "a.ttf"), named("甲", 400, true).sfnt(0)), write(t, filepath.Join(dir, "b.ttf"), []byte("x"))

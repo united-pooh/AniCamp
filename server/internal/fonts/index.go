@@ -25,7 +25,7 @@ import (
 
 const (
 	scanReaders = 4                // 同时读几个字体文件；机械盘和 NAS 上再多也不会更快
-	firstWait   = 5 * time.Second  // 还没扫过时，播放最多等这么久
+	firstWait   = 5 * time.Second  // 还没扫过、或刚改过路径时，播放最多等这么久
 	rescanWait  = time.Second      // 缺字体时重新扫描最多等这么久，没扫完的在后台接着扫。字幕缺一两个字体很常见，不能每次都卡住
 	rescanEvery = 30 * time.Second // 刚扫过就不再扫：有的字体就是没有
 )
@@ -147,6 +147,7 @@ func (x *Index) Refresh() {
 	}()
 }
 
+// current 说明清单和设置里的路径对得上；还没扫过、刚改过路径时对不上。
 func (x *Index) current() bool {
 	want := x.wanted(x.places())
 	x.mu.Lock()
@@ -373,17 +374,20 @@ type Match struct {
 
 // Find 按名字找字体。own 是字幕和视频自己带的，最先看。有找不到的就重新扫描一次再找：可能刚放进去。
 func (x *Index) Find(ctx context.Context, names []string, own []Font) Match {
+	if !x.current() {
+		ctx, cancel := context.WithTimeout(ctx, firstWait)
+		defer cancel()
+		for ctx.Err() == nil && !x.current() { // 正在进行的那一次扫的可能还是旧路径
+			x.Rescan(ctx)
+		}
+		return x.find(names, own)
+	}
 	m := x.find(names, own)
 	x.mu.Lock()
 	stale := time.Since(x.scanned) > rescanEvery
-	never := x.scanned.IsZero()
 	x.mu.Unlock()
-	if never || (stale && len(m.Missing) > 0) {
-		wait := rescanWait
-		if never {
-			wait = firstWait
-		}
-		ctx, cancel := context.WithTimeout(ctx, wait)
+	if stale && len(m.Missing) > 0 {
+		ctx, cancel := context.WithTimeout(ctx, rescanWait)
 		defer cancel()
 		x.Rescan(ctx)
 		m = x.find(names, own)
@@ -391,12 +395,25 @@ func (x *Index) Find(ctx context.Context, names []string, own []Font) Match {
 	return m
 }
 
-func (x *Index) find(names []string, own []Font) Match {
+// usable 是和设置对得上的那几处。换了路径还没扫到的不能用：扫完后旧字体的地址就失效了。
+func (x *Index) usable() [sources]source {
+	want := x.wanted(x.places())
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	found := x.found
+	for i := range found {
+		if !slices.Equal(want[i], found[i].roots) {
+			found[i] = source{}
+		}
+	}
+	return found
+}
+
+func (x *Index) find(names []string, own []Font) Match {
+	found := x.usable()
 	m := Match{Missing: []string{}}
 	groups := [][]Font{own}
-	for _, s := range x.found {
+	for _, s := range found {
 		groups = append(groups, s.fonts)
 	}
 	sent := map[string]bool{}
@@ -417,7 +434,7 @@ func (x *Index) find(names []string, own []Font) Match {
 			}
 		}
 	}
-	m.Substitute, m.Name = x.substitute()
+	m.Substitute, m.Name = substitute(found)
 	return m
 }
 
@@ -468,12 +485,12 @@ func equalName(a, b string) bool {
 var commonChinese = []string{"Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Source Han Sans CN", "Microsoft YaHei", "PingFang SC", "WenQuanYi Micro Hei"}
 
 // substitute 挑代替用的字体：备用字体 → 系统字体 → 字体路径。
-func (x *Index) substitute() (*Font, string) {
-	if s := x.found[fromBackup]; s.single && len(s.fonts) > 0 {
+func substitute(found [sources]source) (*Font, string) {
+	if s := found[fromBackup]; s.single && len(s.fonts) > 0 {
 		return &s.fonts[0], s.fonts[0].Faces[0].Names[0]
 	}
 	for _, i := range []int{fromBackup, fromSystem, fromMain} {
-		list := x.found[i].fonts
+		list := found[i].fonts
 		if i != fromBackup {
 			for _, name := range commonChinese {
 				if f, face := regular(list, func(f Face) bool { return f.named(name) }); f != nil {
