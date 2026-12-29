@@ -624,7 +624,8 @@ export function PlayPage() {
     return out
   }, [probe, data, id])
 
-  const activeSub = sub ?? pickDefaultSub(subs)
+  // 换集后选过的那条可能不在了，回到默认；选的是「关闭」就一直关着
+  const activeSub = sub === '' ? sub : (subs.find((s) => s.key === sub)?.key ?? pickDefaultSub(subs))
   const active = subs.find((s) => s.key === activeSub)
   const pgsTrack = active?.pgs
   const styled = Boolean(active?.ass && !plainSubs.includes(`${id}:${activeSub}`))
