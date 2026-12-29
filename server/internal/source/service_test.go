@@ -158,3 +158,54 @@ func TestRefreshDropsMisreadReleases(t *testing.T) {
 		t.Errorf("第 2 集的字幕组 = %v，应只剩下载过的「乙」和真正第 2 集的「丙」", groups)
 	}
 }
+
+// 剧场版的标题里没有集数：正片只有一集时就归到那一集；还在播、暂时只列出第 1 集的番不能这样猜。
+func TestRefreshMatchesMoviesWithoutEpisodeNumbers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>[绿茶字幕组] 某剧场版 / Some Movie [Movie v3][WebRip][1080p][简繁日内封]</title><enclosure url="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/></item>
+<item><title>[H-Enc] 某剧场版！ / Some Movie! (BDRip 1080p HEVC FLAC)</title><enclosure url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"/></item>
+<item><title>[组] 别的番 - 07 [1080p]</title><enclosure url="magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc"/></item>
+</channel></rss>`))
+	}))
+	defer srv.Close()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, netx.NewHub(), netx.NewStatusBoard(), func() string { return "" }, func() []string { return nil })
+	for i, c := range []struct {
+		name string
+		work store.Work
+		want int
+	}{
+		{"剧场版", store.Work{Status: "FINISHED", EpisodesCount: 1}, 2},
+		{"还没下映的剧场版", store.Work{Status: "RELEASING", EpisodesCount: 1}, 2},
+		{"带特典的剧场版", store.Work{Status: "FINISHED", EpisodesCount: 4}, 2},
+		{"刚开播，只列出第 1 集", store.Work{Status: "RELEASING", EpisodesCount: 12}, 0},
+		{"刚开播，总集数未知", store.Work{Status: "RELEASING"}, 0},
+	} {
+		w := c.work
+		w.BgmSubjectID, w.TitleCN = int64(i+1), c.name
+		id, err := st.UpsertWork(&w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = st.SetWorkSource(id, 0, "ok", nil, "")
+		ep, _ := st.UpsertEpisode(&store.Episode{WorkID: id, BgmEpID: int64(100 + i), Type: store.EpMain, Sort: 1, EpNo: 1})
+		_, _ = st.UpsertEpisode(&store.Episode{WorkID: id, BgmEpID: int64(200 + i), Type: store.EpSP, Sort: 1, EpNo: 1})
+		_, _ = st.AddWorkRSS(id, srv.URL+"/feed", false)
+		res, err := svc.Refresh(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byEp, _, err := st.ListReleasesForWork(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(byEp[ep]) != c.want || res.Unmatched != 3-c.want {
+			t.Errorf("%s：对上 %d 条、没对上 %d 条，应为 %d 和 %d", c.name, len(byEp[ep]), res.Unmatched, c.want, 3-c.want)
+		}
+	}
+}

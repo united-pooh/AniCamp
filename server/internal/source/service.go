@@ -237,6 +237,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 	if err != nil {
 		return nil, err
 	}
+	movie := onlyEpisode(w, eps)
 	seen := map[string]bool{}
 	var found []store.Release
 	var unplaced []string // 对不上集数的：以前认错集数存下来的要撤掉
@@ -261,6 +262,8 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			if ep = matchEpisode(eps, p.EpNo); ep == nil && p.EpEnd == 0 {
 				ep = firstMainEpisode(eps)
 			}
+		} else if p.EpNo == 0 {
+			ep = movie
 		} else {
 			ep = matchEpisode(eps, p.EpNo)
 		}
@@ -335,6 +338,25 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		return res, errors.New(errMsg)
 	}
 	return res, nil
+}
+
+// onlyEpisode 是剧场版那唯一的一集，它的发布标题不写集数。
+// 还在播的番可能只是暂时只列出第 1 集，要总集数就是 1 才算。
+func onlyEpisode(w *store.Work, eps []store.Episode) *store.Episode {
+	if w.EpisodesCount != 1 && w.Status != "FINISHED" {
+		return nil
+	}
+	var only *store.Episode
+	for i := range eps {
+		if eps[i].Type != store.EpMain {
+			continue
+		}
+		if only != nil {
+			return nil
+		}
+		only = &eps[i]
+	}
+	return only
 }
 
 func firstMainEpisode(eps []store.Episode) *store.Episode {
