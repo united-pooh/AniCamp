@@ -13,10 +13,18 @@ const RETRY = 3000
 /** 离底部这么近就算在看最新的，来了新内容继续往下跟 */
 const NEAR = 60
 
-/** 面板开着，或者还在回答时，跟服务器保持连接；对话都在服务器上，重新连上会先收到全部内容。 */
+/**
+ * 面板开着，或者还在回答时，跟服务器保持连接；对话都在服务器上，重新连上会先收到全部内容。
+ * 第一次连上时服务器才发对话编号：connected 之前发消息会进到另一段对话里，看不到回答。
+ */
 function useChat(open: boolean) {
   const qc = useQueryClient()
   const [chat, setChat] = useState<Chat>({ state: 'idle', items: [] })
+  const [{ connected, markConnected }] = useState(() => {
+    let markConnected = () => {}
+    const connected = new Promise<void>((resolve) => (markConnected = resolve))
+    return { connected, markConnected }
+  })
   const active = open || chat.state !== 'idle'
   useEffect(() => {
     if (!active) return
@@ -26,6 +34,7 @@ function useChat(open: boolean) {
       es = new EventSource('/api/v1/assistant/stream')
       es.onmessage = (ev) => {
         const u = JSON.parse(ev.data as string) as ChatUpdate
+        markConnected()
         setChat((cur) => applyUpdate(cur, u))
         const changed = u.items.some((it) => it.kind === 'changes' && (it.state === 'applied' || it.state === 'failed'))
         // 助手改过的标题、系列在各个页面都会显示
@@ -41,8 +50,8 @@ function useChat(open: boolean) {
       es.close()
       clearTimeout(timer)
     }
-  }, [active, qc])
-  return chat
+  }, [active, qc, markConnected])
+  return { chat, connected }
 }
 
 function Line({ parts }: { parts: Span[] }) {
@@ -126,12 +135,12 @@ function Item({ item, index }: { item: ChatItem; index: number }) {
   }
 }
 
-function Composer({ state }: { state: ChatState }) {
+function Composer({ state, connected }: { state: ChatState; connected: Promise<void> }) {
   const toast = useToast()
   const [text, setText] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const send = useMutation({
-    mutationFn: api.assistantSend,
+    mutationFn: (message: string) => connected.then(() => api.assistantSend(message)),
     onSuccess: () => setText(''),
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
@@ -190,7 +199,7 @@ function Composer({ state }: { state: ChatState }) {
 /** 聊天助手：从右侧滑出，手机上占满屏幕。不挡住页面，可以边看边聊。 */
 export function Assistant({ open, onClose, onState }: { open: boolean; onClose: () => void; onState: (s: ChatState) => void }) {
   const toast = useToast()
-  const chat = useChat(open)
+  const { chat, connected } = useChat(open)
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const fresh = useMutation({
@@ -248,7 +257,7 @@ export function Assistant({ open, onClose, onState }: { open: boolean; onClose: 
             ))}
             {chat.state === 'running' && last?.kind !== 'text' && <span className="assistant__busy" role="img" aria-label="正在回答" />}
           </div>
-          <Composer state={chat.state} />
+          <Composer state={chat.state} connected={connected} />
         </motion.aside>
       )}
     </AnimatePresence>
