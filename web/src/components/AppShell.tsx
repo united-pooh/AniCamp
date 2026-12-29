@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import { useAuth } from '../lib/auth'
 import type { ChatState } from '../lib/chat'
 import { Assistant } from './Assistant'
+import { AssistantTent } from './AssistantTent'
 import { Finder } from './Finder'
 import { Icon } from './Icon'
 import type { IconName } from './Icon'
@@ -36,30 +37,39 @@ function useAssistant(isAdmin: boolean) {
   const { data } = useQuery({ queryKey: ['assistant'], queryFn: api.assistantConfig, enabled: isAdmin })
   const [open, setOpen] = useState(() => sessionStorage.getItem(OPEN_KEY) === '1')
   const [state, setState] = useState<ChatState>('idle')
+  const [answered, setAnswered] = useState(false)
   const toggle = useCallback((next: boolean) => {
     setOpen(next)
+    setAnswered(false)
     sessionStorage.setItem(OPEN_KEY, next ? '1' : '')
   }, [])
-  const side = useRef<HTMLButtonElement>(null)
-  const tab = useRef<HTMLButtonElement>(null)
-  // 关掉后焦点回到入口；侧栏和标签栏同一时间只显示一个，没显示的那个接不到焦点
-  const close = useCallback(() => {
-    toggle(false)
-    side.current?.focus({ preventScroll: true })
-    tab.current?.focus({ preventScroll: true })
-  }, [toggle])
+  const show = useCallback(() => toggle(true), [toggle])
+  const close = useCallback(() => toggle(false), [toggle])
+  const before = useRef<ChatState>('idle')
+  const onState = useCallback((next: ChatState) => {
+    setState(next)
+    setAnswered(before.current === 'running' && next === 'idle')
+    before.current = next
+  }, [])
+  const tent = useRef<HTMLButtonElement>(null)
+  // 关掉后焦点回到帐篷：帐篷这时才重新出现，所以要等它画出来
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (wasOpen.current && !open) tent.current?.focus({ preventScroll: true })
+    wasOpen.current = open
+  }, [open])
   useEffect(() => {
     if (!isAdmin) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'j' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       e.preventDefault()
-      if (open) close()
-      else toggle(true)
+      toggle(!open)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isAdmin, open, close, toggle])
-  return { ready: isAdmin, configured: data && !!data.model, open: isAdmin && open, toggle, close, setState, side, tab, waiting: state === 'waiting' && !open }
+  }, [isAdmin, open, toggle])
+  const note = state === 'waiting' ? '待确认' : answered ? '有新消息' : null
+  return { ready: isAdmin, configured: data && !!data.model, open: isAdmin && open, busy: state === 'running', note, show, close, onState, tent }
 }
 
 /** ⌘K / Ctrl+K 随时能开；/ 只在没有输入框占着焦点时开 */
@@ -186,20 +196,6 @@ export function AppShell() {
             <span>搜索</span>
           </button>
           <span className="sidebar__gap" />
-          {assistant.ready && (
-            <button
-              ref={assistant.side}
-              type="button"
-              className="navitem sidebar__assistant"
-              aria-expanded={assistant.open}
-              aria-keyshortcuts="Meta+J Control+J"
-              onClick={() => assistant.toggle(!assistant.open)}
-            >
-              <Icon name="chat" size={22} />
-              <span>助手</span>
-              {assistant.waiting && <span className="navitem__badge navitem__badge--dot" role="status" aria-label="待确认" />}
-            </button>
-          )}
           {MORE.map((item) => (
             <NavItem key={item.to} item={item} />
           ))}
@@ -238,7 +234,6 @@ export function AppShell() {
           <span>搜索</span>
         </button>
         <button
-          ref={assistant.tab}
           type="button"
           className={`tabitem ${inMore ? 'tabitem--active' : ''}`}
           aria-haspopup="dialog"
@@ -247,26 +242,12 @@ export function AppShell() {
           {inMore && <span className="tabitem__thumb" data-thumb aria-hidden />}
           <Icon name="more" size={22} />
           <span>更多</span>
-          {assistant.waiting && <span className="tabitem__dot" aria-hidden />}
         </button>
         <ThumbTrail jelly />
       </nav>
 
       <Sheet open={more} onClose={() => setMore(false)} title={user?.username ?? '更多'} centered={false}>
         <div className="morelist">
-          {assistant.ready && (
-            <button
-              type="button"
-              onClick={() => {
-                setMore(false)
-                assistant.toggle(true)
-              }}
-            >
-              <Icon name="chat" size={20} />
-              助手
-              {assistant.waiting && <span className="morelist__note">待确认</span>}
-            </button>
-          )}
           {MORE.map((item) => (
             <Link key={item.to} to={item.to} onClick={() => setMore(false)}>
               <Icon name={item.icon} size={20} />
@@ -288,13 +269,16 @@ export function AppShell() {
 
       <Finder open={finder.open} onClose={finder.hide} />
       {assistant.ready && (
-        <Assistant
-          open={assistant.open}
-          configured={assistant.configured}
-          failedTasks={failedCount}
-          onClose={assistant.close}
-          onState={assistant.setState}
-        />
+        <>
+          <Assistant
+            open={assistant.open}
+            configured={assistant.configured}
+            failedTasks={failedCount}
+            onClose={assistant.close}
+            onState={assistant.onState}
+          />
+          <AssistantTent ref={assistant.tent} show={!assistant.open} busy={assistant.busy} note={assistant.note} onOpen={assistant.show} />
+        </>
       )}
     </div>
   )

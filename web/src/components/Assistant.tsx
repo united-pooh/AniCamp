@@ -11,6 +11,7 @@ import { applyUpdate, parseChatText } from '../lib/chat'
 import type { Chat, ChatItem, ChatState, ChatUpdate, Span } from '../lib/chat'
 import { EXIT, SPRING } from '../lib/motion'
 import { episodeQuery, seriesQuery, workQuery } from '../lib/pageQueries'
+import { isPhone } from '../lib/screen'
 import { AssistantFace } from './AssistantFace'
 import { ChangeRow } from './ChangeLog'
 import { Icon } from './Icon'
@@ -20,8 +21,6 @@ const RETRY = 3000
 const MODEL_PAGE = '/settings/assistant'
 /** 离底部这么近就算在看最新的，来了新内容继续往下跟 */
 const NEAR = 60
-/** 手机上面板占满屏，要去别的页面得先收起来 */
-const coversPage = () => matchMedia('(max-width: 860px)').matches
 
 /**
  * 面板开着，或者还在回答时，跟服务器保持连接；对话都在服务器上，重新连上会先收到全部内容。
@@ -279,7 +278,7 @@ function NoModel({ onLeave }: { onLeave: () => void }) {
       <AssistantFace size={64} />
       <h3 className="assistant__hello">还没接上 AI 模型</h3>
       {!here && (
-        <Link className="btn btn--primary" to={MODEL_PAGE} onClick={() => coversPage() && onLeave()}>
+        <Link className="btn btn--primary" to={MODEL_PAGE} onClick={() => isPhone() && onLeave()}>
           去填写
         </Link>
       )}
@@ -380,7 +379,8 @@ export function Assistant({ open, configured, failedTasks, onClose, onState }: P
                 aria-label="对话"
                 hidden={chat.items.length === 0}
                 onClick={(e) => {
-                  if ((e.target as Element).closest('a') && coversPage()) onClose()
+                  // 手机上面板占满屏，要看别的页面得先收起来
+                  if ((e.target as Element).closest('a') && isPhone()) onClose()
                 }}
                 onScroll={(e) => {
                   const el = e.currentTarget

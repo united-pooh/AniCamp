@@ -128,6 +128,7 @@
   /* ---------- 层级 ---------- */
   --z-rail: 5;
   --z-sidebar: 20;
+  --z-tent: 25; /* 右下角的帐篷：菜单和弹层都盖得住它 */
   --z-menu: 30;
   --z-tabbar: 40;
   --z-assistant: 50;
@@ -140,6 +141,7 @@
   /* ---------- 布局 ---------- */
   --sidebar-w: 80px;
   --assistant-w: 420px;
+  --tent: 52px; /* 右下角帐篷的大小 */
   --gutter: clamp(16px, 3vw, 44px);
   --rail-gap: 16px;
 
@@ -161,4 +163,11 @@
   syntax: '<color>';
   inherits: true;
   initial-value: oklch(0.325 0.023 168);
+}
+
+/* 电脑上页边正好放得下帐篷，滚到哪里都不压内容 */
+@media (min-width: 861px) {
+  :root {
+    --gutter: calc(var(--tent) + var(--space-1));
+  }
 }

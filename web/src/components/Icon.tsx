@@ -4,7 +4,6 @@ export type IconName =
   | 'tasks'
   | 'logs'
   | 'settings'
-  | 'chat'
   | 'play'
   | 'plus'
   | 'check'
@@ -51,7 +50,6 @@ const PATHS: Record<IconName, string> = {
   logs: 'M4 5h16v14H4zM7.5 10l2.5 2-2.5 2M12.5 15h4',
   settings:
     'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5a8 8 0 0 1-.1 1l2 1.6-2 3.4-2.3-.9a8 8 0 0 1-1.7 1l-.4 2.4h-4l-.4-2.4a8 8 0 0 1-1.7-1l-2.3.9-2-3.4 2-1.6a8 8 0 0 1 0-2l-2-1.6 2-3.4 2.3.9a8 8 0 0 1 1.7-1L10.6 1h4l.4 2.4a8 8 0 0 1 1.7 1l2.3-.9 2 3.4-2 1.6c.1.3.1.7.1 1Z',
-  chat: 'M4 5.5h16v11H11l-4.5 3.5v-3.5H4z',
   play: 'M7 4.5v15l12-7.5-12-7.5Z',
   volume: 'M4 9v6h4l5 4V5L8 9H4ZM16.2 9.2a4 4 0 0 1 0 5.6M18.8 6.6a7.6 7.6 0 0 1 0 10.8',
   mute: 'M4 9v6h4l5 4V5L8 9H4Zm16 0-5 6m0-6 5 6',

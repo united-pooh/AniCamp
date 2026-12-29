@@ -127,17 +127,6 @@
   font-weight: 600;
 }
 
-.navitem__badge--dot {
-  min-width: 10px;
-  height: 10px;
-  padding: 0;
-}
-
-.sidebar__assistant[aria-expanded='true'] {
-  color: var(--text);
-  background: var(--tint-hover);
-}
-
 .avatar {
   flex: none;
   width: 36px;
@@ -223,12 +212,6 @@
 
 .morelist .icon {
   color: var(--text-dim);
-}
-
-.morelist__note {
-  margin-left: auto;
-  color: var(--text-dim);
-  font-size: var(--text-sm);
 }
 
 /* ---------- 搜索（components/Finder.tsx） ---------- */
@@ -381,7 +364,8 @@
 
   .main {
     grid-column: 1;
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+    /* 滚到底时，最后一行的按钮不压在帐篷下面 */
+    padding-bottom: calc(var(--tent) + 100px + env(safe-area-inset-bottom));
   }
 
   .tabbar {
@@ -468,6 +452,10 @@
   view-transition-name: assistant;
 }
 
+.tent {
+  view-transition-name: tent;
+}
+
 .toasts {
   view-transition-name: toasts;
 }
@@ -480,6 +468,7 @@
 ::view-transition-old(sidebar):not(:only-child),
 ::view-transition-old(tabbar):not(:only-child),
 ::view-transition-old(assistant):not(:only-child),
+::view-transition-old(tent):not(:only-child),
 ::view-transition-old(toasts):not(:only-child) {
   display: none;
 }
@@ -487,6 +476,7 @@
 ::view-transition-new(sidebar):not(:only-child),
 ::view-transition-new(tabbar):not(:only-child),
 ::view-transition-new(assistant):not(:only-child),
+::view-transition-new(tent):not(:only-child),
 ::view-transition-new(toasts):not(:only-child) {
   animation: none;
 }
@@ -497,6 +487,7 @@
 }
 
 ::view-transition-group(assistant),
+::view-transition-group(tent),
 ::view-transition-group(toasts) {
   z-index: 2;
 }
