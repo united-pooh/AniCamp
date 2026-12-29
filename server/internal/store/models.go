@@ -113,6 +113,9 @@ func (w *Work) Name() string {
 	return fmt.Sprintf("#%d", w.ID)
 }
 
+// Names 是这部番的各种名字，认集数时用来排除番名里自带的数字。改过显示名的，原来的名字也在里面。
+func (w *Work) Names() []string { return []string{w.TitleCN, w.TitleAuto, w.TitleOrig, w.TitleRomaji} }
+
 // SourceCandidate 是「待确认」时给用户挑的蜜柑番剧候选（D25）。
 type SourceCandidate struct {
 	MikanID int64  `json:"mikanId"`

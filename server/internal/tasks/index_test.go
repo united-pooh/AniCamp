@@ -285,3 +285,41 @@ func TestDeleteRefusedWhileOffline(t *testing.T) {
 		t.Errorf("只删任务不碰盘，应当可以：%v", err)
 	}
 }
+
+// 合集里按绝对集数、带版本号写的文件，要落到对的那一集，不能凑成「第 0 集」或截成第 115 集。
+func TestCollectionLandsOnRightEpisodes(t *testing.T) {
+	svc, adapter, st, task := newDone(t)
+	if err := os.MkdirAll(task.SavePath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]float64{
+		"[组] 某番 - 1153 [1080p].mkv": 1153, "[组] 某番 EP1155 [1080p].mkv": 1155, "[组] 某番 [03v2][1080p].mkv": 3,
+	}
+	for name, no := range names {
+		if _, err := st.UpsertEpisode(&store.Episode{WorkID: task.WorkID, BgmEpID: 1000 + int64(no), Type: store.EpMain, Sort: no, EpNo: no}); err != nil {
+			t.Fatal(err)
+		}
+		adapter.files = append(adapter.files, name)
+		if err := os.WriteFile(filepath.Join(task.SavePath, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := st.ListEpisodes(task.WorkID)
+	if _, err := st.DB().Exec(`UPDATE tasks SET is_collection = 1 WHERE id = ?`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := st.ListFilesByWork(task.WorkID)
+	for _, f := range files {
+		ep, err := st.GetEpisode(f.EpisodeID)
+		if err != nil || ep.EpNo != names[filepath.Base(f.Path)] {
+			t.Errorf("%s 落到了 %+v", f.Path, ep)
+		}
+	}
+	after, _ := st.ListEpisodes(task.WorkID)
+	if len(files) != len(names) || len(after) != len(before) {
+		t.Errorf("入库 %d 个，多出 %d 集", len(files), len(after)-len(before))
+	}
+}

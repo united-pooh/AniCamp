@@ -51,20 +51,11 @@ var (
 	}
 
 	tokenSep       = regexp.MustCompile(`[\s\.\-_,\[\]\(\)\{\}【】（）「」『』]+`)
-	extraTokenRe   = regexp.MustCompile(`^(nc(op|ed)|op|ed|pv|cm|iv|menu|preview|trailer|teaser|creditless|opening|ending|logo)\d*$`)
-	spTokenRe      = regexp.MustCompile(`^(sp|ova|oad|special|specials|recap)\d*$`)
+	extraTokenRe   = regexp.MustCompile(`^(nc(op|ed)|op|ed|pv|cm|iv|menu|preview|trailer|teaser|creditless|opening|ending|logo)\d*(v\d)?$`)
+	spTokenRe      = regexp.MustCompile(`^(sp|ova|oad|special|specials|recap)\d*(v\d)?$`)
 	spChineseRe    = regexp.MustCompile(`(特別編|特别篇|総集編|总集篇|番外)`)
 	extraChineseRe = regexp.MustCompile(`(无字幕片头|无字幕片尾|片头|片尾|预告|菜单)`)
-	trailingDigits = regexp.MustCompile(`(\d{1,3}(?:\.\d)?)$`)
-	epPatterns     = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)s\d{1,2}e(\d{1,3}(?:\.\d)?)`),
-		regexp.MustCompile(`(?i)\bep\.?\s*(\d{1,3}(?:\.\d)?)`),
-		regexp.MustCompile(`第\s*(\d{1,3}(?:\.\d)?)\s*[话話集]`),
-		regexp.MustCompile(`-\s*(\d{1,3}(?:\.\d)?)\s*[\[\(]`),
-		regexp.MustCompile(`\[(\d{1,3}(?:\.\d)?)\]`),
-		regexp.MustCompile(`-\s*(\d{1,3}(?:\.\d)?)\s*$`),
-	}
-	resolutionLike = map[string]bool{"480": true, "720": true, "1080": true, "1440": true, "2160": true, "4320": true}
+	trailingDigits = regexp.MustCompile(`(\d{1,3})(?:v\d)?$`)
 )
 
 func tokens(s string) []string {
@@ -98,14 +89,15 @@ func hasIgnoreDir(relPath string) bool {
 
 // Classify 判断一个种子内相对路径的资源角色与集号。
 //
-// 判定顺序（先命中先返回）：忽略 → 附加内容 → 特别篇 → 正片。
-func Classify(relPath string) Classified {
+// 判定顺序（先命中先返回）：忽略 → 附加内容 → 特别篇 → 正片。names 是这部番的各种名字，见 EpisodeNumber。
+func Classify(relPath string, names ...string) Classified {
 	c := Classified{RelPath: relPath, Role: "ignored", Kind: KindOther}
 
 	clean := strings.ReplaceAll(relPath, "\\", "/")
 	base := path.Base(clean)
 	ext := strings.ToLower(path.Ext(base))
 	stem := strings.TrimSuffix(base, path.Ext(base))
+	episodeNo, _ := EpisodeNumber(stem, names...)
 
 	// 1) 忽略：CDs / Scans 目录、音频、图片、文本
 	if hasIgnoreDir(clean) || ignoreExt[ext] {
@@ -116,7 +108,7 @@ func Classify(relPath string) Classified {
 		switch ext {
 		case ".ass", ".ssa", ".srt", ".vtt":
 			c.Role, c.Kind = "sub", KindMain
-			c.EpisodeNo = extractEpisodeNo(stem)
+			c.EpisodeNo = episodeNo
 		}
 		return c
 	}
@@ -144,7 +136,7 @@ func Classify(relPath string) Classified {
 	// 3) 特别篇：SP / OVA / OAD / 特別編
 	if spChineseRe.MatchString(stem) {
 		c.Role, c.Kind = "sp", KindSP
-		c.EpisodeNo = extractEpisodeNo(stem)
+		c.EpisodeNo = episodeNo
 		return c
 	}
 	for i, tk := range tks {
@@ -161,7 +153,7 @@ func Classify(relPath string) Classified {
 
 	// 4) 正片
 	c.Role, c.Kind = "main", KindMain
-	c.EpisodeNo = extractEpisodeNo(stem)
+	c.EpisodeNo = episodeNo
 	return c
 }
 
@@ -220,47 +212,18 @@ func numberAfter(tks []string, from int) float64 {
 		if !pureNumberRe.MatchString(tks[i]) {
 			continue
 		}
-		if n, ok := plausibleEpisode(tks[i]); ok {
+		if n, err := strconv.ParseFloat(tks[i], 64); err == nil && plausibleEpisode(n, false) {
 			return n
 		}
 	}
 	return 0
 }
 
-// extractEpisodeNo 从文件名提取集号；排除分辨率与年份这类假阳性。
-func extractEpisodeNo(stem string) float64 {
-	for _, re := range epPatterns {
-		for _, m := range re.FindAllStringSubmatch(stem, -1) {
-			if n, ok := plausibleEpisode(m[1]); ok {
-				return n
-			}
-		}
-	}
-	return 0
-}
-
-func plausibleEpisode(raw string) (float64, bool) {
-	n, err := strconv.ParseFloat(raw, 64)
-	if err != nil || n <= 0 {
-		return 0, false
-	}
-	if resolutionLike[raw] {
-		return 0, false
-	}
-	if n >= 1900 && n <= 2099 {
-		return 0, false
-	}
-	if n > 999 {
-		return 0, false
-	}
-	return n, true
-}
-
 // ClassifyAll 批量分流；返回结果里 ignored 的条目同样保留，方便调用方核对「文件未被改名、未被删除」。
-func ClassifyAll(paths []string) []Classified {
+func ClassifyAll(paths []string, names ...string) []Classified {
 	out := make([]Classified, 0, len(paths))
 	for _, p := range paths {
-		out = append(out, Classify(p))
+		out = append(out, Classify(p, names...))
 	}
 	return out
 }

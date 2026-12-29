@@ -497,7 +497,7 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 
 	season := archive.SeasonFromTitle(work.TitleRomaji, work.TitleCN, work.TitleOrig)
 	found, missing := 0, 0
-	for _, c := range archive.ClassifyAll(files) {
+	for _, c := range archive.ClassifyAll(files, work.Names()...) {
 		if c.Role == "ignored" {
 			continue // C6：不入库、不展示，文件留在原地
 		}
@@ -583,18 +583,8 @@ func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *
 	if (c.Role == "main" || c.Role == "sub") && !t.IsCollection && t.EpisodeID > 0 {
 		return t.EpisodeID, nil
 	}
-	if epNo > 0 {
-		for _, e := range episodes {
-			if e.Type == wantType && e.EpNo == epNo {
-				return e.ID, nil
-			}
-		}
-		// 合集里的绝对集数按 bgm 的排序号对上
-		for _, e := range episodes {
-			if e.Type == wantType && e.Sort == epNo {
-				return e.ID, nil
-			}
-		}
+	if e := store.MatchEpisode(episodes, wantType, epNo); e != nil {
+		return e.ID, nil
 	}
 	// 章节表里没有：登记一条，UI 仍然按索引展示。
 	title := fmt.Sprintf("第 %s 话", trimFloat(epNo))

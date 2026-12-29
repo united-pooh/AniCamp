@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/united-pooh/anicamp/server/internal/archive"
 	"github.com/united-pooh/anicamp/server/internal/meta"
 )
 
@@ -27,13 +28,6 @@ var (
 	reBracket = regexp.MustCompile(`^\s*[\[【]([^\]】]+)[\]】]`)
 
 	reCollection = regexp.MustCompile(`(?:^|[^\d.])(\d{1,3})[-~～](\d{1,3})(?:[^\d.]|$)`)
-	reEpChinese  = regexp.MustCompile(`第\s*(\d{1,4}(?:\.\d)?)\s*[话話集]`)
-	reEpDash     = regexp.MustCompile(`\s[-–]\s*(\d{1,4}(?:\.\d)?)(?:\s*[vV](\d))?(?:\s|$|[\[(（【])`)
-	reEpBracket  = regexp.MustCompile(`[\[【](\d{1,4}(?:\.\d)?)(?:\s*[vV](\d))?(?:\s*END)?[\]】]`)
-	reEpSxxExx   = regexp.MustCompile(`(?i)S\d{1,2}E(\d{1,4})(?:[vV](\d))?`)
-	reEpTag      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:EP|E|#)\s?(\d{1,4})(?:[vV](\d))?(?:[^a-z0-9]|$)`)
-	reEpLoose    = regexp.MustCompile(`\s(\d{1,3})(?:\s*[vV](\d))?\s*(?:[|｜\[(（【]|$)`)
-	reVersion    = regexp.MustCompile(`(?i)\d[vV](\d)\b`)
 
 	reRes    = regexp.MustCompile(`(?i)(2160|1080|720|480)[pPiI]`)
 	reResWxH = regexp.MustCompile(`(?i)(?:3840|1920|1280|720|854)\s*[x×]\s*(2160|1080|720|480)`)
@@ -100,7 +94,7 @@ func ParseTitle(title string, names ...string) Parsed {
 		p.IsCollection = true
 	}
 	if !p.IsCollection {
-		p.EpNo, p.Version = episodeNumber(rest, names)
+		p.EpNo, p.Version = archive.EpisodeNumber(rest, names...)
 	}
 
 	switch {
@@ -145,45 +139,6 @@ func ParseTitle(title string, names ...string) Parsed {
 	return p
 }
 
-func episodeNumber(s string, names []string) (float64, int) {
-	for _, re := range []*regexp.Regexp{reEpChinese, reEpSxxExx, reEpDash, reEpBracket, reEpTag, reEpLoose} {
-		for _, at := range re.FindAllStringSubmatchIndex(s, -1) {
-			if re == reEpLoose && endsWithName(s[:at[3]], names) {
-				continue
-			}
-			m := make([]string, len(at)/2)
-			for i := range m {
-				if at[2*i] >= 0 {
-					m[i] = s[at[2*i]:at[2*i+1]]
-				}
-			}
-			n, err := strconv.ParseFloat(m[1], 64)
-			if err != nil || !plausibleEpisode(n) {
-				continue
-			}
-			v := 0
-			if len(m) > 2 && m[2] != "" {
-				v, _ = strconv.Atoi(m[2])
-			} else if vm := reVersion.FindStringSubmatch(s); vm != nil {
-				v, _ = strconv.Atoi(vm[1])
-			}
-			return n, v
-		}
-	}
-	return 0, 0
-}
-
-// endsWithName 判断 s 是不是正好停在某个番名上，标点、空格、大小写不同也算。
-func endsWithName(s string, names []string) bool {
-	s = meta.LettersAndDigits(s)
-	for _, name := range names {
-		if name = meta.LettersAndDigits(name); name != "" && strings.HasSuffix(s, name) {
-			return true
-		}
-	}
-	return false
-}
-
 var (
 	reNameBreak = regexp.MustCompile(`[\[\]【】()（）/／|｜★]|\s[-–]\s`)
 	reOnlyDigit = regexp.MustCompile(`^\d*$`)
@@ -206,17 +161,6 @@ func titleNames(title string, names []string) bool {
 		return reLaterSeason.MatchString(name) ||
 			!slices.ContainsFunc(parts, func(p string) bool { return p != "" && reLaterSeason.FindString(p) == p })
 	})
-}
-
-func plausibleEpisode(n float64) bool {
-	if n <= 0 || n >= 2000 {
-		return false
-	}
-	switch n {
-	case 480, 720, 1080, 2160, 264, 265:
-		return false
-	}
-	return true
 }
 
 // LangLabel 把语言代码转成界面上的简短标签。

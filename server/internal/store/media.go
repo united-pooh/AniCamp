@@ -119,6 +119,24 @@ func (s *Store) ListEpisodes(workID int64) ([]Episode, error) {
 	return out, rows.Err()
 }
 
+// MatchEpisode 按集数找到章节：先对这一季的集号，对不上再对跨季的绝对集数（bgm 的排序号）。
+func MatchEpisode(eps []Episode, epType int, n float64) *Episode {
+	if n <= 0 {
+		return nil
+	}
+	for i := range eps {
+		if eps[i].Type == epType && eps[i].EpNo == n {
+			return &eps[i]
+		}
+	}
+	for i := range eps {
+		if eps[i].Type == epType && eps[i].Sort == n {
+			return &eps[i]
+		}
+	}
+	return nil
+}
+
 func (s *Store) GetEpisode(id int64) (*Episode, error) {
 	e, err := scanEpisode(s.db.QueryRow(`SELECT `+episodeColumns+` FROM episodes WHERE id = ?`, id))
 	if err == sqlErrNoRows {
