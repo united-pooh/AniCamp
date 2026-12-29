@@ -546,6 +546,12 @@ export type McpToken = {
   lastUsedAt: string
 }
 
+export type ModelKind = 'openai' | 'anthropic'
+
+/** 助手用的模型；API Key 只能写，读回来只知道有没有 */
+export type AssistantConfig = { kind: ModelKind | ''; baseUrl: string; model: string; hasKey: boolean }
+export type AssistantForm = { kind: ModelKind; baseUrl: string; model: string; apiKey: string }
+
 export type ChangeItem = {
   id: number
   object: string

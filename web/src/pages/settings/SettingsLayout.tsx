@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api } from '../../api/client'
-import type { Settings } from '../../api/types'
+import type { AssistantConfig, AssistantForm, Settings } from '../../api/types'
 import { ThumbTrail } from '../../components/ThumbTrail'
 import { useToast } from '../../components/Toast'
+import { useAuth } from '../../lib/auth'
 import { PAGE_RISE } from '../../lib/motion'
 import type { SettingsCtx } from './context'
 
-/** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 的设置单独存，另外判断。 */
+/** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 和助手的模型单独存，另外判断。 */
 export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] }[] = [
   { key: 'storage', label: '存储与下载', fields: ['archiveRoot', 'downloaders'] },
   { key: 'sources', label: '数据源', fields: ['mikanDomain', 'pollMinutes', 'globalExcludes'] },
@@ -17,9 +18,17 @@ export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] 
   { key: 'network', label: '网络与代理', fields: ['proxy'] },
   { key: 'playback', label: '播放', fields: ['autoSkip'] },
   { key: 'ffmpeg', label: 'FFmpeg', fields: [] },
+  { key: 'assistant', label: '助手', fields: [] },
   { key: 'mcp', label: 'MCP', fields: [] },
   { key: 'maintenance', label: '诊断与维护', fields: [] },
 ]
+
+const modelForm = (c: AssistantConfig): AssistantForm => ({
+  kind: c.kind || 'openai',
+  baseUrl: c.baseUrl,
+  model: c.model,
+  apiKey: '',
+})
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -48,6 +57,10 @@ export function SettingsLayout() {
   // 读这一项要在服务器上跑一次 ffmpeg，打开「FFmpeg」页才读
   const { data: tc } = useQuery({ queryKey: ['transcode'], queryFn: api.transcode, enabled: pathname.endsWith('/ffmpeg') })
   const { form: tcForm, setForm: setTcForm, commit: commitTc } = useDraft(tc?.config)
+  const { user } = useAuth()
+  const { data: model } = useQuery({ queryKey: ['assistant'], queryFn: api.assistantConfig, enabled: user?.isAdmin ?? false })
+  const savedModel = useMemo(() => model && modelForm(model), [model])
+  const { form: mForm, setForm: setMForm, commit: commitModel } = useDraft(savedModel)
 
   const dirtyKeys = new Set(
     form && data ? SECTIONS.filter((s) => s.fields.some((k) => !same(form[k], data[k]))).map((s) => s.key) : [],
@@ -55,9 +68,11 @@ export function SettingsLayout() {
   const formDirty = dirtyKeys.size > 0
   const tcDirty = Boolean(tc && tcForm && !same(tcForm, tc.config))
   if (tcDirty) dirtyKeys.add('ffmpeg')
+  const modelDirty = Boolean(savedModel && mForm && !same(mForm, savedModel))
+  if (modelDirty) dirtyKeys.add('assistant')
   const dirty = dirtyKeys.size > 0
 
-  // 两组设置分开存：哪一组失败就停在哪一组，已经存好的不受影响
+  // 几组设置分开存：哪一组失败就停在哪一组，已经存好的不受影响
   const save = useMutation({
     mutationFn: async () => {
       if (tcDirty && tcForm) {
@@ -65,6 +80,11 @@ export function SettingsLayout() {
         qc.setQueryData(['transcode'], r)
         commitTc(r.config)
         void qc.invalidateQueries({ queryKey: ['probe'] })
+      }
+      if (modelDirty && mForm) {
+        const r = await api.saveAssistantConfig(mForm)
+        qc.setQueryData(['assistant'], r)
+        commitModel(modelForm(r))
       }
       if (formDirty && form) {
         const r = await api.putSettings(form)
@@ -116,10 +136,13 @@ export function SettingsLayout() {
     setDl: (patch) => setForm((f) => (f ? { ...f, downloaders: { ...f.downloaders, ...patch } } : f)),
     transcode: tcForm,
     setTranscode: (patch) => setTcForm((f) => (f ? { ...f, ...patch } : f)),
+    assistant: model && mForm ? { form: mForm, saved: model } : null,
+    setAssistant: (patch) => setMForm((f) => (f ? { ...f, ...patch } : f)),
   }
   const discard = () => {
     setForm(data)
     if (tc) setTcForm(tc.config)
+    if (savedModel) setMForm(savedModel)
   }
   const dirtyLabels = SECTIONS.filter((s) => dirtyKeys.has(s.key)).map((s) => s.label)
 

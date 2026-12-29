@@ -15,6 +15,7 @@ import { PersonPage } from './pages/PersonPage'
 import { play } from './pages/play'
 import { SeriesPage } from './pages/SeriesPage'
 import { AccountsPage } from './pages/settings/AccountsPage'
+import { AssistantPage } from './pages/settings/AssistantPage'
 import { EpisodePage } from './pages/EpisodePage'
 import { LogsPage } from './pages/LogsPage'
 import { FFmpegPage } from './pages/settings/FFmpegPage'
@@ -118,6 +119,7 @@ export default function App() {
                         <Route path="network" element={<NetworkPage />} />
                         <Route path="playback" element={<PlaybackPage />} />
                         <Route path="ffmpeg" element={<FFmpegPage />} />
+                        <Route path="assistant" element={<AssistantPage />} />
                         <Route path="mcp" element={<McpPage />} />
                         <Route path="logs" element={<Navigate to="/logs" replace />} />
                         <Route path="maintenance" element={<MaintenancePage />} />

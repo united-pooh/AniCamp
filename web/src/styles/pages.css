@@ -48,6 +48,11 @@
   gap: 14px;
 }
 
+/* 四项排成两行两列，不让最后一项单独掉到第二行 */
+.formgrid--pair {
+  grid-template-columns: repeat(auto-fit, minmax(max(220px, 40%), 1fr));
+}
+
 /* ---------- 海报叠放（作品页 hero 共用） ---------- */
 /* 没有横幅时：竖版封面模糊铺底 + 右侧立一张清晰封面 */
 .hero__poster {
@@ -1706,6 +1711,12 @@ body:has(.settings__save) .toasts {
   }
 }
 
+.modelcard__result {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* 设置 → FFmpeg：左边是格式 / 画质，右边是它的规则 / 码率 */
 .tcrules td:last-child {
   width: 260px;
@@ -2837,6 +2848,7 @@ body:has(.bulkbar) .toasts {
 }
 
 .change__list {
+  container-type: inline-size;
   margin: var(--space-2) 0 0;
   padding: 0;
   list-style: none;
@@ -2861,6 +2873,10 @@ body:has(.bulkbar) .toasts {
 
 .change__object {
   margin-right: var(--space-2);
+}
+
+.change__field {
+  display: inline-block;
 }
 
 .change__before {
@@ -2904,7 +2920,7 @@ body:has(.bulkbar) .toasts {
   padding: 5px 14px;
 }
 
-@media (max-width: 860px) {
+@container (max-width: 640px) {
   .change__row {
     grid-template-columns: minmax(0, 1fr) auto;
   }

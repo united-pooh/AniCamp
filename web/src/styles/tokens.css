@@ -113,6 +113,7 @@
   --z-sidebar: 20;
   --z-menu: 30;
   --z-tabbar: 40;
+  --z-assistant: 50;
   --z-sheet: 60;
   --z-toast: 80;
   --z-player: 100;
@@ -120,6 +121,7 @@
 
   /* ---------- 布局 ---------- */
   --sidebar-w: 232px;
+  --assistant-w: 420px;
   --gutter: clamp(20px, 3.2vw, 48px);
   --rail-gap: 16px;
 
