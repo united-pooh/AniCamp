@@ -536,6 +536,40 @@ export type LogEntry = {
   attrs: { k: string; v: string }[]
 }
 
+/** MCP 的访问令牌；原文只在新建时返回一次 */
+export type McpToken = {
+  id: number
+  name: string
+  tail: string
+  canWrite: boolean
+  createdAt: string
+  lastUsedAt: string
+}
+
+export type ChangeItem = {
+  id: number
+  object: string
+  field: string
+  before: string
+  after: string
+  undoneAt: string
+}
+
+/** 一次修改或维护操作 */
+export type ChangeRecord = {
+  id: number
+  at: string
+  source: string
+  model: string
+  prompt: string
+  reason: string
+  tool: string
+  status: 'running' | 'done' | 'failed'
+  result: string
+  error: string
+  changes: ChangeItem[]
+}
+
 export type MetadataMode = 'missing' | 'replace'
 
 export type MetadataResult = {

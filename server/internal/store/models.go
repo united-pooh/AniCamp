@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
 
 // 章节类型沿用 bgm 语义（EpType）：0 本篇 / 1 特别篇 / 2 OP / 3 ED / 4 PV。
 const (
@@ -96,6 +100,16 @@ type Work struct {
 	Favorite   bool   `json:"favorite"`
 }
 
+// Name 是日志和记录里用的作品名。
+func (w *Work) Name() string {
+	for _, n := range []string{w.TitleCN, w.TitleOrig} {
+		if n != "" {
+			return n
+		}
+	}
+	return fmt.Sprintf("#%d", w.ID)
+}
+
 // SourceCandidate 是「待确认」时给用户挑的蜜柑番剧候选（D25）。
 type SourceCandidate struct {
 	MikanID int64  `json:"mikanId"`
@@ -151,6 +165,24 @@ type Episode struct {
 	AirAt       string  `json:"airAt"`       // 精确放送时刻 RFC3339（AniList），空串 = 只有日期
 	StillURL    string  `json:"stillUrl"`    // TMDB 剧照原图地址（D22）
 	StillCustom int64   `json:"stillCustom"` // 用户上传的剧照版本号，0 = 没有
+}
+
+// EpisodeName 是界面和日志里对一集的叫法。
+func EpisodeName(typ int, no float64) string {
+	n := strconv.FormatFloat(no, 'f', -1, 64)
+	switch typ {
+	case EpMain:
+		return "第 " + n + " 集"
+	case EpSP:
+		return "SP " + n
+	case EpOP:
+		return "OP " + n
+	case EpED:
+		return "ED " + n
+	case EpPV:
+		return "PV " + n
+	}
+	return "其他 " + n
 }
 
 type Release struct {

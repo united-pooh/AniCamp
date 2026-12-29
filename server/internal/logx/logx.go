@@ -22,6 +22,9 @@ import (
 
 const fileName = "anicamp.log"
 
+// OpMod 是操作日志的模块名：网页和 MCP 做的每个改动都记在它下面，日志页的「只看操作」按它筛选。
+const OpMod = "action"
+
 type Attr struct {
 	K string `json:"k"`
 	V string `json:"v"`

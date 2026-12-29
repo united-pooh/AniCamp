@@ -1627,6 +1627,85 @@ body:has(.settings__save) .toasts {
   margin-top: var(--space-3);
 }
 
+/* 设置 → MCP */
+.copyrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.copyrow__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.copybox {
+  position: fixed;
+  opacity: 0;
+}
+
+.tokens {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.tokens__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.tokens__name {
+  overflow-wrap: anywhere;
+}
+
+.tokens__acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.tokens__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.tokens__form .select {
+  width: 100%;
+}
+
+.tokens__new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 520px) {
+  .tokens__form {
+    grid-template-columns: minmax(0, 1fr) 120px;
+  }
+
+  .tokens__form .btn {
+    grid-column: 1 / -1;
+  }
+}
+
 /* 设置 → FFmpeg：左边是格式 / 画质，右边是它的规则 / 码率 */
 .tcrules td:last-child {
   width: 260px;
@@ -2713,6 +2792,133 @@ body:has(.bulkbar) .toasts {
 
 .logline__k {
   color: var(--text-faint);
+}
+
+/* 修改记录（components/ChangeLog.tsx） */
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.change {
+  padding: var(--space-4) var(--space-5);
+}
+
+.change__skeleton {
+  height: 200px;
+}
+
+.change__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.change__all {
+  margin-left: auto;
+}
+
+.change__failed {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.change__reason {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.change__note {
+  overflow-wrap: anywhere;
+}
+
+.change__list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change__row {
+  display: grid;
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.change__what,
+.change__diff {
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+
+.change__object {
+  margin-right: var(--space-2);
+}
+
+.change__before {
+  color: var(--text-faint);
+}
+
+.change__arrow {
+  display: inline-block;
+  margin: 0 var(--space-1);
+  color: var(--text-faint);
+  vertical-align: -2px;
+}
+
+/* 长文字上下排，旧的和新的各自收起 */
+.change__diff--long > span {
+  display: block;
+  white-space: pre-line;
+}
+
+.change__diff--long > .clamp-2 {
+  display: -webkit-box;
+  white-space: normal;
+}
+
+.change__diff--long > .change__arrow {
+  margin: 0;
+}
+
+.change__row--undone .change__what,
+.change__row--undone .change__diff {
+  opacity: 0.5;
+}
+
+.change__acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.change__done {
+  padding: 5px 14px;
+}
+
+@media (max-width: 860px) {
+  .change__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .change__diff {
+    grid-column: 1;
+    padding-top: 0;
+  }
+
+  .change__acts {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+  }
 }
 
 /* ---------- 剧集详情页 ---------- */

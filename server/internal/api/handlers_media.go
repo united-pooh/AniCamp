@@ -534,7 +534,7 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 	}
 	season := archive.SeasonFromTitle(work.TitleCN, work.TitleOrig)
 	logical := archive.LogicalName(work.TitleCN, season, kind, ep.EpNo)
-	note(r, "into", epName(ep.Type, ep.EpNo))
+	note(r, "into", store.EpisodeName(ep.Type, ep.EpNo))
 	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

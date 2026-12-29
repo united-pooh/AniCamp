@@ -31,6 +31,8 @@ func Load() Config {
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "anicamp.db") }
 
+func (c Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") }
+
 func (c Config) EnsureDataDir() error { return os.MkdirAll(c.DataDir, 0o755) }
 
 func env(key, def string) string {

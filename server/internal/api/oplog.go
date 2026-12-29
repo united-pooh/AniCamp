@@ -13,8 +13,7 @@ import (
 )
 
 // 操作日志：用户在页面上做的每个改动记一条，成功记 INFO，失败记 WARN 并带原因。
-// 日志页的「只看操作」按这个模块名筛选。
-const opMod = "action"
+const opMod = logx.OpMod
 
 const opKey ctxKey = "op"
 
@@ -118,7 +117,7 @@ func (s *Server) workName(id int64) string {
 	if err != nil {
 		return fmt.Sprintf("#%d", id)
 	}
-	return firstNonEmpty(w.TitleCN, w.TitleOrig, fmt.Sprintf("#%d", id))
+	return w.Name()
 }
 
 func (s *Server) workNames(ids []int64) string {
@@ -137,30 +136,13 @@ func (s *Server) seriesName(id int64) string {
 	return sr.Name
 }
 
-func epName(typ int, no float64) string {
-	n := strconv.FormatFloat(no, 'f', -1, 64)
-	switch typ {
-	case store.EpMain:
-		return "第 " + n + " 集"
-	case store.EpSP:
-		return "SP " + n
-	case store.EpOP:
-		return "OP " + n
-	case store.EpED:
-		return "ED " + n
-	case store.EpPV:
-		return "PV " + n
-	}
-	return "其他 " + n
-}
-
 // episodeAttrs 是「哪部番的哪一集」。
 func (s *Server) episodeAttrs(id int64) []any {
 	ep, err := s.st.GetEpisode(id)
 	if err != nil {
 		return []any{"ep", fmt.Sprintf("#%d", id)}
 	}
-	return []any{"work", s.workName(ep.WorkID), "ep", epName(ep.Type, ep.EpNo)}
+	return []any{"work", s.workName(ep.WorkID), "ep", store.EpisodeName(ep.Type, ep.EpNo)}
 }
 
 func (s *Server) fileAttrs(id int64) []any {
@@ -175,7 +157,7 @@ func (s *Server) fileAttrs(id int64) []any {
 }
 
 func taskAttrs(t *store.Task) []any {
-	return []any{"work", t.WorkTitle, "ep", epName(t.EpisodeType, t.EpisodeNo), "taskId", t.ID}
+	return []any{"work", t.WorkTitle, "ep", store.EpisodeName(t.EpisodeType, t.EpisodeNo), "taskId", t.ID}
 }
 
 func onOff(v bool) string {

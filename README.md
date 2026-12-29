@@ -56,7 +56,7 @@ cd web && npm install && npm run build
 环境变量：`ANICAMP_DATA`、`ANICAMP_LISTEN`、`ANICAMP_WEB`、`ANICAMP_SESSION_HOURS`、`ANICAMP_FFMPEG_DIR`、`ANICAMP_LOG_LEVEL`（`debug` / `info` / `warn` / `error`，默认 `info`）、`ANICAMP_LOG_COLOR`（设成 `always` 让 `docker logs` 也带颜色）。
 
 日志：终端彩色输出；同时写进数据目录的 `logs/anicamp.log`（单个文件 10MB 滚动，保留 5 个、30 天）；「日志」页可实时查看并导出日志文件。写入前会去掉密码、token 和密钥。
-在页面上做的每个改动（收藏状态、下载、设置、播放……）都会记一条 `mod=action`，成功失败都记；日志页点「只看操作」筛出来。
+在页面上做的每个改动（收藏状态、下载、设置、播放……）都会记一条 `mod=action`，成功失败都记；日志页点「只看操作」筛出来。AI 通过 MCP 做的改动也在里面，带 `via=<令牌名>`；它的查询记在 `mod=mcp`。
 
 查慢在哪里：启动时设 `ANICAMP_TRACE=<文件>`，每个请求、查询、外网访问、ffmpeg 步骤的起止时间会写进这个文件（只记路由，不记查询参数和密钥；平时不要开）。然后在 `server/` 下：
 
@@ -70,6 +70,25 @@ go run ./cmd/tracereport -swimlane lanes.html -flow 首页 trace.jsonl  # 画成
 备份：「设置 → 诊断与维护 → 备份数据库」，文件在数据目录的 `backups/`。恢复时停掉 AniCamp，用备份文件替换 `anicamp.db` 再启动。
 人物数据在 `people.db`，不进备份，丢了重新导入即可。
 国内网络拉 Go 依赖请用 `GOPROXY=https://goproxy.cn,direct`。
+
+### 让 AI 维护媒体库（MCP）
+
+AniCamp 自带 MCP 服务器，地址是 `http://<主机>:<端口>/mcp`。在「设置 → MCP」新建访问令牌：「只读」只能查，「可修改」还能改标题、简介、蜜柑对应、所属系列，以及补齐元数据、检查丢失的文件、备份数据库。没有删除类的工具。
+
+paw 在 `~/.paw/mcp.toml` 里加一段，令牌放环境变量，不要写进文件：
+
+```toml
+[mcp_servers.anicamp]
+url = "http://<主机>:<端口>/mcp"
+headers = { Authorization = "Bearer ${ANICAMP_MCP_TOKEN}" }
+```
+
+别的客户端同理：Streamable HTTP，请求头带 `Authorization: Bearer <令牌>`。AniCamp 没开时，paw 里这个服务器会显示连不上。
+
+- 改过的标题和简介单独存，以后从 bgm 同步不会冲掉。
+- 每次修改都写进日志（「只看操作」里能看到），并留在「日志 → 修改记录」，可以撤销一项或整次；后来又改过的不会硬撤，会告诉你。
+- 密码、token、API key、RSS 地址、种子链接和文件路径都不会出现在工具结果里。
+- 令牌走的是 http 明文，只在自己的局域网里用；要放到外网，先在前面加 https。
 
 ## 文档
 

@@ -6,7 +6,8 @@ import (
 
 // ---- 章节（B4）----
 
-const episodeColumns = `id, work_id, type, sort, ep_no, title, summary, duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url, still_custom`
+const episodeColumns = `id, work_id, type, sort, ep_no, COALESCE(NULLIF(title_override,''), title), COALESCE(NULLIF(summary_override,''), summary),
+ duration_sec, air_date, bgm_ep_id, title_orig, air_at, still_url, still_custom`
 
 func scanEpisode(sc rowScanner) (*Episode, error) {
 	var e Episode

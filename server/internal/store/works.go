@@ -23,7 +23,7 @@ type WorkFilter struct {
 const workColumns = `w.id, COALESCE(w.series_id,0), COALESCE(s.name,''), w.sort_order,
  w.bgm_subject_id, w.anilist_id, w.title_cn, w.title_orig, w.title_romaji,
  w.cover_url, w.banner_url, w.cover_custom, w.banner_custom, w.accent_color, w.year, w.season, w.air_date, w.weekday, w.air_time,
- w.episodes_count, w.summary, w.tags, w.rating, w.popularity,
+ w.episodes_count, COALESCE(NULLIF(w.summary_override,''), w.summary), w.tags, w.rating, w.popularity,
  w.studio, w.format, w.status, w.subgroup_pref,
  w.title_override, w.mikan_id, w.tmdb_id, w.mal_id, w.air_end, w.auto_download, w.exclude_json,
  w.source_state, w.source_candidates, w.source_error, w.releases_at, w.synced_at, w.episodes_at,
@@ -467,6 +467,12 @@ func (s *Store) CreateSeries(name string) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// RestoreSeries 按原编号重建已经删掉的系列；还在的不动。
+func (s *Store) RestoreSeries(id int64, name string) error {
+	_, err := s.db.Exec(`INSERT INTO series (id, name, created_at) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING`, id, name, now())
+	return err
 }
 
 func (s *Store) RenameSeries(id int64, name string) error {

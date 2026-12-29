@@ -28,13 +28,17 @@ func TestRedactScrubsSecrets(t *testing.T) {
 		`proxy http://user:p%40ss@host.docker.internal:7890 failed`:            "user:***@host.docker.internal",
 		`Authorization: Bearer abc.def.ghi`:                                    "Bearer ***",
 		`login token=xyz password=hunter2 ok`:                                  "token=***",
+		`https://pt.example/rss?passkey=pk12345&cat=1`:                         "passkey=***&cat=1",
+		`{"password":"hunter2","ok":true}`:                                     `"password":"***","ok":true`,
+		`https://pt.example/rss?rsskey=pk12345`:                                "rsskey=***",
+		`https://pt.example/rss?authkey=pk12345&torrent_pass=pk12345`:          "authkey=***&torrent_pass=***",
 	}
 	for in, want := range cases {
 		got := Redact(in)
 		if !strings.Contains(got, want) {
 			t.Errorf("Redact(%q) = %q，应含 %q", in, got, want)
 		}
-		for _, leak := range []string{"abcd1234", "p%40ss", "abc.def.ghi", "xyz", "hunter2"} {
+		for _, leak := range []string{"abcd1234", "p%40ss", "abc.def.ghi", "xyz", "hunter2", "pk12345"} {
 			if strings.Contains(got, leak) {
 				t.Errorf("Redact(%q) 仍泄露 %q：%q", in, leak, got)
 			}
@@ -42,6 +46,15 @@ func TestRedactScrubsSecrets(t *testing.T) {
 	}
 	if got := Redact("元数据同步完成：114 部放送中作品"); got != "元数据同步完成：114 部放送中作品" {
 		t.Errorf("正常文本被改动：%q", got)
+	}
+}
+
+// 种子和 RSS 链接的路径里也可能带个人密钥，对外的报错只留域名。
+func TestRedactLinks(t *testing.T) {
+	got := RedactLinks(`Get "https://pt.example/rss/pk12345/feed?x=1": 超时；magnet:?xt=urn:btih:pk12345&tr=y 打不开，见 https://pt.example；https://pt.example/pk12345：HTTP 404`)
+	want := `Get "https://pt.example/…": 超时；magnet:… 打不开，见 https://pt.example；https://pt.example/…：HTTP 404`
+	if got != want {
+		t.Errorf("得到 %q，应为 %q", got, want)
 	}
 }
 

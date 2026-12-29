@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/trace"
 )
@@ -40,8 +41,24 @@ func (f *fetcher) get(ctx context.Context, sourceName, rawURL string, limit int6
 	return f.getUntil(ctx, sourceName, rawURL, limit, "")
 }
 
+// linkError 的文字里链接只留域名，底下的错误仍能用 errors.Is 认出来。
+type linkError struct{ error }
+
+func (e linkError) Error() string { return logx.RedactLinks(e.error.Error()) }
+func (e linkError) Unwrap() error { return e.error }
+
 // getUntil 跟 get 一样，但读到 stop 出现就断开，不把整页传完（stop 为空时读到 limit 为止）。
+// 自定义 RSS 和种子的地址里可能有个人密钥，报错里不带出来；蜜柑的都是公开页面，照原样报。
 func (f *fetcher) getUntil(ctx context.Context, sourceName, rawURL string, limit int64, stop string) ([]byte, error) {
+	raw, err := f.fetch(ctx, rawURL, limit, stop)
+	if err != nil && sourceName != MikanSourceName {
+		err = linkError{err}
+	}
+	f.status.Report(sourceName, f.hub.Proxy().Enabled(), err)
+	return raw, err
+}
+
+func (f *fetcher) fetch(ctx context.Context, rawURL string, limit int64, stop string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -49,7 +66,6 @@ func (f *fetcher) getUntil(ctx context.Context, sourceName, rawURL string, limit
 	req.Header.Set("User-Agent", "AniCamp/0.3 (self-hosted anime hub)")
 	resp, err := f.hub.Do(req)
 	if err != nil {
-		f.status.Report(sourceName, f.hub.Proxy().Enabled(), err)
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -60,15 +76,11 @@ func (f *fetcher) getUntil(ctx context.Context, sourceName, rawURL string, limit
 		raw, err = readUntil(resp.Body, limit, []byte(stop))
 	}
 	if err != nil {
-		f.status.Report(sourceName, f.hub.Proxy().Enabled(), err)
 		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		err := fmt.Errorf("%s：HTTP %d", rawURL, resp.StatusCode)
-		f.status.Report(sourceName, f.hub.Proxy().Enabled(), err)
-		return nil, err
+		return nil, fmt.Errorf("%s：HTTP %d", rawURL, resp.StatusCode)
 	}
-	f.status.Report(sourceName, f.hub.Proxy().Enabled(), nil)
 	return raw, nil
 }
 

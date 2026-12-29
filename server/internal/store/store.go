@@ -216,6 +216,53 @@ var migrations = [][]string{
 		 )`,
 		`CREATE INDEX IF NOT EXISTS idx_skip_compares_b ON skip_compares(file_b)`,
 	},
+	// MCP：改过的标题和简介单独存（同步不会冲掉），修改记录和访问令牌。
+	// 记录不设外键：作品删了，改过什么仍然要查得到。
+	{
+		`ALTER TABLE works ADD COLUMN summary_override TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE episodes ADD COLUMN title_override TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE episodes ADD COLUMN summary_override TEXT NOT NULL DEFAULT ''`,
+		`CREATE TABLE mcp_calls (
+		   id       INTEGER PRIMARY KEY AUTOINCREMENT,
+		   at       TEXT NOT NULL,
+		   user_id  INTEGER NOT NULL,
+		   username TEXT NOT NULL,
+		   source   TEXT NOT NULL,
+		   model    TEXT NOT NULL DEFAULT '',
+		   prompt   TEXT NOT NULL DEFAULT '',
+		   reason   TEXT NOT NULL DEFAULT '',
+		   tool     TEXT NOT NULL,
+		   args     TEXT NOT NULL DEFAULT '',
+		   status   TEXT NOT NULL,
+		   result   TEXT NOT NULL DEFAULT '',
+		   error    TEXT NOT NULL DEFAULT ''
+		 )`,
+		`CREATE TABLE mcp_changes (
+		   id        INTEGER PRIMARY KEY AUTOINCREMENT,
+		   call_id   INTEGER NOT NULL,
+		   kind      TEXT NOT NULL,
+		   object_id INTEGER NOT NULL,
+		   object    TEXT NOT NULL,
+		   field     TEXT NOT NULL,
+		   before    TEXT NOT NULL,
+		   after     TEXT NOT NULL,
+		   restore   TEXT NOT NULL,
+		   applied   TEXT NOT NULL,
+		   undone_at TEXT NOT NULL DEFAULT '',
+		   undone_by TEXT NOT NULL DEFAULT ''
+		 )`,
+		`CREATE INDEX idx_mcp_changes_call ON mcp_changes(call_id)`,
+		`CREATE TABLE mcp_tokens (
+		   id           INTEGER PRIMARY KEY AUTOINCREMENT,
+		   user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		   name         TEXT NOT NULL,
+		   hash         TEXT NOT NULL UNIQUE,
+		   tail         TEXT NOT NULL,
+		   can_write    INTEGER NOT NULL DEFAULT 0,
+		   created_at   TEXT NOT NULL,
+		   last_used_at TEXT NOT NULL DEFAULT ''
+		 )`,
+	},
 }
 
 const schema = `

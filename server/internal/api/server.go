@@ -18,6 +18,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/meta/bgm"
 	"github.com/united-pooh/anicamp/server/internal/netx"
+	"github.com/united-pooh/anicamp/server/internal/ops"
 	"github.com/united-pooh/anicamp/server/internal/people"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -48,6 +49,8 @@ type Deps struct {
 	Account *account.Sync
 	People  *people.Service
 	Logs    *logx.Store
+	Ops     *ops.Service
+	MCP     http.Handler
 }
 
 type Server struct {
@@ -65,16 +68,18 @@ type Server struct {
 	account *account.Sync
 	people  *people.Service
 	logs    *logx.Store
+	ops     *ops.Service
 	mux     *http.ServeMux
 }
 
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
-		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs,
+		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops,
 		mux: http.NewServeMux(),
 	}
 	s.routes()
+	s.mux.Handle("/mcp", d.MCP)
 	s.ReloadDownloaders()
 	s.ReloadProxy()
 	return s
@@ -198,6 +203,14 @@ func (s *Server) routes() {
 	s.op("POST /api/v1/progress/reset", "清除观看进度", s.handleResetProgress)
 	m.Handle("GET /api/v1/continue", s.auth(http.HandlerFunc(s.handleContinue)))
 	s.op("POST /api/v1/library/reset", "清空下载与进度", s.handleLibraryReset)
+
+	// MCP：访问令牌、AI 的修改记录和撤销
+	m.Handle("GET /api/v1/mcp/tokens", s.auth(admin(s.handleListMCPTokens)))
+	s.op("POST /api/v1/mcp/tokens", "新建访问令牌", admin(s.handleNewMCPToken))
+	s.op("DELETE /api/v1/mcp/tokens/{id}", "停用访问令牌", admin(s.handleDeleteMCPToken))
+	m.Handle("GET /api/v1/mcp/calls", s.auth(admin(s.handleListMCPCalls)))
+	s.op("POST /api/v1/mcp/calls/{id}/undo", "撤销修改", admin(s.undoHandler(s.ops.UndoCall)))
+	s.op("POST /api/v1/mcp/changes/{id}/undo", "撤销修改", admin(s.undoHandler(s.ops.Undo)))
 
 	m.HandleFunc("/", s.handleStatic)
 }
