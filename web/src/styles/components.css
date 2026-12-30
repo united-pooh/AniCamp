@@ -310,8 +310,9 @@
   opacity: 0.6;
 }
 
-/* ---------- 灯串（components/Lights.tsx）：一集一格 ---------- */
+/* ---------- 灯串（components/Lights.tsx）：一集一盏，没亮的只是线上的一个小点 ---------- */
 .lights {
+  --dot: 4px;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -321,9 +322,9 @@
 .lights .cell {
   flex: 1 1 0;
   min-width: 3px;
-  max-width: var(--cell-w, 9px);
+  max-width: var(--cell-w, 7px);
   height: 14px;
-  border-radius: var(--radius-2xs);
+  border-radius: var(--radius-pill);
 }
 
 /* 长番前后还有很多集 */
@@ -364,19 +365,21 @@
   }
 }
 
-.cell--a {
-  box-shadow: inset 0 0 0 1.5px var(--cell-line);
-}
-
-.cell--o,
-.cell--w,
-.cell--n {
-  box-shadow: inset 0 0 0 1px var(--cell-dim);
-}
-
-/* 未放送：只剩一个小点 */
+/* 还不能看的都不画框：一整季没下载时，一排空框比番名还抢眼 */
+.lights .cell--a,
+.lights .cell--o,
+.lights .cell--w,
+.lights .cell--n,
 .lights .cell--f {
-  background: radial-gradient(circle, var(--cell-dim) 1.6px, transparent 2.1px);
+  background: radial-gradient(circle closest-side, var(--dot-color, var(--cell-dim)) 80%, transparent) center / min(100%, var(--dot)) var(--dot) no-repeat;
+}
+
+.lights .cell--a {
+  --dot-color: var(--cell-line);
+}
+
+.lights .cell--f {
+  --dot: 2.5px;
 }
 
 /* ---------- 表单 ---------- */
@@ -850,12 +853,13 @@
 
 /* 卡片窄，28 集也要放得下 */
 .workcard__meta .lights {
-  gap: 1.5px;
+  --cell-w: 5px;
+  gap: min(3px, 1.8%);
   margin-top: 6px;
 }
 
 .workcard__meta .cell {
-  min-width: 2px;
+  min-width: 0;
   height: 9px;
 }
 
@@ -1901,13 +1905,18 @@
 
 /* 每部番的第 N 集都在同一列上，竖着看也对得齐 */
 .row__link .lights {
-  --cell-w: 14px;
-  gap: 4px;
+  --cell-w: 9px;
+  --dot: 6px;
+  gap: min(7px, 1.8%);
 }
 
 .row__link .cell,
 .row__link .lights__more {
   height: 20px;
+}
+
+.row__link .cell {
+  min-width: 0;
 }
 
 .row__text {
@@ -1979,8 +1988,9 @@
   }
 
   .row__link .lights {
-    --cell-w: 9px;
-    gap: 3px;
+    --cell-w: 6px;
+    --dot: 4.5px;
+    gap: min(4px, 2.4%);
   }
 
   .row__link .cell,

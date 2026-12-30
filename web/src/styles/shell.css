@@ -348,8 +348,8 @@
 }
 
 .finder__lights {
-  flex: none;
-  max-width: 170px;
+  flex: 0 0 170px;
+  justify-content: flex-end;
 }
 
 /* ---------- 窄屏：侧栏换成底部标签栏（§7.5） ---------- */
