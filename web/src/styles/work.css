@@ -163,6 +163,13 @@
 
 .epmap .cell--a {
   color: var(--text);
+  background: var(--tint-hover);
+}
+
+.epmap .cell--o,
+.epmap .cell--w,
+.epmap .cell--n {
+  background: var(--tint-subtle);
 }
 
 .epmap .cell--f {
@@ -177,6 +184,17 @@
   width: 11px;
   height: 15px;
   border-radius: var(--radius-2xs);
+}
+
+/* 小格里没有集数，底色要深一档才看得出有这一集 */
+.epmap--mini .cell--a {
+  background: var(--tint-strong);
+}
+
+.epmap--mini .cell--o,
+.epmap--mini .cell--w,
+.epmap--mini .cell--n {
+  background: var(--tint);
 }
 
 .epmap--mini .cell--f {
