@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/united-pooh/anicamp/server/internal/store"
 )
 
 // makeSample 用 ffmpeg 生成一段 6 秒的 HEVC + AC3 + 内封 SRT 字幕的 MKV（浏览器直放不了的典型组合）。
@@ -71,6 +73,30 @@ func TestProbeSubtitleAndFrame(t *testing.T) {
 	}
 	if !fileExists(frame) {
 		t.Fatal("截帧没有输出")
+	}
+}
+
+// 没剧照的特别篇也从自己的视频里截一帧当封面。
+func TestSpecialEpisodeCoverFromVideo(t *testing.T) {
+	dir := t.TempDir()
+	src := makeSample(t, dir)
+	st, err := store.Open(filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SetSetting("archiveRoot", dir); err != nil {
+		t.Fatal(err)
+	}
+	work, _ := st.UpsertWork(&store.Work{BgmSubjectID: 1, TitleCN: "番"})
+	id, _ := st.UpsertEpisode(&store.Episode{WorkID: work, BgmEpID: 1, Type: store.EpSP, Sort: 1, EpNo: 1})
+	if _, err := st.InsertFile(&store.File{WorkID: work, EpisodeID: id, Role: store.RoleSP, Path: filepath.Base(src)}); err != nil {
+		t.Fatal(err)
+	}
+	m := New(st, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
+	ep, _ := st.GetEpisode(id)
+	if p, err := m.EpisodeCover(context.Background(), ep); err != nil || !fileExists(p) {
+		t.Fatalf("封面 = %q %v", p, err)
 	}
 }
 

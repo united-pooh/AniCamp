@@ -462,7 +462,7 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 		return "", err
 	}
 	for _, f := range files {
-		if f.Role != store.RoleMain {
+		if f.Role == store.RoleSub {
 			continue
 		}
 		_, src, err := m.st.LocateFile(f.ID)
