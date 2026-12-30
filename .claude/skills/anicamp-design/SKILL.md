@@ -25,6 +25,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 底色：`--bg` → `--surface` → `--surface-2` → `--surface-3` 逐级提亮
 - 文字：`--text` / `--text-dim` / `--text-faint`；压在图片上用 `--on-image` / `--on-image-dim` / `--text-soft`
 - 阴影：`--shadow-card`（常态）/ `--shadow-card-hover` / `--shadow-pop`（弹层）/ `--shadow-glow`（强调）
+- 尺寸：字号和控件写 `calc(Npx * var(--ui))`；海报、剧照用 `--poster-w` / `--hero-cover` / `--row-cover` / `--ep-still`；一行一条的列表用 `auto-fit` 分栏（最窄 `--row-w`）；简介限宽 `--measure`；表单页加 `.page--form`
 - 模糊：`--blur-sm`（徽标）/ `--blur-md`（侧栏、弹层）/ `--blur-lg`（卡片铺底）/ `--blur-hero`
 
 ## 组件怎么选
@@ -67,4 +68,4 @@ node scripts/shots.mjs # 桌面 + 手机截图，看一眼没坏
 node scripts/motion.mjs # 动画、打断、返回还原（约 15 秒）
 ```
 
-再问自己：焦点环还在吗？Esc 能关弹层吗？文字压在图上看得清吗？手机上溢出了吗？reduced-motion 降级了吗？
+再问自己：焦点环还在吗？Esc 能关弹层吗？文字压在图上看得清吗？手机上溢出了吗？4K（3840×2160）上右边空着吗？reduced-motion 降级了吗？
