@@ -19,7 +19,8 @@ services:
       - "8080:8080"
     environment:
       TZ: Asia/Shanghai
-      # 镜像自带 ffmpeg；想换成自己编译好的，把所在目录挂进来再指过去
+      # 镜像自带 ffmpeg；想换成自己编译好的，在下面把所在目录挂进来，再到「设置 → FFmpeg」填 /opt/ffmpeg。
+      # 用这个环境变量指定也行，这样网页上就不能改了
       # ANICAMP_FFMPEG_DIR: /opt/ffmpeg
     # 用 Intel 核显转码（N100 / N150 等，宿主机上要有 /dev/dri）：去掉下面两行的注释。
     # 能不能用、现在用的是哪个，看「设置 → FFmpeg」
@@ -30,6 +31,8 @@ services:
       - /path/to/anime:/data/archive # 归档根：改成宿主机上的番剧目录
       # 字幕字体：挂进来后，在「设置 → 播放」的字体路径填 /data/fonts
       # - /path/to/fonts:/data/fonts:ro
+      # 自己的 ffmpeg：目录里要有 ffmpeg 和 ffprobe
+      # - /path/to/ffmpeg:/opt/ffmpeg:ro
 
   # 可选：和 AniCamp 挂同一个归档目录的 qBittorrent。设置页下载器地址填 http://qbittorrent:8081
   # 下载器必须跑在 UTF-8 locale 下（linuxserver 镜像默认就是）；否则中文目录 / 文件名会被写成「.」，入库对不上。
