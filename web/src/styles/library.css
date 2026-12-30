@@ -9,7 +9,7 @@
 .library__search {
   position: relative;
   flex: 1;
-  max-width: 420px;
+  max-width: calc(420px * var(--ui));
 }
 
 .library__search .input {
@@ -58,7 +58,7 @@
 
 .library__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr));
   gap: var(--space-6) var(--space-4);
 }
 
@@ -83,7 +83,7 @@
 
 .epdetail__hero {
   display: grid;
-  grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, max(520px, 24vw)) minmax(0, 1fr);
   align-items: end;
   gap: var(--space-8);
   padding-top: var(--space-6);
@@ -104,11 +104,12 @@
 }
 
 .epdetail__still .epcard__plate {
-  font-size: 120px;
+  font-size: calc(120px * var(--ui));
 }
 
 .epdetail__info {
   min-width: 0;
+  max-width: calc(860px * var(--ui));
 }
 
 .epdetail__nav {
@@ -134,7 +135,7 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
-  font-size: 30px;
+  font-size: calc(30px * var(--ui));
   font-weight: 700;
   line-height: 1.25;
   text-wrap: balance;
@@ -145,14 +146,24 @@
   line-height: 1;
 }
 
+/* 宽屏上简介在左、文件在右 */
 .epdetail__body {
   display: grid;
-  gap: var(--space-8);
-  max-width: 920px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--row-w)), 1fr));
+  align-items: start;
+  gap: var(--space-8) var(--space-14);
   margin-top: var(--space-8);
 }
 
+.epdetail__files {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+  max-width: max(920px, 40vw);
+}
+
 .epdetail__summary {
+  max-width: var(--measure);
   color: var(--text-soft);
   line-height: 1.8;
   white-space: pre-wrap;
@@ -222,7 +233,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
 }
 
 .epdetail__tasks li {
@@ -238,8 +249,16 @@
 }
 
 /* ---------- 下载：一部番一组 ---------- */
-.taskgroup {
+.taskgroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 900px * var(--ui)), 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
   margin-top: var(--space-3);
+}
+
+.taskgroup {
+  min-width: 0;
   padding: var(--space-3) 0;
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -254,7 +273,7 @@
 
 .taskgroup__cover {
   flex: none;
-  width: 38px;
+  width: calc(38px * var(--ui));
 }
 
 .taskgroup__cover .poster {
@@ -267,7 +286,7 @@
 
 .taskgroup__title {
   min-width: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
   font-weight: 640;
 }
 
@@ -285,7 +304,7 @@
 
 .task {
   display: grid;
-  grid-template-columns: auto 42px minmax(0, 1fr) 210px auto;
+  grid-template-columns: auto calc(42px * var(--ui)) minmax(0, 1fr) calc(210px * var(--ui)) auto;
   align-items: center;
   gap: var(--space-1) var(--space-3);
   min-height: 48px;
@@ -315,7 +334,7 @@
 }
 
 .task__no {
-  font-size: 21px;
+  font-size: calc(21px * var(--ui));
   line-height: 1;
   text-align: center;
 }
@@ -366,7 +385,7 @@
 .task__actions {
   display: flex;
   justify-content: flex-end;
-  width: 76px;
+  width: calc(76px * var(--ui));
 }
 
 .task__error {

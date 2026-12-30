@@ -298,7 +298,7 @@ function Follow({ data, rows, fresh }: { data: HomePayload; rows: FollowRow[]; f
                   </span>
                   <span className="row__text">
                     <span className="row__title">
-                      <span className="clamp-1">{r.work.titleCn}</span>
+                      <span className="clamp-2">{r.work.titleCn}</span>
                       {fresh.has(r.work.id) && <span className="row__new">新</span>}
                     </span>
                     <span className="row__status clamp-1">

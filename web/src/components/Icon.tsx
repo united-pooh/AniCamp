@@ -101,8 +101,7 @@ export function Icon({ name, size = 18, filled = SOLID.has(name) }: { name: Icon
   return (
     <svg
       className="icon"
-      width={size}
-      height={size}
+      style={{ width: `calc(${size}px * var(--ui))`, height: `calc(${size}px * var(--ui))` }}
       viewBox="0 0 24 24"
       fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"

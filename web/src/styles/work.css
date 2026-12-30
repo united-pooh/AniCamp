@@ -8,7 +8,7 @@
 .work__hero {
   position: relative;
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-columns: var(--hero-cover) minmax(0, 1fr);
   align-items: end;
   gap: var(--space-8);
   padding: var(--space-14) var(--gutter) var(--space-8);
@@ -16,7 +16,7 @@
 }
 
 .work__hero--banner {
-  padding-top: clamp(120px, 20vh, 220px);
+  padding-top: clamp(120px, 20vh, max(220px, 9vw));
 }
 
 /* 氛围色比首屏再往下漫一截，和剧集接上 */
@@ -128,11 +128,11 @@
 }
 
 .epmap .cell {
-  width: 44px;
-  height: 36px;
+  width: calc(44px * var(--ui));
+  height: calc(36px * var(--ui));
   border-radius: var(--radius-xs);
   color: var(--text-dim);
-  font-size: 18px;
+  font-size: calc(18px * var(--ui));
   line-height: 1;
   transition: transform var(--dur-fast) var(--ease);
 }
@@ -204,14 +204,14 @@
 /* ---------- 剧集 ---------- */
 .eplist {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ep-w)), 1fr));
   gap: var(--space-2) var(--space-5);
 }
 
 .epcard {
   position: relative;
   display: grid;
-  grid-template-columns: 136px minmax(0, 1fr) auto;
+  grid-template-columns: var(--ep-still) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-3);
   margin: 0 calc(-1 * var(--space-2));
@@ -254,7 +254,7 @@
 
 .epcard__plate {
   color: var(--text-soft);
-  font-size: 34px;
+  font-size: calc(34px * var(--ui));
   line-height: 1;
 }
 
@@ -279,8 +279,8 @@
   right: 7px;
   bottom: 7px;
   z-index: 2;
-  width: 30px;
-  height: 30px;
+  width: calc(30px * var(--ui));
+  height: calc(30px * var(--ui));
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -337,14 +337,14 @@
   display: flex;
   align-items: baseline;
   gap: 9px;
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--ui));
   font-weight: 600;
   line-height: 1.38;
 }
 
 .epcard__num {
   flex: none;
-  font-size: 20px;
+  font-size: calc(20px * var(--ui));
   line-height: 1;
 }
 
@@ -389,7 +389,7 @@
 /* ---------- 同系列的其它作品 ---------- */
 .siblings {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px * var(--ui)), 1fr));
   gap: var(--space-2);
 }
 
@@ -413,7 +413,7 @@
 
 .sibling__cover {
   flex: none;
-  width: 52px;
+  width: max(52px, var(--row-cover));
 }
 
 .sibling__cover .poster {
@@ -444,13 +444,34 @@
 
 .sibling .cell,
 .sibling .lights__more {
-  height: 9px;
+  height: calc(9px * var(--ui));
+}
+
+/* ---------- 剧集下面：窄屏一列，宽屏系列和介绍在左、折叠栏在右 ---------- */
+.work__more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--row-w)), 1fr));
+  align-items: start;
+  gap: var(--space-10) var(--space-14);
+  margin: var(--space-10) var(--gutter) 0;
+}
+
+.work__more .work__section {
+  min-width: 0;
+  margin: 0;
+}
+
+.work__lead {
+  display: grid;
+  gap: var(--space-10);
+  min-width: 0;
 }
 
 /* ---------- 介绍 ---------- */
 .about {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, var(--measure)) calc(280px * var(--ui));
+  justify-content: space-between;
   align-items: start;
   gap: var(--space-8) var(--space-14);
 }

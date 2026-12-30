@@ -796,7 +796,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 test('搜索：快捷键打开，方向键选，回车进页面，Esc 关掉', async () => {
   const page = await open()
   await home(page)
-  const title = await page.locator('.rows .row__title .clamp-1').first().innerText()
+  const title = await page.locator('.rows .row__title .clamp-2').first().innerText()
   await page.keyboard.press('ControlOrMeta+k')
   await page.waitForSelector('.finder input')
   await page.keyboard.press('Escape')

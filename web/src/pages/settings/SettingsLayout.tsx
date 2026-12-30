@@ -140,7 +140,7 @@ export function SettingsLayout() {
 
   if (!form || !data) {
     return (
-      <div className="page">
+      <div className="page page--form">
         <div className="skeleton" style={{ height: 200 }} />
       </div>
     )
@@ -164,7 +164,7 @@ export function SettingsLayout() {
   const dirtyLabels = SECTIONS.filter((s) => dirtyKeys.has(s.key)).map((s) => s.label)
 
   return (
-    <div className="page">
+    <div className="page page--form">
       <header className="page__head">
         <div>
           <h1 className="page__title">设置</h1>

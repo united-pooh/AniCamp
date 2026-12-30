@@ -269,7 +269,7 @@ export function SeriesPage() {
                   </span>
                   <span className="row__text">
                     <span className="row__title">
-                      <span className="clamp-1">{w.titleCn}</span>
+                      <span className="clamp-2">{w.titleCn}</span>
                     </span>
                     <span className="row__status clamp-1">
                       {[
