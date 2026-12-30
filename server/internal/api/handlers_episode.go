@@ -60,7 +60,7 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 	allFiles, _ := s.st.ListFilesByEpisode(ep.ID)
 	out := episodeDetail{Files: []fileDetail{}, Subtitles: []store.File{}, Tasks: []taskDTO{}}
 	for _, f := range allFiles {
-		if f.Role == store.RoleMain {
+		if f.Role != store.RoleSub { // 特别篇、PV 这些也能放
 			dto.Files = append(dto.Files, f)
 			fd := fileDetail{File: f, Skips: []store.SkipSegment{}}
 			skips, _ := s.st.ListSkips(f.ID)
@@ -70,7 +70,7 @@ func (s *Server) handleEpisodeDetail(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			out.Files = append(out.Files, fd)
-		} else if f.Role == "sub" {
+		} else {
 			out.Subtitles = append(out.Subtitles, f)
 		}
 	}

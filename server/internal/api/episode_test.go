@@ -47,3 +47,37 @@ func TestEpisodeHidesEmptySkipMarks(t *testing.T) {
 		t.Errorf("片头片尾 = %+v，应只有手动标的片尾", got.Files)
 	}
 }
+
+// 特别篇、PV 的文件也要出现在剧集页上，字幕另列。
+func TestEpisodeListsSpecialFiles(t *testing.T) {
+	e := newEnv(t)
+	work, err := e.st.UpsertWork(&store.Work{BgmSubjectID: 1, TitleCN: "番"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		typ  int
+		role string
+	}{{store.EpSP, store.RoleSP}, {store.EpPV, store.RoleExtra}} {
+		ep, err := e.st.UpsertEpisode(&store.Episode{WorkID: work, BgmEpID: int64(i + 1), Type: c.typ, Sort: 1, EpNo: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for role, ext := range map[string]string{c.role: "mkv", store.RoleSub: "ass"} {
+			if _, err := e.st.InsertFile(&store.File{WorkID: work, EpisodeID: ep, Role: role, Path: fmt.Sprintf("%d.%s", i, ext)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, raw := e.do(t, "GET", fmt.Sprintf("/api/v1/episodes/%d", ep), nil, "")
+		var got struct {
+			Files     []store.File `json:"files"`
+			Subtitles []store.File `json:"subtitles"`
+		}
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Files) != 1 || got.Files[0].Role != c.role || len(got.Subtitles) != 1 {
+			t.Errorf("%s：视频 %+v，字幕 %+v", c.role, got.Files, got.Subtitles)
+		}
+	}
+}
