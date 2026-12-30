@@ -67,7 +67,7 @@ func (m *Service) SkipsFor(ctx context.Context, f *store.File, path string, work
 			all, _ = m.st.ListSkips(f.ID)
 		}
 	}
-	if m.fpcalc != "" && m.ffmpeg != "" && (fingerprintLen(all, "op") < fpFullLen || fingerprintLen(all, "ed") < fpFullLen) {
+	if m.fpcalc() != "" && m.ffmpeg() != "" && (fingerprintLen(all, "op") < fpFullLen || fingerprintLen(all, "ed") < fpFullLen) {
 		m.startFingerprint(f.ID)
 	}
 	return ResolveSkips(all), nil
@@ -302,12 +302,12 @@ func (m *Service) fingerprint(ctx context.Context, src string, start, length flo
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	cut := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-ss", strconv.FormatFloat(start, 'f', 2, 64), "-i", src,
+	cut := exec.CommandContext(ctx, m.ffmpeg(), "-v", "error", "-ss", strconv.FormatFloat(start, 'f', 2, 64), "-i", src,
 		"-t", strconv.FormatFloat(length, 'f', 2, 64), "-vn", "-ac", "1", "-ar", "11025", "-y", tmp.Name())
 	if out, err := cut.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("截取音频失败：%v %s", err, out)
 	}
-	out, err := exec.CommandContext(ctx, m.fpcalc, "-raw", "-json", "-length", strconv.Itoa(int(fpWindow)), tmp.Name()).Output()
+	out, err := exec.CommandContext(ctx, m.fpcalc(), "-raw", "-json", "-length", strconv.Itoa(int(fpWindow)), tmp.Name()).Output()
 	if err != nil {
 		return nil, fmt.Errorf("fpcalc 失败：%w", err)
 	}

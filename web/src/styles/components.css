@@ -415,6 +415,12 @@
   color: var(--text-faint);
 }
 
+.input:disabled {
+  color: var(--text-dim);
+  background: transparent;
+  cursor: not-allowed;
+}
+
 .input:focus,
 .select:focus-visible,
 .select[data-popup-open] {

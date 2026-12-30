@@ -434,6 +434,8 @@ export type Settings = {
   fontDir: string
   /** 备用：目录或一个字体文件 */
   fallbackFont: string
+  /** ffmpeg 所在的目录，空 = 自动查找 */
+  ffmpegDir: string
   hasData: boolean
   /** 归档目录没挂上时的原因，正常时为空 */
   archiveError: string
@@ -577,6 +579,10 @@ export type TranscodeInfo = {
     encoders: Record<TranscodeTarget, boolean>
     /** device 为空 = 没有能用的显卡，reason 是原因 */
     hardware: { device: string; encoders: Record<TranscodeTarget, boolean>; reason: string }
+    /** 部署时用环境变量指定的目录；有它时网页上不能改路径 */
+    envDir: string
+    /** 指定的目录里没有 ffmpeg，path 是别处找到的 */
+    dirMissing: boolean
   }
   cache: { bytes: number; entries: number }
 }

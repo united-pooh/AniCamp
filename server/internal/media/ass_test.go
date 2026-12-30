@@ -106,7 +106,7 @@ func makeASS(t *testing.T, m *Service, attach []string, extra ...string) string 
 		}
 		args = append(args, "-metadata:s:t:"+string(rune('0'+i)), "mimetype="+mime)
 	}
-	if b, err := exec.Command(m.ffmpeg, append(append(args, extra...), out)...).CombinedOutput(); err != nil {
+	if b, err := exec.Command(m.ffmpeg(), append(append(args, extra...), out)...).CombinedOutput(); err != nil {
 		t.Skipf("本机 ffmpeg 生成不了 ASS 样片：%v %s", err, b)
 	}
 	return out
@@ -130,12 +130,12 @@ func TestEmbeddedASS(t *testing.T) {
 			t.Errorf("没有的轨道：%v", err)
 		}
 		// 取过的直接用
-		ffmpeg := m.ffmpeg
-		m.ffmpeg = filepath.Join(t.TempDir(), "没有这个程序")
+		ffmpeg := m.ffmpeg()
+		m.tools.Load().ffmpeg = filepath.Join(t.TempDir(), "没有这个程序")
 		if _, err := m.EmbeddedASS(ctx, src, 0); err != nil {
 			t.Errorf("%s：没用缓存：%v", name, err)
 		}
-		m.ffmpeg = ffmpeg
+		m.tools.Load().ffmpeg = ffmpeg
 	}
 	// 图形字幕和文字字幕不是一回事
 	if _, err := m.EmbeddedASS(ctx, makePGS(t, m, "p.mkv", "4", pgsCue(1, 2)), 0); !errors.Is(err, ErrNotASS) {
@@ -190,7 +190,7 @@ func TestAttachedFonts(t *testing.T) {
 func TestSubtitleReadsGBK(t *testing.T) {
 	dir := t.TempDir()
 	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		t.Skip("本机没有 ffmpeg")
 	}
 	for name, text := range map[string]string{

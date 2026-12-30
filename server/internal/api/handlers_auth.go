@@ -12,6 +12,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/downloader"
 	"github.com/united-pooh/anicamp/server/internal/fonts"
 	"github.com/united-pooh/anicamp/server/internal/library"
+	"github.com/united-pooh/anicamp/server/internal/media"
 	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -206,6 +207,7 @@ type settingsPayload struct {
 	AutoSkip       bool               `json:"autoSkip"`
 	FontDir        string             `json:"fontDir"`      // 特效字幕的字体目录
 	FallbackFont   string             `json:"fallbackFont"` // 备用：目录或一个字体文件
+	FFmpegDir      string             `json:"ffmpegDir"`    // ffmpeg 所在的目录，空 = 自动查找
 	MediaDirs      []string           `json:"mediaDirs"`    // 归档目录以外的视频目录，只读
 }
 
@@ -227,6 +229,7 @@ func (s *Server) loadSettings() settingsPayload {
 	p.AutoSkip = auto == "true"
 	p.FontDir, _ = s.st.GetSetting("fontDir")
 	p.FallbackFont, _ = s.st.GetSetting("fallbackFont")
+	p.FFmpegDir, _ = s.st.GetSetting(media.FFmpegDirKey)
 	_ = s.st.GetJSON("downloaders", &p.Downloaders)
 	_ = s.st.GetJSON("proxy", &p.Proxy)
 	_ = s.st.GetJSON("globalExcludes", &p.GlobalExcludes)
@@ -284,6 +287,7 @@ func (s *Server) settingsJSON() map[string]any {
 		"autoSkip":       p.AutoSkip,
 		"fontDir":        p.FontDir,
 		"fallbackFont":   p.FallbackFont,
+		"ffmpegDir":      p.FFmpegDir,
 		"mediaDirs":      p.MediaDirs,
 		"hasData":        files > 0,
 		"archiveError":   s.archive.Err(),
@@ -349,6 +353,21 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.FFmpegDir = cleanPath(p.FFmpegDir); p.FFmpegDir != before.FFmpegDir {
+		if u := userFrom(r.Context()); u == nil || !u.IsAdmin {
+			writeErr(w, http.StatusForbidden, "只有管理员能改 FFmpeg 路径")
+			return
+		}
+		if media.FFmpegEnvDir() != "" {
+			writeErr(w, http.StatusBadRequest, "FFmpeg 路径由环境变量 ANICAMP_FFMPEG_DIR 指定，不能在这里改")
+			return
+		}
+		var err error
+		if p.FFmpegDir, err = media.CheckFFmpegDir(r.Context(), p.FFmpegDir); err != nil {
+			writeErr(w, http.StatusBadRequest, "FFmpeg 路径："+err.Error())
+			return
+		}
+	}
 	root := strings.TrimSpace(p.ArchiveRoot)
 	if p.MediaDirs == nil { // 升级前就开着的页面不会带上这一项
 		p.MediaDirs = before.MediaDirs
@@ -375,6 +394,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		{"autoSkip", strconv.FormatBool(p.AutoSkip)},
 		{"fontDir", p.FontDir},
 		{"fallbackFont", p.FallbackFont},
+		{media.FFmpegDirKey, p.FFmpegDir},
 	}
 	for _, kv := range sets {
 		if err := s.st.SetSetting(kv.k, kv.v); err != nil {
@@ -396,6 +416,10 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if before.FontDir != after.FontDir || before.FallbackFont != after.FallbackFont {
 		s.media.Fonts.Refresh()
+	}
+	if before.FFmpegDir != after.FFmpegDir {
+		s.media.ReloadTools()
+		go s.media.WarmHardware()
 	}
 	note(r, "changed", settingsChanges(before, after))
 	out := s.settingsJSON()

@@ -20,7 +20,7 @@ import (
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	m := New(nil, nil, nil, filepath.Join(t.TempDir(), "cache"), func() string { return "" })
-	if m.ffmpeg == "" || m.ffprobe == "" {
+	if m.ffmpeg() == "" || m.ffprobe() == "" {
 		t.Skip("本机没有 ffmpeg / ffprobe")
 	}
 	t.Cleanup(func() {
@@ -43,7 +43,7 @@ func makeVideo(t *testing.T, m *Service, name, size string, seconds int, extra .
 		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=440:duration=%d", seconds),
 		"-map", "0:v", "-map", "1:a"}
 	args = append(append(args, extra...), out)
-	if b, err := exec.Command(m.ffmpeg, args...).CombinedOutput(); err != nil {
+	if b, err := exec.Command(m.ffmpeg(), args...).CombinedOutput(); err != nil {
 		t.Skipf("生成样片失败（可能缺编码器）：%v %s", err, b)
 	}
 	return out
@@ -64,7 +64,7 @@ func packets(t *testing.T, m *Service, stream, init string, segs ...string) []fl
 	if err := os.WriteFile(joined, all, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(m.ffprobe, "-v", "error", "-select_streams", stream,
+	out, err := exec.Command(m.ffprobe(), "-v", "error", "-select_streams", stream,
 		"-show_entries", "packet=pts_time", "-of", "csv=p=0", joined).CombinedOutput()
 	if err != nil {
 		t.Fatalf("分片拼起来 ffprobe 读不了：%v %s", err, out)
@@ -194,7 +194,7 @@ func TestInitSegmentStableAcrossRuns(t *testing.T) {
 	}
 	var first []byte
 	for _, start := range []float64{0, 6, 12} {
-		raw, err := exec.Command(m.ffmpeg, spec.args(src, start)...).Output()
+		raw, err := exec.Command(m.ffmpeg(), spec.args(src, start)...).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -340,7 +340,7 @@ func TestHevcTarget(t *testing.T) {
 func TestTranscodeErrorsAreReported(t *testing.T) {
 	t.Parallel()
 	m := newTestService(t)
-	m.hwOnce.Do(func() {}) // 只用 CPU：下面靠无效的 preset 出错，显卡不看这个参数
+	m.tools.Load().hwOnce.Do(func() {}) // 只用 CPU：下面靠无效的 preset 出错，显卡不看这个参数
 	src := makeVideo(t, m, "a.mkv", "320x240", 12, "-c:v", "mpeg4", "-c:a", "ac3")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -505,7 +505,7 @@ func TestSegmentReadyBeforeNextStarts(t *testing.T) {
 		if s.spec.copyVideo != (src == remux) {
 			t.Fatalf("%s 的转法不对：%+v", filepath.Base(src), s.spec)
 		}
-		raw, err := exec.Command(m.ffmpeg, s.spec.args(src, 0)...).Output()
+		raw, err := exec.Command(m.ffmpeg(), s.spec.args(src, 0)...).Output()
 		if err != nil {
 			t.Fatal(err)
 		}

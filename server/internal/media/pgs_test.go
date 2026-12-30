@@ -51,7 +51,7 @@ func makePGS(t *testing.T, m *Service, name, seconds string, sup []byte, extra .
 	}
 	args := []string{"-v", "error", "-copyts", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=4:duration=" + seconds, "-i", subs,
 		"-map", "0:v", "-map", "1:s", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "8", "-c:s", "copy"}
-	if b, err := exec.Command(m.ffmpeg, append(append(args, extra...), out)...).CombinedOutput(); err != nil {
+	if b, err := exec.Command(m.ffmpeg(), append(append(args, extra...), out)...).CombinedOutput(); err != nil {
 		t.Skipf("本机 ffmpeg 生成不了 PGS 样片：%v %s", err, b)
 	}
 	return out
@@ -148,7 +148,7 @@ func TestPGSRequests(t *testing.T) {
 	if got := pgsTimes(t, late.File); len(got) != 0 {
 		t.Errorf("片尾之后不该有字幕：%v", got)
 	}
-	m.ffmpeg = filepath.Join(t.TempDir(), "没有这个程序")
+	m.tools.Load().ffmpeg = filepath.Join(t.TempDir(), "没有这个程序")
 	for _, at := range []float64{3, 9000} {
 		if _, err := m.PGS(ctx, src, 0, at); err != nil {
 			t.Errorf("%g 秒那段没用缓存：%v", at, err)

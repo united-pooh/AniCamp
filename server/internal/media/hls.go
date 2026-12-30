@@ -62,6 +62,7 @@ type hlsStream struct {
 	softKey  string // 显卡转不了时，换成 CPU 转的那一路的键
 	fileID   int64
 	src, dir string
+	ffmpeg   string // 开播时用的那个；播放途中换了路径也不变
 	spec     encodeSpec
 	bounds   []float64
 	keys     []float64 // 源文件的关键帧（只换封装时才有）
@@ -140,7 +141,8 @@ func (m *Service) hlsRoot() string { return filepath.Join(m.cacheDir, "hls") }
 
 // stream 找到（或建立）一路转码；只做准备，不启动 ffmpeg。
 func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error) {
-	if m.ffmpeg == "" {
+	tools := m.tools.Load()
+	if tools.ffmpeg == "" {
 		return nil, ErrNoFFmpeg
 	}
 	if req.Key != "" {
@@ -200,7 +202,7 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 	}
 
 	keyFor := func(spec encodeSpec) string {
-		return fmt.Sprintf("%d-%s", req.FileID, shortHash(fmt.Sprintf("%s|%d|%d|%s", req.Src, st.Size(), st.ModTime().UnixNano(), spec.signature())))
+		return fmt.Sprintf("%d-%s", req.FileID, shortHash(fmt.Sprintf("%s|%d|%d|%s%s", req.Src, st.Size(), st.ModTime().UnixNano(), spec.signature(), tools.dir)))
 	}
 	key := keyFor(spec)
 
@@ -213,7 +215,7 @@ func (m *Service) stream(ctx context.Context, req HLSRequest) (*hlsStream, error
 	if s, ok := m.hls[key]; ok {
 		return s, nil
 	}
-	s := &hlsStream{key: key, fileID: req.FileID, src: req.Src, dir: filepath.Join(m.hlsRoot(), key), spec: spec, bounds: bounds, keys: keys, duration: duration}
+	s := &hlsStream{key: key, fileID: req.FileID, src: req.Src, dir: filepath.Join(m.hlsRoot(), key), ffmpeg: tools.ffmpeg, spec: spec, bounds: bounds, keys: keys, duration: duration}
 	if spec.hw != nil {
 		soft := spec
 		soft.hw = nil
@@ -242,7 +244,7 @@ func (m *Service) useSoftware(s *hlsStream, cause error) (*hlsStream, error) {
 	if soft == nil {
 		spec := s.spec
 		spec.hw = nil
-		soft = &hlsStream{key: s.softKey, fileID: s.fileID, src: s.src, dir: filepath.Join(m.hlsRoot(), s.softKey), spec: spec, bounds: s.bounds, keys: s.keys, duration: s.duration}
+		soft = &hlsStream{key: s.softKey, fileID: s.fileID, src: s.src, dir: filepath.Join(m.hlsRoot(), s.softKey), ffmpeg: s.ffmpeg, spec: spec, bounds: s.bounds, keys: s.keys, duration: s.duration}
 		m.hls[s.softKey] = soft
 	}
 	m.hls[s.key] = soft
@@ -432,7 +434,7 @@ func (m *Service) startRun(s *hlsStream, start, stop int) (*hlsRun, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, m.ffmpeg, s.spec.args(s.src, s.bounds[start])...)
+	cmd := exec.CommandContext(ctx, s.ffmpeg, s.spec.args(s.src, s.bounds[start])...)
 	stderr := &tailBuffer{limit: 600}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
