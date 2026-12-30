@@ -119,7 +119,7 @@
   font-size: var(--text-sm);
 }
 
-/* ---------- 整部的灯串：点哪格跳到哪集 ---------- */
+/* ---------- 整部的灯串：点哪格就看哪集 ---------- */
 .epmap {
   display: flex;
   flex-wrap: wrap;
@@ -137,8 +137,16 @@
   transition: transform var(--dur-fast) var(--ease);
 }
 
-.epmap .cell:hover {
+.epmap .cell:hover:not(:disabled) {
   transform: translateY(-2px);
+}
+
+.epmap .cell:active:not(:disabled) {
+  transform: scale(var(--scale-press));
+}
+
+.epmap .cell:disabled {
+  cursor: default;
 }
 
 .epmap .cell--s {

@@ -841,22 +841,50 @@ test('搜索：库里没有的从 bgm 找，先看简介，关掉回到原来那
   assert(await page.evaluate(() => document.body.style.overflow === ''), '关掉以后页面滚不动了')
 })
 
-test('灯串：一集一格，点哪格就滚到哪集', async () => {
-  const page = await open({ viewport: { width: 1440, height: 520 } })
-  await page.goto(`${BASE}/works/${await batchWork(page)}`)
+/** 打开一部番，正片换成 change 给的样子 */
+async function workWith(page, change) {
+  const id = await anyWork(page)
+  await page.route(`**/api/v1/works/${id}`, async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    await route.fulfill({ response, json: { ...json, episodes: change(json.episodes.filter((e) => e.type === 0)) } })
+  })
+  await page.goto(`${BASE}/works/${id}`)
   await page.waitForSelector('.epmap .cell')
   await page.waitForTimeout(500)
-  const cells = page.locator('.epmap .cell')
-  const total = await page.evaluate(async () => {
-    const { episodes } = await (await fetch(`/api/v1/works/${location.pathname.split('/').pop()}`)).json()
-    return episodes.filter((e) => e.type === 0).length
+  return page.locator('.epmap .cell')
+}
+
+test('灯串：能看的点了就播放，没下载的选字幕组，没放送的点不了', async () => {
+  const page = await open()
+  const cells = await workWith(page, (main) => {
+    const plain = { ...main[0], files: [], releases: [], progress: null, aired: true }
+    return [
+      { ...plain, id: 900001, epNo: 1, files: [{ id: 990001 }] },
+      { ...plain, id: 900002, epNo: 2 },
+      { ...plain, id: 900003, epNo: 3, aired: false },
+    ]
   })
-  assert((await cells.count()) === total, `${await cells.count()} 格，正片 ${total} 集`)
+  assert((await cells.count()) === 3, `${await cells.count()} 格，正片 3 集`)
+  assert(await cells.nth(2).isDisabled(), '没放送的还能点')
+  await cells.nth(1).click()
+  await page.waitForSelector('.sheet')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.sheet', { state: 'detached' })
+  await cells.nth(0).click()
+  await page.waitForURL(/\/play\/990001$/)
+})
+
+test('灯串：两百集以上写不下集数，点哪格就滚到哪集', async () => {
+  const page = await open({ viewport: { width: 1440, height: 520 } })
+  const cells = await workWith(page, (main) =>
+    Array.from({ length: 201 }, (_, i) => ({ ...main[0], id: 900001 + i, epNo: i + 1, files: [{ id: 990001 + i }] })),
+  )
   await cells.last().click()
   await page.waitForSelector('.epcard--highlight')
   await page.waitForTimeout(900)
-  const at = await box(page, '.epcard--highlight')
-  assert(at.y >= 0 && at.y + at.h <= 520, `那一集不在屏幕里：${JSON.stringify(at)}`)
+  const at = await box(page, '#ep-900201')
+  assert(at && at.y >= 0 && at.y + at.h <= 520, `那一集不在屏幕里：${JSON.stringify(at)}`)
 })
 
 const withModel = (page) =>
