@@ -17,7 +17,7 @@ import (
 // pretendHardware 让 m 以为有一块显卡（设备其实不存在，真转起来会失败）。
 func pretendHardware(m *Service) *hwEncoder {
 	e := &hwEncoder{device: "/dev/dri/none", name: "h264_vaapi", capped: "QVBR"}
-	m.hwOnce.Do(func() { m.hwEncoders = map[string]*hwEncoder{TargetH264: e} })
+	m.tools.Load().hwOnce.Do(func() { m.tools.Load().hwEncoders = map[string]*hwEncoder{TargetH264: e} })
 	return e
 }
 
@@ -188,7 +188,7 @@ func TestRealHardware(t *testing.T) {
 // luma 是第一帧按标准范围算的平均亮度：范围或位深转错了，这个数会差很多。
 func luma(t *testing.T, m *Service, file string) float64 {
 	t.Helper()
-	out, err := exec.Command(m.ffmpeg, "-v", "error", "-i", file, "-frames:v", "1",
+	out, err := exec.Command(m.ffmpeg(), "-v", "error", "-i", file, "-frames:v", "1",
 		"-vf", "scale=640:360:out_range=tv,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func luma(t *testing.T, m *Service, file string) float64 {
 }
 
 func checkHardware(t *testing.T, m *Service, file, target, quality string, wantLuma float64) {
-	hw := m.hwEncoders[target]
+	hw := m.tools.Load().hwEncoders[target]
 	if hw == nil {
 		t.Skip("显卡不能编 " + target)
 	}
@@ -219,7 +219,7 @@ func checkHardware(t *testing.T, m *Service, file, target, quality string, wantL
 	spec.copyVideo, spec.hw = false, hw
 	var first []byte
 	for _, start := range []float64{0, 6} {
-		cmd := exec.Command(m.ffmpeg, spec.args(file, start)...)
+		cmd := exec.Command(m.ffmpeg(), spec.args(file, start)...)
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		raw, err := cmd.Output()
@@ -271,7 +271,7 @@ func checkHardware(t *testing.T, m *Service, file, target, quality string, wantL
 		if y := luma(t, m, out); !near(y, wantLuma, 1) {
 			t.Errorf("平均亮度 %.1f，原片是 %.1f", y, wantLuma)
 		}
-		if b, err := exec.Command(m.ffmpeg, "-v", "error", "-i", out, "-f", "null", "-").CombinedOutput(); err != nil || len(b) > 0 {
+		if b, err := exec.Command(m.ffmpeg(), "-v", "error", "-i", out, "-f", "null", "-").CombinedOutput(); err != nil || len(b) > 0 {
 			t.Errorf("转出来的解码有错：%v %s", err, b)
 		}
 	}

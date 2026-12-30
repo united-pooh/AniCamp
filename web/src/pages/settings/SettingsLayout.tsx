@@ -10,14 +10,14 @@ import { useAuth } from '../../lib/auth'
 import { EXIT, PAGE_RISE, SPRING } from '../../lib/motion'
 import type { SettingsCtx } from './context'
 
-/** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。FFmpeg 和助手的模型单独存，另外判断。 */
+/** 左侧分类与各分类管的字段；字段变了，分类旁边就亮「未保存」的点。转码设置和助手的模型单独存，另外判断。 */
 export const SECTIONS: { key: string; label: string; fields: (keyof Settings)[] }[] = [
   { key: 'storage', label: '存储与下载', fields: ['archiveRoot', 'mediaDirs', 'downloaders'] },
   { key: 'sources', label: '数据源', fields: ['mikanDomain', 'pollMinutes', 'globalExcludes'] },
   { key: 'accounts', label: 'bgm 与 TMDB', fields: ['bgmToken', 'tmdbKey'] },
   { key: 'network', label: '网络与代理', fields: ['proxy'] },
   { key: 'playback', label: '播放', fields: ['autoSkip', 'fontDir', 'fallbackFont'] },
-  { key: 'ffmpeg', label: 'FFmpeg', fields: [] },
+  { key: 'ffmpeg', label: 'FFmpeg', fields: ['ffmpegDir'] },
   { key: 'assistant', label: 'AI 模型', fields: [] },
   { key: 'mcp', label: 'MCP', fields: [] },
   { key: 'maintenance', label: '诊断与维护', fields: [] },
@@ -101,6 +101,10 @@ export function SettingsLayout() {
         const { missingFiles, ...r } = await api.putSettings(form)
         if (missingFiles) toast.push(`新目录里找不到 ${missingFiles} 个已下载的视频`, 'error')
         if (r.archiveRoot !== data?.archiveRoot) void qc.invalidateQueries()
+        if (r.ffmpegDir !== data?.ffmpegDir) {
+          void qc.invalidateQueries({ queryKey: ['transcode'] })
+          void qc.invalidateQueries({ queryKey: ['probe'] })
+        }
         qc.setQueryData(['settings'], r)
         commit(r)
         void qc.invalidateQueries({ queryKey: ['diagnostics'] })

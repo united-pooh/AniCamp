@@ -533,23 +533,34 @@ type FFmpegStatus struct {
 	Version  string          `json:"version"`
 	Encoders map[string]bool `json:"encoders"`
 	Hardware HardwareStatus  `json:"hardware"`
+	// EnvDir：部署时用环境变量指定的目录，有它时设置页不能改路径
+	EnvDir string `json:"envDir"`
+	// DirMissing：指定的目录里没有 ffmpeg，Path 是别处找到的
+	DirMissing bool `json:"dirMissing"`
 }
 
 // FFmpegStatus 报告 ffmpeg 版本和两种目标格式需要的编码器在不在。
 func (m *Service) FFmpegStatus(ctx context.Context) FFmpegStatus {
-	st := FFmpegStatus{Path: m.ffmpeg, Probe: m.ffprobe, Encoders: map[string]bool{TargetH264: false, TargetHEVC: false}, Hardware: m.HardwareStatus()}
-	if m.ffmpeg == "" {
+	if m.tools.Load().dirMissing() {
+		m.ReloadTools() // 运行中目录没了或又回来了
+	}
+	t := m.tools.Load()
+	st := FFmpegStatus{
+		Path: t.ffmpeg, Probe: t.ffprobe, Encoders: map[string]bool{TargetH264: false, TargetHEVC: false}, Hardware: m.HardwareStatus(),
+		EnvDir: FFmpegEnvDir(), DirMissing: t.dirMissing(),
+	}
+	if t.ffmpeg == "" {
 		return st
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, m.ffmpeg, "-hide_banner", "-version").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, t.ffmpeg, "-hide_banner", "-version").Output(); err == nil {
 		first := strings.SplitN(string(out), "\n", 2)[0]
 		if f := strings.Fields(first); len(f) >= 3 && f[1] == "version" {
 			st.Version = f[2]
 		}
 	}
-	if out, err := exec.CommandContext(ctx, m.ffmpeg, "-hide_banner", "-encoders").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, t.ffmpeg, "-hide_banner", "-encoders").Output(); err == nil {
 		st.Encoders[TargetH264] = strings.Contains(string(out), " libx264 ")
 		st.Encoders[TargetHEVC] = strings.Contains(string(out), " libx265 ")
 	}

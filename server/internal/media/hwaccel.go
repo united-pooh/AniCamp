@@ -41,19 +41,20 @@ var renderDevices = func() []string {
 	return found
 }
 
-// hardware 试一次之后记住结果：设备要在容器启动时映射进来，运行中不会变。
+// hardware 试一次之后记住结果：设备要在容器启动时映射进来，运行中不会变；换了 ffmpeg 会重新试。
 func (m *Service) hardware() (map[string]*hwEncoder, string) {
-	m.hwOnce.Do(func() {
-		m.hwEncoders, m.hwReason = m.detectHardware()
-		for target, e := range m.hwEncoders {
+	t := m.tools.Load()
+	t.hwOnce.Do(func() {
+		t.hwEncoders, t.hwReason = t.detectHardware()
+		for target, e := range t.hwEncoders {
 			logx.L("media").Info("可以用硬件转码", "target", target, "encoder", e.name, "device", e.device)
 		}
 	})
-	return m.hwEncoders, m.hwReason
+	return t.hwEncoders, t.hwReason
 }
 
-func (m *Service) detectHardware() (map[string]*hwEncoder, string) {
-	if m.ffmpeg == "" {
+func (t *tools) detectHardware() (map[string]*hwEncoder, string) {
+	if t.ffmpeg == "" {
 		return nil, ErrNoFFmpeg.Error()
 	}
 	devices := renderDevices()
@@ -64,7 +65,7 @@ func (m *Service) detectHardware() (map[string]*hwEncoder, string) {
 	for _, dev := range devices {
 		found := map[string]*hwEncoder{}
 		for target, name := range hwEncoderNames {
-			e, err := m.tryEncoder(dev, name)
+			e, err := t.tryEncoder(dev, name)
 			if err != nil {
 				reason = err.Error()
 				continue
@@ -79,7 +80,7 @@ func (m *Service) detectHardware() (map[string]*hwEncoder, string) {
 }
 
 // tryEncoder 真的编几帧，找出这块显卡上 name 能用的参数组合。
-func (m *Service) tryEncoder(device, name string) (*hwEncoder, error) {
+func (t *tools) tryEncoder(device, name string) (*hwEncoder, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var last error
@@ -90,7 +91,7 @@ func (m *Service) tryEncoder(device, name string) (*hwEncoder, error) {
 			args = append(args, "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=0.5",
 				"-vf", hwUpload+",scale_vaapi=w=320:h=180:format=nv12")
 			args = append(append(args, e.encodeArgs(23, 1000)...), "-f", "null", "-")
-			out, err := exec.CommandContext(ctx, m.ffmpeg, args...).CombinedOutput()
+			out, err := exec.CommandContext(ctx, t.ffmpeg, args...).CombinedOutput()
 			if err == nil {
 				return e, nil
 			}
@@ -154,7 +155,7 @@ func (m *Service) HardwareStatus() HardwareStatus {
 	return st
 }
 
-// WarmHardware 在启动后先把显卡试好，第一次转码就不用等。
+// WarmHardware 在启动或换了 ffmpeg 后先把显卡试好，第一次转码就不用等。
 func (m *Service) WarmHardware() { m.hardware() }
 
 func lastLine(out string, err error) string {

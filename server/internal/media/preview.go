@@ -36,7 +36,7 @@ func previewStep(info *ProbeInfo) float64 {
 
 // Preview 返回第 n 段的预览图。
 func (m *Service) Preview(ctx context.Context, src string, n int) (string, error) {
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return "", ErrNoFFmpeg
 	}
 	info, err := m.Probe(ctx, src)
@@ -98,7 +98,7 @@ func (m *Service) grabPreview(ctx context.Context, src string, at, step float64,
 	from := max(min(at, end-1), 0) // 最后一段可能不到一帧长，往前让一点
 	// 过滤器里的时刻以定位点 to 为 0。关键帧前面还可能有几帧要参考更早的画面，解出来是花的，等关键帧出来再选
 	pick := fmt.Sprintf("select='st(0,max(ld(0),key));ld(0)*gte(t,%.3f)',setpts=0,scale=320:trunc(320/dar/2)*2", from-to)
-	cmd := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-nostdin", "-threads", "1",
+	cmd := exec.CommandContext(ctx, m.ffmpeg(), "-v", "error", "-nostdin", "-threads", "1",
 		"-noaccurate_seek", "-ss", strconv.FormatFloat(to, 'f', 3, 64), "-i", src,
 		"-map", "0:v:0", "-frames:v", "1", "-vf", pick, "-q:v", "5", "-f", "mjpeg", "pipe:1")
 	var out, problem bytes.Buffer

@@ -40,7 +40,7 @@ type PGSPart struct {
 
 // PGS 取第 index 条内封字幕里 at 秒所在的那一段。
 func (m *Service) PGS(ctx context.Context, src string, index int, at float64) (*PGSPart, error) {
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return nil, ErrNoFFmpeg
 	}
 	info, err := m.Probe(ctx, src)
@@ -99,7 +99,7 @@ func (m *Service) extractPGS(ctx context.Context, src string, index int, hasVide
 	if hasVideo {
 		args = append(args, "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-flush_packets", "1", "pipe:2")
 	}
-	cmd := exec.CommandContext(ctx, m.ffmpeg, args...)
+	cmd := exec.CommandContext(ctx, m.ffmpeg(), args...)
 	var sup bytes.Buffer
 	cmd.Stdout = &sup
 	stdin, err := cmd.StdinPipe()

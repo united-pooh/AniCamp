@@ -13,12 +13,12 @@ import (
 func TestResumeFrameIsTheFrameOnScreen(t *testing.T) {
 	dir := t.TempDir()
 	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
-	if m.ffmpeg == "" || m.ffprobe == "" {
+	if m.ffmpeg() == "" || m.ffprobe() == "" {
 		t.Skip("没有 ffmpeg")
 	}
 	// 前 2 秒黑、后 2 秒白，10 帧 / 秒：最后一张黑的在 1.9 秒
 	src := filepath.Join(dir, "a.mkv")
-	if out, err := exec.Command(m.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=black:s=64x36:r=10:d=2",
+	if out, err := exec.Command(m.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=black:s=64x36:r=10:d=2",
 		"-f", "lavfi", "-i", "color=white:s=64x36:r=10:d=2", "-filter_complex", "concat=n=2", "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", src).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}

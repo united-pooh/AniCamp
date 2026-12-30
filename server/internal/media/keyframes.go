@@ -61,7 +61,7 @@ func (m *Service) scanKeyframes(ctx context.Context, src string) ([]float64, err
 	defer cancel()
 	ctx, span := trace.Start(ctx, "ffprobe 扫关键帧")
 	defer span.Finish()
-	out, err := exec.CommandContext(ctx, m.ffprobe, "-v", "error", "-select_streams", "v:0",
+	out, err := exec.CommandContext(ctx, m.ffprobe(), "-v", "error", "-select_streams", "v:0",
 		"-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", src).Output()
 	if err != nil {
 		return nil, fmt.Errorf("读取关键帧失败：%w", err)

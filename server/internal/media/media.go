@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -51,7 +52,7 @@ type Service struct {
 	// Fonts 给特效字幕找字体。
 	Fonts *fonts.Index
 
-	ffmpeg, ffprobe, fpcalc string
+	tools atomic.Pointer[tools] // 外部程序；用 ReloadTools 换
 
 	// TMDB 接口与图片地址（测试时换成本地模拟服务）
 	tmdbAPI, tmdbImg, bgmImg string
@@ -67,10 +68,7 @@ type Service struct {
 	runMu   sync.Mutex // 启动 / 停掉 ffmpeg 时持有
 	pruneMu sync.Mutex
 
-	hwOnce     sync.Once // 试一次显卡能不能用
-	hwEncoders map[string]*hwEncoder
-	hwReason   string
-	hwFailed   map[string]bool // 硬件转失败过的文件，之后用 CPU 转（mu 保护）
+	hwFailed map[string]bool // 硬件转失败过的文件，之后用 CPU 转（mu 保护）
 
 	keyMu    sync.Mutex
 	keyCache map[string][]float64
@@ -95,39 +93,18 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		backup, _ := st.GetSetting("fallbackFont")
 		return fonts.Places{Main: main, Backup: backup}
 	})
-	m.ffmpeg, m.ffprobe, m.fpcalc = findTool("ffmpeg"), findTool("ffprobe"), findTool("fpcalc")
+	m.ReloadTools()
 	return m
-}
-
-// findTool 找现成编译好的外部程序：ANICAMP_FFMPEG_DIR 指定的目录 → AniCamp 程序所在目录 → 系统 PATH。
-// 路径只能由部署的人决定，不放进网页设置：能改路径就等于能在服务器上执行任意程序。
-func findTool(name string) string {
-	dirs := []string{os.Getenv("ANICAMP_FFMPEG_DIR")}
-	if exe, err := os.Executable(); err == nil {
-		dirs = append(dirs, filepath.Dir(exe))
-	}
-	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
-		if dir, err := filepath.Abs(dir); err == nil {
-			// 带路径分隔符时 LookPath 只看这个文件（Windows 会自动补 .exe）
-			if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
-				return p
-			}
-		}
-	}
-	p, _ := exec.LookPath(name)
-	return p
 }
 
 // Tools 汇报本机工具是否可用（G4 诊断）。
 func (m *Service) Tools() map[string]any {
+	t := m.tools.Load()
 	return map[string]any{
-		"ffmpeg":  m.ffmpeg != "",
-		"ffprobe": m.ffprobe != "",
-		"fpcalc":  m.fpcalc != "",
-		"paths":   map[string]string{"ffmpeg": m.ffmpeg, "ffprobe": m.ffprobe, "fpcalc": m.fpcalc},
+		"ffmpeg":  t.ffmpeg != "",
+		"ffprobe": t.ffprobe != "",
+		"fpcalc":  t.fpcalc != "",
+		"paths":   map[string]string{"ffmpeg": t.ffmpeg, "ffprobe": t.ffprobe, "fpcalc": t.fpcalc},
 	}
 }
 
@@ -454,7 +431,7 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 	if fileExists(p) {
 		return p, nil
 	}
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return "", ErrNoCover
 	}
 	files, err := m.st.ListFilesByEpisode(ep.ID)
@@ -482,7 +459,7 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 
 // ResumeFrame 是某个用户在 src 里看到 at 秒退出时的那一帧。每人每集只留最新的一张。
 func (m *Service) ResumeFrame(ctx context.Context, userID, episodeID, fileID int64, src string, at float64) (string, error) {
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return "", ErrNoCover
 	}
 	l := m.coverLock(episodeID)
@@ -520,7 +497,7 @@ func (m *Service) grabFrame(ctx context.Context, src, dst string, at float64) er
 	ctx, span := trace.Start(ctx, "ffmpeg 截帧")
 	defer span.Finish()
 	tmp := dst + ".tmp.jpg"
-	cmd := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-i", src,
+	cmd := exec.CommandContext(ctx, m.ffmpeg(), "-v", "error", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-i", src,
 		"-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-y", tmp)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)

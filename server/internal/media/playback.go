@@ -89,7 +89,7 @@ func parseFrac(s string) float64 {
 
 // Probe 探测一个文件；同一个文件（大小与修改时间没变）只跑一次 ffprobe。
 func (m *Service) Probe(ctx context.Context, path string) (*ProbeInfo, error) {
-	if m.ffprobe == "" {
+	if m.ffprobe() == "" {
 		return nil, ErrNoFFmpeg
 	}
 	st, err := os.Stat(path)
@@ -121,7 +121,7 @@ func (m *Service) runProbe(ctx context.Context, path string) (*ProbeInfo, error)
 	defer cancel()
 	ctx, span := trace.Start(ctx, "ffprobe 探测")
 	defer span.Finish()
-	out, err := exec.CommandContext(ctx, m.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
+	out, err := exec.CommandContext(ctx, m.ffprobe(), "-v", "error", "-show_streams", "-show_format", "-of", "json", path).Output()
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe 失败：%w", err)
 	}
@@ -285,7 +285,7 @@ var textSubs = map[string]string{".ass": "ass", ".ssa": "ass", ".srt": "srt"}
 
 // Subtitle 把内封字幕第 index 条（或外挂字幕文件）转成 WebVTT，缓存在数据目录。
 func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int) (string, error) {
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return "", ErrNoFFmpeg
 	}
 	dir := filepath.Join(m.cacheDir, "subs")
@@ -318,7 +318,7 @@ func (m *Service) Subtitle(ctx context.Context, cacheKey, src string, index int)
 	}
 	tmp := dst + ".tmp"
 	args = append(args, "-f", "webvtt", "-y", tmp)
-	cmd := exec.CommandContext(ctx, m.ffmpeg, args...)
+	cmd := exec.CommandContext(ctx, m.ffmpeg(), args...)
 	cmd.Stdin = stdin
 	if out, err := cmd.CombinedOutput(); err != nil {
 		os.Remove(tmp)

@@ -214,8 +214,7 @@ func TestFindToolPrefersBundled(t *testing.T) {
 	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ANICAMP_FFMPEG_DIR", dir)
-	if got := findTool("ffmpeg"); got != want {
+	if got := findTool("ffmpeg", dir); got != want {
 		t.Errorf("findTool = %q，应为 %q", got, want)
 	}
 }
@@ -227,7 +226,7 @@ func TestScaleFilter(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"1920x1080", "854x480"}, {"1920x800", "854x356"}, {"1440x1080", "640x480"}, {"320x240", "320x240"},
 	} {
-		out, err := exec.Command(m.ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=size="+c.in+":duration=0.1", "-frames:v", "1",
+		out, err := exec.Command(m.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=size="+c.in+":duration=0.1", "-frames:v", "1",
 			"-vf", encodeSpec{height: 480}.filter()+",showinfo", "-f", "null", "-", "-loglevel", "info").CombinedOutput()
 		if err != nil || !strings.Contains(string(out), " s:"+c.want+" ") {
 			t.Errorf("%s 缩到 480p 应为 %s：%v %s", c.in, c.want, err, out)

@@ -207,6 +207,7 @@ func settingsChanges(a, b settingsPayload) changes {
 	c.add("自动跳过片头片尾", onOff(a.AutoSkip), onOff(b.AutoSkip))
 	c.add("字体路径", a.FontDir, b.FontDir)
 	c.add("备用字体路径", a.FallbackFont, b.FallbackFont)
+	c.add("FFmpeg 路径", a.FFmpegDir, b.FFmpegDir)
 	return c
 }
 

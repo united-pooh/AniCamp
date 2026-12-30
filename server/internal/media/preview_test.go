@@ -25,10 +25,10 @@ func TestPreviewStep(t *testing.T) {
 func TestPreviewShowsItsOwnPart(t *testing.T) {
 	dir := t.TempDir()
 	m := New(nil, nil, nil, filepath.Join(dir, "cache"), func() string { return "" })
-	if m.ffmpeg == "" || m.ffprobe == "" {
+	if m.ffmpeg() == "" || m.ffprobe() == "" {
 		t.Skip("没有 ffmpeg")
 	}
-	if out, _ := exec.Command(m.ffmpeg, "-v", "error", "-encoders").Output(); !strings.Contains(string(out), " libx264 ") {
+	if out, _ := exec.Command(m.ffmpeg(), "-v", "error", "-encoders").Output(); !strings.Contains(string(out), " libx264 ") {
 		t.Skip("ffmpeg 没有 libx264")
 	}
 	// 每 2 秒换一种亮度，共 9 秒，正好一段一种
@@ -50,7 +50,7 @@ func TestPreviewShowsItsOwnPart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			src := filepath.Join(t.TempDir(), "a.mkv")
 			args := append(append([]string{}, inputs...), "-filter_complex", concat+"concat=n=5", "-c:v", "libx264", "-pix_fmt", "yuv420p")
-			if out, err := exec.Command(m.ffmpeg, append(append(args, enc...), src)...).CombinedOutput(); err != nil {
+			if out, err := exec.Command(m.ffmpeg(), append(append(args, enc...), src)...).CombinedOutput(); err != nil {
 				t.Fatalf("%v %s", err, out)
 			}
 			ctx := context.Background()

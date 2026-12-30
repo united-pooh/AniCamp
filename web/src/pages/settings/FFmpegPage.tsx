@@ -46,7 +46,7 @@ const perEpisode = (videoKbps: number, audioKbps: number) => formatBytes(((video
 export function FFmpegPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const { transcode: form, setTranscode: set } = useSettingsForm()
+  const { form: settings, saved, set: setSettings, transcode: form, setTranscode: set } = useSettingsForm()
   const { data, error } = useQuery({ queryKey: ['transcode'], queryFn: api.transcode })
 
   const clearCache = useMutation({
@@ -101,9 +101,33 @@ export function FFmpegPage() {
           {ffmpeg.path ? (
             <span className="mono">{ffmpeg.path}</span>
           ) : (
-            '没找到 ffmpeg，只能播放原文件。装好 ffmpeg 和 ffprobe 后重启 AniCamp。'
+            '没找到 ffmpeg，只能播放原文件。装好后在下面填它所在的目录。'
           )}
         </p>
+        <div className="field settings__gap">
+          <label className="field__label" htmlFor="ffmpeg-dir">
+            FFmpeg 路径
+          </label>
+          <input
+            id="ffmpeg-dir"
+            className="input"
+            value={ffmpeg.envDir || settings.ffmpegDir}
+            onChange={(e) => setSettings({ ffmpegDir: e.target.value })}
+            placeholder="自动查找"
+            disabled={Boolean(ffmpeg.envDir)}
+            spellCheck={false}
+          />
+          <span className="field__hint">
+            {ffmpeg.envDir
+              ? '由环境变量 ANICAMP_FFMPEG_DIR 指定，不能在这里改'
+              : '填 ffmpeg 和 ffprobe 所在的目录；用 Docker 要先把目录挂进容器'}
+          </span>
+          {ffmpeg.dirMissing && settings.ffmpegDir === saved.ffmpegDir && (
+            <span className="note">
+              <span className="probe__dot" aria-hidden /> 里面没有 ffmpeg{ffmpeg.path && '，现在用的是自动找到的'}
+            </span>
+          )}
+        </div>
       </section>
 
       <section className="card">

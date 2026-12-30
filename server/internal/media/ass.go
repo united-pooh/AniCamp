@@ -59,7 +59,7 @@ func readSubtitle(path string) (string, error) {
 
 // EmbeddedASS 原样取出第 index 条内封 ASS 字幕。字幕夹在整个文件里，要读一遍全片，所以取过的存在缓存里。
 func (m *Service) EmbeddedASS(ctx context.Context, src string, index int) (string, error) {
-	if m.ffmpeg == "" {
+	if m.ffmpeg() == "" {
 		return "", ErrNoFFmpeg
 	}
 	info, err := m.Probe(ctx, src)
@@ -85,7 +85,7 @@ func (m *Service) EmbeddedASS(ctx context.Context, src string, index int) (strin
 		ctx, span := trace.Start(ctx, "ffmpeg 取 ASS 字幕")
 		defer span.Finish()
 		var out, problems bytes.Buffer
-		cmd := exec.CommandContext(ctx, m.ffmpeg, "-v", "error", "-i", src, "-map", fmt.Sprintf("0:s:%d", index), "-c", "copy", "-f", "ass", "pipe:1")
+		cmd := exec.CommandContext(ctx, m.ffmpeg(), "-v", "error", "-i", src, "-map", fmt.Sprintf("0:s:%d", index), "-c", "copy", "-f", "ass", "pipe:1")
 		cmd.Stdout, cmd.Stderr = &out, &problems
 		if err := cmd.Run(); err != nil {
 			if ctx.Err() != nil {
