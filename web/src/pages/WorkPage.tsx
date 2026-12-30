@@ -474,111 +474,115 @@ export function WorkPage() {
         )}
       </section>
 
-      {series && series.works.length > 1 && (
-        <section className="work__section" aria-labelledby="series-title">
-          <div className="section__head">
-            <h2 className="section__title" id="series-title">
-              {series.name}
-            </h2>
-            <Link className="btn btn--subtle btn--sm" to={`/series/${series.id}`}>
-              系列页
-              <Icon name="chevron-right" size={15} />
-            </Link>
-          </div>
-          <div className="siblings">
-            {series.works.map((w) => (
-              <Link
-                key={w.id}
-                to={`/works/${w.id}`}
-                aria-current={w.id === work.id ? 'page' : undefined}
-                className="sibling"
-              >
-                <span className="sibling__cover" data-zoom={`work-${w.id}`}>
-                  <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
-                </span>
-                <span className="sibling__text">
-                  <span className="sibling__title clamp-2">{w.titleCn}</span>
-                  <span className="sibling__sub">{seasonLabel(w.season, w.year)}</span>
-                  <Lights lights={w.lights} />
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="work__more">
+        <div className="work__lead">
+          {series && series.works.length > 1 && (
+            <section className="work__section" aria-labelledby="series-title">
+              <div className="section__head">
+                <h2 className="section__title" id="series-title">
+                  {series.name}
+                </h2>
+                <Link className="btn btn--subtle btn--sm" to={`/series/${series.id}`}>
+                  系列页
+                  <Icon name="chevron-right" size={15} />
+                </Link>
+              </div>
+              <div className="siblings">
+                {series.works.map((w) => (
+                  <Link
+                    key={w.id}
+                    to={`/works/${w.id}`}
+                    aria-current={w.id === work.id ? 'page' : undefined}
+                    className="sibling"
+                  >
+                    <span className="sibling__cover" data-zoom={`work-${w.id}`}>
+                      <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
+                    </span>
+                    <span className="sibling__text">
+                      <span className="sibling__title clamp-2">{w.titleCn}</span>
+                      <span className="sibling__sub">{seasonLabel(w.season, w.year)}</span>
+                      <Lights lights={w.lights} />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
-      <section className="work__section about" aria-label="介绍">
-        <div>
-          <p className="work__summary">{work.summary || '暂无简介。'}</p>
-          {work.tags.length > 0 && (
-            <div className="tagrow">
-              {work.tags.map((t) => (
-                <span key={t} className="tag">
-                  {t}
-                </span>
-              ))}
+          <section className="work__section about" aria-label="介绍">
+            <div>
+              <p className="work__summary">{work.summary || '暂无简介。'}</p>
+              {work.tags.length > 0 && (
+                <div className="tagrow">
+                  {work.tags.map((t) => (
+                    <span key={t} className="tag">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+            <dl className="kv">
+              <dt>首播</dt>
+              <dd>{formatDateFull(work.airDate) || '未知'}</dd>
+              <dt>放送</dt>
+              <dd>{airing || '未知'}</dd>
+              {work.stat.nextAirAt && (
+                <>
+                  <dt>下一集</dt>
+                  <dd>{formatWhen(work.stat.nextAirAt)}</dd>
+                </>
+              )}
+              <dt>制作</dt>
+              <dd>{work.studio || '未知'}</dd>
+              <dt>形式</dt>
+              <dd>{work.format || '未知'}</dd>
+              <dt>字幕组</dt>
+              <dd>{work.subgroupPref || '没选过'}</dd>
+              <dt>bgm</dt>
+              <dd>
+                {work.bgmSubjectId > 0 ? (
+                  <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
+                    {work.bgmSubjectId}
+                  </a>
+                ) : (
+                  '无'
+                )}
+              </dd>
+            </dl>
+          </section>
         </div>
-        <dl className="kv">
-          <dt>首播</dt>
-          <dd>{formatDateFull(work.airDate) || '未知'}</dd>
-          <dt>放送</dt>
-          <dd>{airing || '未知'}</dd>
-          {work.stat.nextAirAt && (
-            <>
-              <dt>下一集</dt>
-              <dd>{formatWhen(work.stat.nextAirAt)}</dd>
-            </>
-          )}
-          <dt>制作</dt>
-          <dd>{work.studio || '未知'}</dd>
-          <dt>形式</dt>
-          <dd>{work.format || '未知'}</dd>
-          <dt>字幕组</dt>
-          <dd>{work.subgroupPref || '没选过'}</dd>
-          <dt>bgm</dt>
-          <dd>
-            {work.bgmSubjectId > 0 ? (
-              <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
-                {work.bgmSubjectId}
-              </a>
-            ) : (
-              '无'
-            )}
-          </dd>
-        </dl>
-      </section>
 
-      <section className="work__section accordion" aria-label="更多">
-        {info('credits', '制作人员与声优', <Credits workId={work.id} />)}
-        {info(
-          'sources',
-          <>
-            下载源
-            {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
-          </>,
-          <SourcePanel work={work} />,
-        )}
-        {info(
-          'prefs',
-          '这部番的设置',
-          <WorkPrefsForm
-            key={work.id}
-            workId={work.id}
-            titleAuto={work.titleAuto}
-            titleOverride={work.titleOverride}
-            subgroupPref={work.subgroupPref}
-            autoDownload={work.autoDownload}
-            autoEpFrom={work.autoEpFrom}
-            autoEpTo={work.autoEpTo}
-            excludes={work.excludes}
-            subgroups={knownSubgroups}
-            merged={data?.merged ?? []}
-            onSaved={invalidate}
-          />,
-        )}
-      </section>
+        <section className="work__section accordion" aria-label="更多">
+          {info('credits', '制作人员与声优', <Credits workId={work.id} />)}
+          {info(
+            'sources',
+            <>
+              下载源
+              {work.sourceState === 'pending' && <span className="chip chip--pref">待确认</span>}
+            </>,
+            <SourcePanel work={work} />,
+          )}
+          {info(
+            'prefs',
+            '这部番的设置',
+            <WorkPrefsForm
+              key={work.id}
+              workId={work.id}
+              titleAuto={work.titleAuto}
+              titleOverride={work.titleOverride}
+              subgroupPref={work.subgroupPref}
+              autoDownload={work.autoDownload}
+              autoEpFrom={work.autoEpFrom}
+              autoEpTo={work.autoEpTo}
+              excludes={work.excludes}
+              subgroups={knownSubgroups}
+              merged={data?.merged ?? []}
+              onSaved={invalidate}
+            />,
+          )}
+        </section>
+      </div>
 
       <MetadataDialogs target={{ scope: 'work', work }} dialog={metaDialog} onClose={() => setMetaDialog(null)} />
 

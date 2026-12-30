@@ -25,7 +25,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-8);
-  min-height: clamp(400px, 62vh, 620px);
+  min-height: clamp(400px, 62vh, max(620px, min(26vw, 50vh)));
   padding: var(--space-14) var(--gutter) var(--space-10);
   overflow: hidden;
   isolation: isolate;
@@ -72,7 +72,7 @@
 
 .stage__body {
   min-width: 0;
-  max-width: 720px;
+  max-width: max(720px, 40vw);
 }
 
 .stage__title {
@@ -101,7 +101,7 @@
 
 .stage__num {
   color: var(--text);
-  font-size: 34px;
+  font-size: calc(34px * var(--ui));
   line-height: 1;
 }
 
@@ -134,7 +134,7 @@
 
 .stage__pick {
   flex: none;
-  width: 72px;
+  width: max(72px, 4.2vw);
   border-radius: var(--radius-sm);
   opacity: 0.72;
   transition:
@@ -148,7 +148,7 @@
 }
 
 .stage__pick[aria-checked='true'] {
-  width: 96px;
+  width: max(96px, 5.6vw);
   opacity: 1;
   box-shadow: 0 0 0 2.5px var(--text);
 }
@@ -235,7 +235,7 @@
   width: 100%;
   height: 34px;
   color: var(--text-dim);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
 }
 
 .loading .meter {
@@ -279,17 +279,17 @@
 }
 
 .day__date {
-  font-size: 30px;
+  font-size: calc(30px * var(--ui));
   line-height: 1.1;
 }
 
 .day__name {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
 }
 
 .day__count {
   color: var(--text-faint);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
 }
 
 .day--today .day__head,
@@ -307,6 +307,7 @@
 }
 
 .slot {
+  --slot-cover: max(40px, 2.4vw);
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -323,7 +324,7 @@
 
 .slot__cover {
   flex: none;
-  width: 40px;
+  width: var(--slot-cover);
 }
 
 .slot__cover .poster {
@@ -337,19 +338,19 @@
 
 .slot__time {
   color: var(--text-dim);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
   line-height: 1.25;
 }
 
 .slot__title {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   line-height: 1.35;
 }
 
 /* 有能看的：封面角上亮一盏 */
 .slot__lit {
   position: absolute;
-  left: 41px;
+  left: calc(var(--slot-cover) + 1px);
   top: 5px;
   width: 9px;
   height: 9px;
@@ -360,7 +361,7 @@
 
 .week__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) - 8px), 1fr));
   gap: var(--space-6) var(--space-4);
   margin-top: var(--space-5);
   animation: rise var(--dur-slow) var(--ease);

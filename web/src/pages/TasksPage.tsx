@@ -278,7 +278,7 @@ export function TasksPage() {
             />
             全选
           </label>
-          {groupByWork(visible).map(group)}
+          <div className="taskgroups">{groupByWork(visible).map(group)}</div>
         </>
       )}
 

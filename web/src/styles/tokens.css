@@ -92,28 +92,31 @@
   --shadow-lamp: 0 0 24px -4px var(--lamp-glow);
   --shadow-text: 0 2px 14px rgba(0, 0, 0, 0.7);
 
+  /* ---------- 整体放大：文字、间距、按钮、图标都乘它 ---------- */
+  --ui: 1;
+
   /* ---------- 间距（写新代码时按这档取） ---------- */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-14: 56px;
+  --space-1: calc(4px * var(--ui));
+  --space-2: calc(8px * var(--ui));
+  --space-3: calc(12px * var(--ui));
+  --space-4: calc(16px * var(--ui));
+  --space-5: calc(20px * var(--ui));
+  --space-6: calc(24px * var(--ui));
+  --space-8: calc(32px * var(--ui));
+  --space-10: calc(40px * var(--ui));
+  --space-14: calc(56px * var(--ui));
 
   /* ---------- 字号 ---------- */
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
-  --text-base: 14px;
-  --text-md: 15px;
-  --text-lg: 17px;
-  --text-xl: 20px;
-  --text-2xl: 28px;
-  --text-3xl: 40px;
-  --text-hero: clamp(34px, 4.6vw, 68px); /* 番名，首页舞台 */
-  --text-title: clamp(28px, 3.4vw, 48px); /* 番名，作品页 */
+  --text-xs: calc(11.5px * var(--ui));
+  --text-sm: calc(12.5px * var(--ui));
+  --text-base: calc(14px * var(--ui));
+  --text-md: calc(15px * var(--ui));
+  --text-lg: calc(17px * var(--ui));
+  --text-xl: calc(20px * var(--ui));
+  --text-2xl: calc(28px * var(--ui));
+  --text-3xl: calc(40px * var(--ui));
+  --text-hero: clamp(34px, 4.6vw, max(68px, 2.8vw)); /* 番名，首页舞台 */
+  --text-title: clamp(28px, 3.4vw, max(48px, 2.2vw)); /* 番名，作品页 */
 
   /* ---------- 动效 ---------- */
   --dur-fast: 140ms;
@@ -139,11 +142,21 @@
   --z-select: 110; /* 下拉选项：弹层和播放器里也会用到，盖在它们上面 */
 
   /* ---------- 布局 ---------- */
-  --sidebar-w: 80px;
-  --assistant-w: 420px;
-  --tent: 52px; /* 右下角帐篷的大小 */
+  --sidebar-w: calc(80px * var(--ui));
+  --assistant-w: calc(420px * var(--ui));
+  --tent: calc(52px * var(--ui)); /* 右下角帐篷的大小 */
   --gutter: clamp(16px, 3vw, 44px);
-  --rail-gap: 16px;
+  --rail-gap: var(--space-4);
+
+  /* ---------- 图片和列宽：屏幕越宽越大，1440 及以下是最小值 ---------- */
+  --poster-w: max(150px, 78px + 5vw); /* 海报墙里一张海报至少多宽 */
+  --hero-cover: max(208px, 130px + 5.4vw); /* 作品页的大封面 */
+  --row-cover: max(44px, 20px + 1.3vw); /* 一部番一行里的小封面 */
+  --row-w: calc(700px * var(--ui)); /* 一部番一行至少多宽，放得下两份就排两列 */
+  --ep-w: max(340px, 160px + 10.6vw); /* 一集至少多宽 */
+  --ep-still: max(136px, 70px + 4vw); /* 剧集剧照 */
+  --form-w: calc(1088px * var(--ui)); /* 设置页：再宽就居中 */
+  --measure: 62em; /* 大段文字一行最长 */
 
   /* ---------- 字体 ---------- */
   --font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
@@ -168,6 +181,14 @@
 /* 电脑上页边正好放得下帐篷，滚到哪里都不压内容 */
 @media (min-width: 861px) {
   :root {
-    --gutter: calc(var(--tent) + var(--space-1));
+    --gutter: max(var(--tent) + var(--space-1), 2.5vw);
+  }
+}
+
+/* 4K 屏按 100% 缩放：不放大的话字和按钮都小得看不清。
+   带高度条件是为了排开带鱼屏，它们一样宽，但字本来就是正常大小 */
+@media (min-width: 3000px) and (min-height: 1500px) {
+  :root {
+    --ui: 1.25;
   }
 }

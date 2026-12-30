@@ -4,10 +4,10 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 42px;
+  height: calc(42px * var(--ui));
   padding: 0 20px;
   border-radius: var(--radius-pill);
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--ui));
   font-weight: 650;
   white-space: nowrap;
   transition:
@@ -54,13 +54,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 58px;
-  height: 34px;
+  min-width: calc(58px * var(--ui));
+  height: calc(34px * var(--ui));
   padding: 0 13px 0 11px;
   border-radius: var(--radius-pill);
   background: var(--lamp);
   color: var(--lamp-ink);
-  font-size: 17px;
+  font-size: calc(17px * var(--ui));
   line-height: 1;
   transition:
     background var(--dur) var(--ease),
@@ -114,19 +114,19 @@
 }
 
 .btn--sm {
-  height: 32px;
+  height: calc(32px * var(--ui));
   padding: 0 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
 }
 
 .btn--lg {
-  height: 48px;
+  height: calc(48px * var(--ui));
   padding: 0 26px;
-  font-size: 15.5px;
+  font-size: calc(15.5px * var(--ui));
 }
 
 .btn--round {
-  width: 48px;
+  width: calc(48px * var(--ui));
   padding: 0;
 }
 
@@ -136,13 +136,13 @@
 }
 
 .icon-btn {
-  width: 34px;
-  height: 34px;
+  width: calc(34px * var(--ui));
+  height: calc(34px * var(--ui));
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: var(--text-dim);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
   line-height: 1;
   transition:
     background var(--dur) var(--ease),
@@ -233,12 +233,12 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  height: 34px;
+  height: calc(34px * var(--ui));
   padding: 0 16px;
   border-radius: var(--radius-pill);
   background: var(--tint);
   color: var(--text-dim);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
   font-weight: 600;
   white-space: nowrap;
   transition:
@@ -312,18 +312,18 @@
 
 /* ---------- 灯串（components/Lights.tsx）：一集一盏，没亮的只是线上的一个小点 ---------- */
 .lights {
-  --dot: 4px;
+  --dot: calc(4px * var(--ui));
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: calc(3px * var(--ui));
   min-width: 0;
 }
 
 .lights .cell {
   flex: 1 1 0;
   min-width: 3px;
-  max-width: var(--cell-w, 7px);
-  height: 14px;
+  max-width: var(--cell-w, calc(7px * var(--ui)));
+  height: calc(14px * var(--ui));
   border-radius: var(--radius-pill);
 }
 
@@ -331,7 +331,7 @@
 .lights__more {
   flex: none;
   width: 9px;
-  height: 14px;
+  height: calc(14px * var(--ui));
   background: radial-gradient(circle, var(--cell-dim) 1px, transparent 1.5px) 0 50% / 4.5px 4px repeat-x;
 }
 
@@ -379,7 +379,7 @@
 }
 
 .lights .cell--f {
-  --dot: 2.5px;
+  --dot: calc(2.5px * var(--ui));
 }
 
 /* ---------- 表单 ---------- */
@@ -390,24 +390,24 @@
 }
 
 .field__label {
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui));
   color: var(--text-dim);
 }
 
 .field__hint {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui));
   color: var(--text-faint);
 }
 
 .input,
 .select {
-  height: 42px;
+  height: calc(42px * var(--ui));
   padding: 0 13px;
   border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui));
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
@@ -458,8 +458,8 @@
 .searchbox__opt {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: calc(30px * var(--ui));
+  height: calc(30px * var(--ui));
   border-radius: var(--radius-sm);
   color: var(--text-faint);
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
@@ -570,10 +570,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 36px;
+  min-height: calc(36px * var(--ui));
   padding: 7px;
   border-radius: var(--radius-sm);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
   outline: none;
   cursor: pointer;
   user-select: none;
@@ -636,7 +636,7 @@
 }
 
 .poster__glyph {
-  font-size: 64px;
+  font-size: calc(64px * var(--ui));
   font-weight: 800;
   color: var(--tint-hover);
   user-select: none;
@@ -647,7 +647,7 @@
   left: 12px;
   right: 12px;
   bottom: 12px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui));
   font-weight: 600;
   line-height: 1.35;
   color: var(--on-image-dim);
@@ -677,10 +677,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
+  height: calc(22px * var(--ui));
   padding: 0 9px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ui));
   font-weight: 650;
   letter-spacing: 0.02em;
   backdrop-filter: blur(var(--blur-sm));
@@ -697,11 +697,11 @@
 .badge--time {
   left: 8px;
   top: 8px;
-  height: 24px;
+  height: calc(24px * var(--ui));
   padding: 0 8px;
   background: var(--glass-strong);
   color: var(--on-image);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
 }
 
 .badge--count {
@@ -715,7 +715,7 @@
 .badge--fav {
   right: 8px;
   bottom: 10px;
-  width: 22px;
+  width: calc(22px * var(--ui));
   padding: 0;
   background: var(--glass);
   color: var(--on-image);
@@ -743,13 +743,13 @@
 }
 
 .rail__title {
-  font-size: 20px;
+  font-size: calc(20px * var(--ui));
   font-weight: 680;
   letter-spacing: -0.01em;
 }
 
 .rail__subtitle {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   color: var(--text-dim);
 }
 
@@ -765,14 +765,14 @@
 }
 
 .rail__btn {
-  width: 32px;
-  height: 32px;
+  width: calc(32px * var(--ui));
+  height: calc(32px * var(--ui));
   border-radius: 50%;
   background: var(--tint);
   color: var(--text);
   display: grid;
   place-items: center;
-  font-size: 18px;
+  font-size: calc(18px * var(--ui));
   line-height: 1;
   transition:
     background var(--dur) var(--ease),
@@ -792,7 +792,7 @@
 .rail__track {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: var(--rail-item, 196px);
+  grid-auto-columns: var(--rail-item, calc(196px * var(--ui)));
   gap: var(--rail-gap);
   overflow-x: auto;
   padding: 6px var(--gutter) 10px;
@@ -853,19 +853,19 @@
 
 /* 卡片窄，28 集也要放得下 */
 .workcard__meta .lights {
-  --cell-w: 5px;
-  gap: min(3px, 1.8%);
+  --cell-w: calc(5px * var(--ui));
+  gap: min(3px * var(--ui), 1.8%);
   margin-top: 6px;
 }
 
 .workcard__meta .cell {
   min-width: 0;
-  height: 9px;
+  height: calc(9px * var(--ui));
 }
 
 .workcard__meta .lights__more {
-  width: 5px;
-  height: 9px;
+  width: calc(5px * var(--ui));
+  height: calc(9px * var(--ui));
 }
 
 /* 播放键浮在海报右下角，不跟着海报倾斜 */
@@ -887,14 +887,14 @@
 }
 
 .workcard__title {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui));
   font-weight: 600;
   line-height: 1.35;
 }
 
 .workcard__sub {
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui));
 }
 
 /* ---------- 菜单 ---------- */
@@ -902,7 +902,7 @@
   position: absolute;
   top: 40px;
   right: 0;
-  min-width: 176px;
+  min-width: calc(176px * var(--ui));
   padding: 6px;
   border-radius: var(--radius-card);
   background: var(--surface-3);
@@ -952,7 +952,7 @@
   text-align: left;
   padding: 9px 10px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   color: var(--text);
 }
 
@@ -1011,8 +1011,8 @@
 
 .sheet__panel {
   position: relative;
-  width: min(720px, 100%);
-  max-height: min(84vh, 780px);
+  width: min(720px * var(--ui), 100%);
+  max-height: min(84vh, 780px * var(--ui));
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -1031,13 +1031,13 @@
 }
 
 .sheet__title {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui));
   font-weight: 680;
 }
 
 .sheet__subtitle {
   margin-top: 3px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   color: var(--text-dim);
 }
 
@@ -1087,13 +1087,13 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 360px;
+  max-width: calc(360px * var(--ui));
   padding: 12px 16px;
   border-radius: var(--radius-card);
   background: var(--surface-3);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-pop);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
 }
 
 .toast__action {
@@ -1136,7 +1136,7 @@
 }
 
 .empty__title {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
   font-weight: 600;
   color: var(--text);
 }
@@ -1158,8 +1158,8 @@
 }
 
 .spinner {
-  width: 18px;
-  height: 18px;
+  width: calc(18px * var(--ui));
+  height: calc(18px * var(--ui));
   border-radius: 50%;
   border: 2px solid var(--tint-strong);
   border-top-color: var(--accent);
@@ -1194,7 +1194,7 @@
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
 }
 
 .spec__row {
@@ -1256,14 +1256,14 @@
 
 .mdlg__title {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui));
   font-weight: 650;
 }
 
 .mdlg__desc {
   display: block;
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--ui));
   line-height: 1.6;
   color: var(--text-dim);
 }
@@ -1272,7 +1272,7 @@
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--ok-soft);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
 }
 
 .mdlg__result p {
@@ -1311,7 +1311,7 @@
 }
 
 .imged__drop--poster {
-  width: 160px;
+  width: calc(160px * var(--ui));
   aspect-ratio: 2 / 3;
 }
 
@@ -1399,7 +1399,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: 40px;
+  min-height: calc(40px * var(--ui));
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   color: var(--text);
@@ -1594,7 +1594,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: calc(32px * var(--ui));
   padding-top: var(--space-2);
   border-top: 1px solid var(--line);
 }
@@ -1627,7 +1627,7 @@
 
 .askbox__input {
   width: 100%;
-  min-height: 44px;
+  min-height: calc(44px * var(--ui));
   max-height: 200px;
   padding: 2px var(--space-1) 0;
   border: 0;
@@ -1659,7 +1659,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: calc(28px * var(--ui));
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
@@ -1694,8 +1694,8 @@
 
 .askbox__send {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: calc(32px * var(--ui));
+  height: calc(32px * var(--ui));
   margin-left: auto;
   display: grid;
   place-items: center;
@@ -1774,6 +1774,11 @@
   /* 保存条、批量条排在帐篷左边，提示排在上面 */
   body:has(.tent) :is(.settings__save, .bulkbar) {
     right: calc(var(--tent) + var(--space-4));
+  }
+
+  /* 设置页居中后，保存条跟着表单的右边走 */
+  body:has(.tent) .settings__save {
+    right: max(var(--tent) + var(--space-4), (100vw - var(--sidebar-w) - var(--form-w)) / 2);
   }
 
   body:has(.tent) .toasts {
@@ -1856,6 +1861,9 @@
 
 /* ---------- 一部番一行：海报、标题、灯串、一个动作 ---------- */
 .rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--row-w)), 1fr));
+  column-gap: var(--space-14);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1863,14 +1871,15 @@
 
 .row {
   position: relative;
+  min-width: 0;
   border-radius: var(--radius-card);
 }
 
 /* 分隔线画在两行之间；指到哪行，上下两条都收起来 */
-.row + .row::before {
+.row::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto 68px;
+  inset: auto 0 0 calc(var(--row-cover) + var(--space-6));
   height: 1px;
   background: var(--line);
 }
@@ -1893,7 +1902,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 44px minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: var(--row-cover) minmax(0, 6fr) minmax(0, 5fr);
   align-items: center;
   gap: var(--space-4);
   padding: 9px 0 9px var(--space-3);
@@ -1910,14 +1919,14 @@
 
 /* 每部番的第 N 集都在同一列上，竖着看也对得齐 */
 .row__link .lights {
-  --cell-w: 9px;
-  --dot: 6px;
-  gap: min(7px, 1.8%);
+  --cell-w: calc(9px * var(--ui));
+  --dot: calc(6px * var(--ui));
+  gap: min(7px * var(--ui), 1.8%);
 }
 
 .row__link .cell,
 .row__link .lights__more {
-  height: 20px;
+  height: calc(20px * var(--ui));
 }
 
 .row__link .cell {
@@ -1935,7 +1944,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui));
   font-weight: 620;
 }
 
@@ -1951,7 +1960,7 @@
 
 .row__status {
   color: var(--text-dim);
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--ui));
 }
 
 .row--soon .row__title,
@@ -1961,9 +1970,14 @@
 
 .row__action {
   flex: none;
-  width: 116px;
+  width: calc(116px * var(--ui));
   display: flex;
   justify-content: flex-end;
+}
+
+/* 整个列表都没有能点的，就不留这一列 */
+.rows:not(:has(.row__action > *)) .row__action {
+  display: none;
 }
 
 .row__when {
@@ -1985,6 +1999,12 @@
 
   .row__text {
     align-self: end;
+  }
+
+  .row__title .clamp-2 {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .row__link .lights {

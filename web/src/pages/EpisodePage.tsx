@@ -284,51 +284,53 @@ export function EpisodePage() {
       <div className="epdetail__body">
         {episode.summary && <p className="epdetail__summary">{episode.summary}</p>}
 
-        <div className="epdetail__section">
-          <div className="epdetail__sectionhead">
-            <h2 className="section__title">文件</h2>
-            <span className="epdetail__sectionactions">
-              {episode.releases.length > 0 && (
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPickOpen(true)}>
-                  {files.length > 0 ? '再下载一个版本' : '选择字幕组下载'}
-                </button>
-              )}
-              {files.length > 0 && (
-                <button type="button" className="btn btn--subtle btn--sm" onClick={() => setVersionsOpen(true)}>
-                  管理版本…
-                </button>
-              )}
-            </span>
+        <div className="epdetail__files">
+          <div className="epdetail__section">
+            <div className="epdetail__sectionhead">
+              <h2 className="section__title">文件</h2>
+              <span className="epdetail__sectionactions">
+                {episode.releases.length > 0 && (
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setPickOpen(true)}>
+                    {files.length > 0 ? '再下载一个版本' : '选择字幕组下载'}
+                  </button>
+                )}
+                {files.length > 0 && (
+                  <button type="button" className="btn btn--subtle btn--sm" onClick={() => setVersionsOpen(true)}>
+                    管理版本…
+                  </button>
+                )}
+              </span>
+            </div>
+            {files.length === 0 && <p className="note">还没下载{episode.releases.length > 0 ? ` · 有 ${episode.releases.length} 个版本可选` : ''}</p>}
+            {files.map((f) => (
+              <FileCard key={f.id} f={f} onPlay={() => navigate(`/play/${f.id}`)} />
+            ))}
+            {subtitles.length > 0 && (
+              <p className="note">外挂字幕：{subtitles.map((s) => s.path.split('/').pop()).join('、')}</p>
+            )}
           </div>
-          {files.length === 0 && <p className="note">还没下载{episode.releases.length > 0 ? ` · 有 ${episode.releases.length} 个版本可选` : ''}</p>}
-          {files.map((f) => (
-            <FileCard key={f.id} f={f} onPlay={() => navigate(`/play/${f.id}`)} />
-          ))}
-          {subtitles.length > 0 && (
-            <p className="note">外挂字幕：{subtitles.map((s) => s.path.split('/').pop()).join('、')}</p>
+
+          {tasks.length > 0 && (
+            <section className="card">
+              <h2 className="card__title">下载任务</h2>
+              <ul className="epdetail__tasks">
+                {tasks.map((t) => (
+                  <li key={t.id}>
+                    <span className={`chip ${t.status === 'completed' ? 'chip--ok' : ''}`}>{TASK_STATUS[t.status]}</span>
+                    <span>
+                      {t.subgroup || '未知字幕组'} {t.resolution}
+                    </span>
+                    <span className="dim">
+                      {t.downloader}
+                      {t.status === 'downloading' ? ` · ${Math.round(t.progress * 100)}%` : ''} · {relativeTime(t.createdAt)}
+                    </span>
+                    {t.error && <span className="epdetail__err">{t.error}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </div>
-
-        {tasks.length > 0 && (
-          <section className="card">
-            <h2 className="card__title">下载任务</h2>
-            <ul className="epdetail__tasks">
-              {tasks.map((t) => (
-                <li key={t.id}>
-                  <span className={`chip ${t.status === 'completed' ? 'chip--ok' : ''}`}>{TASK_STATUS[t.status]}</span>
-                  <span>
-                    {t.subgroup || '未知字幕组'} {t.resolution}
-                  </span>
-                  <span className="dim">
-                    {t.downloader}
-                    {t.status === 'downloading' ? ` · ${Math.round(t.progress * 100)}%` : ''} · {relativeTime(t.createdAt)}
-                  </span>
-                  {t.error && <span className="epdetail__err">{t.error}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
       </div>
 
       <MetadataDialogs target={{ scope: 'episode', work, episode }} dialog={dialog} onClose={() => setDialog(null)} />
