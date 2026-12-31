@@ -19,6 +19,8 @@ type slowAdapter struct {
 	removes atomic.Int32
 	visible atomic.Bool
 	addErr  error
+
+	resumeErr error
 }
 
 func (a *slowAdapter) Name() string { return "slow" }
@@ -33,6 +35,8 @@ func (a *slowAdapter) Remove(ctx context.Context, id string, deleteFiles bool) e
 	a.removes.Add(1)
 	return nil
 }
+
+func (a *slowAdapter) Resume(context.Context, string) error { return a.resumeErr }
 
 func (a *slowAdapter) Get(ctx context.Context, id string) (*downloader.Task, error) {
 	if !a.visible.Load() {
@@ -224,6 +228,25 @@ func TestRetryResubmitsWhenDownloaderLostTask(t *testing.T) {
 	_ = svc.SubmitPending(ctx)
 	if got, _ := st.GetTask(task.ID); got.Status != string(downloader.StatusWaiting) || adapter.adds.Load() != 2 {
 		t.Fatalf("重试后应重新提交：%+v，共 %d 次", got, adapter.adds.Load())
+	}
+}
+
+// aria2 里出错的任务还查得到，但接不下去：「重试」和「继续」都要重新提交。
+func TestRetryAndResumeResubmitWhenDownloaderCannotResume(t *testing.T) {
+	for name, op := range map[string]func(*Service, context.Context, int64) error{"重试": (*Service).Retry, "继续": (*Service).Resume} {
+		ctx := context.Background()
+		svc, adapter, _, req := newSlowService(t)
+		task, _ := svc.Create(ctx, req)
+		_ = svc.SubmitPending(ctx)
+		adapter.visible.Store(true)
+		adapter.resumeErr = downloader.ErrNotFound
+		if err := op(svc, ctx, task.ID); err != nil {
+			t.Fatalf("%s：%v", name, err)
+		}
+		_ = svc.SubmitPending(ctx)
+		if n := adapter.adds.Load(); n != 2 {
+			t.Errorf("%s后应重新提交，共提交 %d 次", name, n)
+		}
 	}
 }
 

@@ -54,6 +54,9 @@ export function pct(part: number, whole: number): number {
   return Math.min(100, Math.max(0, (part / whole) * 100))
 }
 
+/** 下载进度（0–1）的整数百分比：向下取整，没下完不会显示 100%。 */
+export const wholePercent = (progress: number) => Math.floor(pct(progress, 1))
+
 /** 集号标签：正片 E05、特别篇 SP01、OP01、ED01、PV01。 */
 export function epLabel(type: number, epNo: number): string {
   const n = pad2(epNo)

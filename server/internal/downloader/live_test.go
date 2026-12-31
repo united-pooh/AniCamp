@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -118,8 +119,8 @@ func TestLiveAria2(t *testing.T) {
 	if err := a.Remove(ctx, gid, false); err != nil {
 		t.Fatalf("删除已完成的任务：%v", err)
 	}
-	if _, err := a.Get(ctx, gid); err == nil {
-		t.Error("删除后 aria2 里还查得到这个任务")
+	if _, err := a.Get(ctx, gid); !errors.Is(err, ErrNotFound) {
+		t.Errorf("删除后再查，应报没有这个任务：%v", err)
 	}
 
 	// 2) 种子链接：aria2 先下 .torrent，再另起一个任务（followedBy），状态要跟过去

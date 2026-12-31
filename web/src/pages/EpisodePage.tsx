@@ -28,6 +28,7 @@ import {
   langLabel,
   pct,
   relativeTime,
+  wholePercent,
 } from '../lib/format'
 
 const SKIP_SOURCE: Record<SkipSegment['source'], string> = { manual: '手动', fingerprint: '指纹', aniskip: 'AniSkip' }
@@ -322,7 +323,7 @@ export function EpisodePage() {
                     </span>
                     <span className="dim">
                       {t.downloader}
-                      {t.status === 'downloading' ? ` · ${Math.round(t.progress * 100)}%` : ''} · {relativeTime(t.createdAt)}
+                      {t.status === 'downloading' ? ` · ${wholePercent(t.progress)}%` : ''} · {relativeTime(t.createdAt)}
                     </span>
                     {t.error && <span className="epdetail__err">{t.error}</span>}
                   </li>

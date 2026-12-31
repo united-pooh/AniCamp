@@ -12,7 +12,7 @@ import { Poster } from '../components/Poster'
 import { SearchBox } from '../components/SearchBox'
 import { Select } from '../components/Select'
 import { useToast } from '../components/Toast'
-import { epLabel, epNumber, formatBytes, formatDuration, relativeTime, statusLabel } from '../lib/format'
+import { epLabel, epNumber, formatBytes, formatDuration, relativeTime, statusLabel, wholePercent } from '../lib/format'
 import { EXIT, SPRING } from '../lib/motion'
 import { usePageState } from '../lib/pageMemory'
 import { BULK_FITS, addedSince, groupByWork, inStatus, sortTasks } from '../lib/taskList'
@@ -152,10 +152,10 @@ export function TasksPage() {
                 {t.status === 'downloading' && t.speedBps > 0 && ` ${formatBytes(t.speedBps)}/s`}
               </span>
               <span className="num">
-                {Math.round(t.progress * 100)}%{left > 0 && ` · 剩 ${formatDuration(left)}`}
+                {wholePercent(t.progress)}%{left > 0 && ` · 剩 ${formatDuration(left)}`}
               </span>
               <span className="meter">
-                <span className="meter__fill" style={{ width: `${Math.round(t.progress * 100)}%` }} />
+                <span className="meter__fill" style={{ width: `${wholePercent(t.progress)}%` }} />
               </span>
             </>
           )}
