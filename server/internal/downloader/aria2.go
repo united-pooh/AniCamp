@@ -125,6 +125,7 @@ func (a *Aria2) Add(ctx context.Context, req AddRequest) (string, error) {
 type ariaStatus struct {
 	GID             string   `json:"gid"`
 	Status          string   `json:"status"`
+	Seeder          string   `json:"seeder"`
 	CompletedLength string   `json:"completedLength"`
 	TotalLength     string   `json:"totalLength"`
 	DownloadSpeed   string   `json:"downloadSpeed"`
@@ -137,9 +138,13 @@ type ariaStatus struct {
 	} `json:"files"`
 }
 
-func mapAriaStatus(s string) Status {
-	switch s {
+func mapAriaStatus(st *ariaStatus) Status {
+	switch st.Status {
 	case "active":
+		// 种子下完后转去做种，aria2 照样报 active，只有 seeder 变成 true；做种可能永远不停
+		if st.Seeder == "true" {
+			return StatusCompleted
+		}
 		return StatusDownloading
 	case "waiting":
 		return StatusWaiting
@@ -192,7 +197,7 @@ func (a *Aria2) Get(ctx context.Context, id string) (*Task, error) {
 		name = filepath.Base(st.Files[0].Path)
 	}
 	return &Task{
-		ExternalID: st.GID, Name: name, Status: mapAriaStatus(st.Status),
+		ExternalID: st.GID, Name: name, Status: mapAriaStatus(stp),
 		Progress: progress, SpeedBps: parseInt(st.DownloadSpeed),
 		DownloadedBytes: done, TotalBytes: total, Error: st.ErrorMessage,
 	}, nil
