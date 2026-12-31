@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import type { Episode, FileItem, Work } from '../api/types'
-import { epLabel, epNumber, episodeTitle, formatAir, formatDuration, pct } from '../lib/format'
+import { epLabel, epNumber, episodeTitle, formatAir, formatDuration, pct, wholePercent } from '../lib/format'
 import { isLoading } from '../lib/lights'
 import type { Cell } from '../lib/lights'
 import { useLoadedImage } from '../lib/useLoadedImage'
@@ -64,7 +64,7 @@ export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onRes
         s: '看过',
         p: `剩 ${formatDuration(left)}`,
         r: '能看',
-        d: task ? `下载中 ${Math.round(task.taskPct * 100)}%` : '下载中',
+        d: task ? `下载中 ${wholePercent(task.taskPct)}%` : '下载中',
         a: groups > 0 ? `${groups} 个字幕组` : '只有合集',
         o: '别的字幕组有',
         w: '等字幕',

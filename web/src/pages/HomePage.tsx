@@ -14,7 +14,7 @@ import { ambientStyle, useAmbient } from '../lib/ambient'
 import { img } from '../lib/art'
 import { followRows } from '../lib/board'
 import type { FollowRow } from '../lib/board'
-import { epNumber, formatDuration, formatWhen, pct, relativeTime, WEEKDAYS } from '../lib/format'
+import { epNumber, formatDuration, formatWhen, pct, relativeTime, wholePercent, WEEKDAYS } from '../lib/format'
 import { countCells } from '../lib/lights'
 import { PAGE_FADE } from '../lib/motion'
 import { usePageState } from '../lib/pageMemory'
@@ -341,7 +341,7 @@ function StatusText({ row }: { row: FollowRow }) {
       )
     }
     case 'loading':
-      return <>{updates && `${ep(updates.firstEpNo)}下载中 ${Math.round(updates.taskPct * 100)}%`}</>
+      return <>{updates && `${ep(updates.firstEpNo)}下载中 ${wholePercent(updates.taskPct)}%`}</>
     case 'get':
       return <>{updates && `${ep(updates.firstEpNo)}${updates.count > 1 ? '起' : ''}已有字幕${work.subgroupPref ? `，${work.subgroupPref}` : ''}`}</>
     case 'wait': {
@@ -381,7 +381,7 @@ function RowAction({ row }: { row: FollowRow }) {
           <span className="meter">
             <span className="meter__fill" style={{ width: `${pct(updates?.taskPct ?? 0, 1)}%` }} />
           </span>
-          <span className="num">{Math.round((updates?.taskPct ?? 0) * 100)}%</span>
+          <span className="num">{wholePercent(updates?.taskPct ?? 0)}%</span>
         </Link>
       )
     case 'get':
