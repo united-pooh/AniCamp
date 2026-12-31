@@ -1,6 +1,7 @@
 // Package store 是 SQLite 存储层。
 //
-// 「索引即库」（D10）：媒体库的真相是这里的 files 表，绝不靠扫描目录推断集数。
+// 「索引即库」（D10）：媒体库的真相是这里的 files，绝不靠扫描目录推断集数。
+// files 是视图，只有没删的；写要写 all_files，它还包括回收站里的。
 // 表按「丢了能不能找回来」分三类，前两类不依赖第三类：
 //   - 找不回来的：进度、收藏、改名、手动改绑、手动标的片头片尾
 //   - 能从硬盘重建的：files（路径、对应哪一集、字幕组）
@@ -21,6 +22,7 @@ import (
 type Store struct {
 	db            conn
 	pool          *sql.DB
+	by            *Source // 写进去的改动记在谁名下，见 For
 	beforeUpgrade func(db *sql.DB, from int) error
 }
 
@@ -79,7 +81,7 @@ func (s *Store) Batch(fn func(st *Store) error) error {
 	if err != nil {
 		return err
 	}
-	if err := fn(&Store{db: tx, pool: s.pool}); err != nil {
+	if err := sign(tx, s.by, func() error { return fn(&Store{db: tx, pool: s.pool, by: s.by}) }); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -108,6 +110,11 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
+		if version < len(migrations) {
+			if err := stopRecording(st.db); err != nil {
+				return err
+			}
+		}
 		for i := version; i < len(migrations); i++ {
 			for _, stmt := range migrations[i] {
 				if _, err := st.db.Exec(stmt); err != nil {
@@ -123,7 +130,7 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
-		return nil
+		return recordChanges(st.db)
 	})
 	if err == nil && tables > 0 && version < len(migrations) {
 		_, _ = s.pool.Exec(`VACUUM`) // 把升级腾出来的空间还给硬盘；没做成只是文件大一点
@@ -363,6 +370,42 @@ var migrations = [][]string{
 		 WHERE ` + magnetFromHash,
 		`DROP TABLE IF EXISTS follows`,
 		`DROP TABLE IF EXISTS subscriptions`,
+	},
+	// 删掉的文件不再搬去另一张表，原地标记：搬一次就会丢没抄到的，挂在文件上的片头片尾标记也跟着没了。
+	// files 从此是只读的视图，只看得到没删的；写都写 all_files。
+	{
+		`ALTER TABLE files RENAME TO all_files`,
+		`ALTER TABLE all_files ADD COLUMN trash_path TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE all_files ADD COLUMN trashed_at TEXT NOT NULL DEFAULT ''`,
+		`INSERT INTO all_files (id, work_id, episode_id, role, path, logical_name, size_bytes, hash, added_at,
+		   subgroup, lang, resolution, codec, source, infohash, ep_confirmed, trash_path, trashed_at)
+		 SELECT id, work_id, episode_id, role, path, logical_name, size_bytes, hash, added_at,
+		   subgroup, lang, resolution, codec, source, infohash, ep_confirmed, trash_path, deleted_at FROM trash`,
+		`DROP TABLE trash`,
+		`CREATE VIEW files AS SELECT * FROM all_files WHERE trashed_at = ''`,
+	},
+	// 改动记录，见 events.go。不设外键：番删了，改过什么仍然要查得到。
+	{
+		`CREATE TABLE events (
+		   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		   at         TEXT NOT NULL,
+		   op         INTEGER NOT NULL DEFAULT 0,
+		   user_id    INTEGER NOT NULL DEFAULT 0,
+		   who        TEXT NOT NULL DEFAULT '',
+		   via        TEXT NOT NULL DEFAULT '',
+		   client     TEXT NOT NULL DEFAULT '',
+		   what       TEXT NOT NULL DEFAULT '',
+		   kind       TEXT NOT NULL,
+		   action     TEXT NOT NULL,
+		   object_id  INTEGER NOT NULL,
+		   work_id    INTEGER NOT NULL,
+		   episode_id INTEGER NOT NULL,
+		   owner_id   INTEGER NOT NULL,
+		   before     TEXT NOT NULL,
+		   after      TEXT NOT NULL
+		 )`,
+		`CREATE INDEX idx_events_work ON events(work_id, id)`,
+		`CREATE INDEX idx_events_at ON events(at)`,
 	},
 }
 

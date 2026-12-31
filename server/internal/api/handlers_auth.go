@@ -302,7 +302,7 @@ func (s *Server) handleConfirmArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "archiveRoot", root)
-	if _, err := library.Move(s.st, root); err != nil {
+	if _, err := library.Move(s.st.For(r.Context()), root); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -380,7 +380,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	missing := 0
 	if root != before.ArchiveRoot {
 		var err error
-		if missing, err = library.Move(s.st, root); err != nil {
+		if missing, err = library.Move(s.st.For(r.Context()), root); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}

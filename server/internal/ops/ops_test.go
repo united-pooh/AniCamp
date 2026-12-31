@@ -352,6 +352,32 @@ func TestMaintenanceIsRecorded(t *testing.T) {
 	}
 }
 
+// AI 改的、网页上撤销的，在改动记录里都分得清是谁。
+func TestEditsAreSigned(t *testing.T) {
+	f := setup(t)
+	byAI := op("set_mikan")
+	byAI.Title = "更换蜜柑番剧"
+	res, err := f.SetMikan(byAI, f.wid, 3000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := Op{Actor: Actor{UserID: 1, Username: "u", Source: FromWeb}, Tool: "undo_changes", Title: "撤销修改"}
+	if _, err := f.UndoCall(web, res.CallID); err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := f.st.ListEvents(store.EventFilter{WorkID: f.wid, Limit: 2})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	undo, set := list[0], list[1]
+	if set.Via != store.ViaAI || set.Client != "paw" || set.Who != "u" || set.What != "更换蜜柑番剧" || set.After["mikan_id"] != 3000.0 {
+		t.Errorf("AI 改的 = %+v", set)
+	}
+	if undo.Via != store.ViaWeb || undo.Client != "" || undo.What != "撤销修改" || undo.Before["mikan_id"] != 3000.0 || undo.Op == set.Op {
+		t.Errorf("网页上撤销的 = %+v", undo)
+	}
+}
+
 // 上次没跑完就停了服务：重启后不能一直显示进行中。
 func TestUnfinishedCallsFailOnRestart(t *testing.T) {
 	f := setup(t)

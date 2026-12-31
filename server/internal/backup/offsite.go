@@ -28,7 +28,7 @@ var (
 	offsiteTables = []string{
 		"users", // 密码是加盐哈希；不带上的话，恢复以后谁都登录不了
 		"settings", "series", "works", "merged_works", "work_relations", "collections", "episodes",
-		"files", "trash", "progress", "board_marks", "skip_segments", "skip_compares",
+		"all_files", "progress", "board_marks", "skip_segments", "skip_compares",
 	}
 	offsiteSettings = []string{
 		"archiveRoot", "archiveId", installKey, "setupStep", "mikanDomain", "pollMinutes", "autoSkip", "fontDir", "fallbackFont", "ffmpegDir", "mediaDirs",
@@ -145,17 +145,22 @@ func redact(snap string) error {
 	if err != nil {
 		return err
 	}
-	var tables []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			rows.Close()
+	tables, err := names(rows)
+	if err != nil {
+		return err
+	}
+	// 清空时不能让触发器把删掉的内容又抄进改动记录；下次打开这个库会建回来
+	if rows, err = db.Query(`SELECT name FROM sqlite_master WHERE type = 'trigger'`); err != nil {
+		return err
+	}
+	triggers, err := names(rows)
+	if err != nil {
+		return err
+	}
+	for _, name := range triggers {
+		if _, err := db.Exec(`DROP TRIGGER "` + name + `"`); err != nil {
 			return err
 		}
-		tables = append(tables, name)
-	}
-	if err := rows.Err(); err != nil {
-		return err
 	}
 	for _, name := range tables {
 		if slices.Contains(offsiteTables, name) {
@@ -172,6 +177,19 @@ func redact(snap string) error {
 		return err
 	}
 	return verify(db)
+}
+
+func names(rows *sql.Rows) ([]string, error) {
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
 }
 
 func redactSettings(db *sql.DB) error {

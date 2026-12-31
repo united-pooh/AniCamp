@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/united-pooh/anicamp/server/internal/history"
 	"github.com/united-pooh/anicamp/server/internal/meta"
 	"github.com/united-pooh/anicamp/server/internal/ops"
 	"github.com/united-pooh/anicamp/server/internal/store"
@@ -31,6 +32,8 @@ func (s *Server) addTools() {
 	}, s.listTasks)
 	add(s, tool{name: "get_status", title: "查看连接状态", desc: "各数据源、下载器、bgm 账号的连接状态，以及上次同步的时间。"}, s.getStatus)
 	add(s, tool{name: "list_changes", title: "查看修改记录", desc: "谁在什么时候、为什么、把什么改成了什么，新的在前。撤销时要用这里的 record 或 change 编号。"}, s.listChanges)
+	add(s, tool{name: "list_history", title: "查看改动记录", desc: "番、视频、收藏、下载、看完没有的每次变化，新的在前：什么时候、谁（用户、AI、后台）、在做什么、从什么改成什么。" +
+		"查「这一集怎么不对了」「视频去哪了」用它。只留最近 180 天；这里的编号不能拿去撤销。"}, s.listHistory)
 
 	add(s, tool{name: "update_metadata", title: "修改标题和简介", kind: edit,
 		desc: fmt.Sprintf("改作品或剧集的中文标题、简介，一次最多 %d 项。改过的内容不会被 bgm 同步冲掉。有一项不合格就整次不改。", ops.MaxEdits)}, s.updateMetadata)
@@ -508,6 +511,41 @@ func (s *Server) listChanges(_ context.Context, c *call, in changesIn) (any, err
 	}
 	c.count = len(rows)
 	return map[string]any{"records": rows, "more": more}, nil
+}
+
+type historyIn struct {
+	WorkID    int64 `json:"workId,omitempty" jsonschema:"只看这部作品，不填看全部"`
+	EpisodeID int64 `json:"episodeId,omitempty" jsonschema:"只看这一集"`
+	Before    int64 `json:"before,omitempty" jsonschema:"接着看更早的：填上次返回的 next"`
+	Limit     int   `json:"limit,omitempty" jsonschema:"最多几项改动，默认 50，最多 200"`
+}
+
+type historyRow struct {
+	At      string           `json:"at"`
+	By      string           `json:"by"`
+	Doing   string           `json:"doing,omitempty"`
+	WorkID  int64            `json:"workId,omitempty"`
+	Work    string           `json:"work,omitempty"`
+	Changes []history.Change `json:"changes"`
+}
+
+func (s *Server) listHistory(_ context.Context, c *call, in historyIn) (any, error) {
+	page, err := history.List(s.Store, store.EventFilter{
+		Viewer: c.actor.UserID, WorkID: in.WorkID, EpisodeID: in.EpisodeID, Before: max(in.Before, 0), Limit: pageSize(in.Limit, 50, 200),
+	})
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]historyRow, len(page.Records))
+	for i, r := range page.Records {
+		for j := range r.Changes {
+			x := &r.Changes[j]
+			x.Before, x.After = ops.Clip(s.cleanError(x.Before)), ops.Clip(s.cleanError(x.After))
+		}
+		rows[i] = historyRow{r.At, r.Who, r.What, r.WorkID, r.Work, r.Changes}
+	}
+	c.count = len(rows)
+	return map[string]any{"records": rows, "next": page.Next}, nil
 }
 
 // ---- 修改 ----

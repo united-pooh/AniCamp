@@ -263,7 +263,7 @@ func TestDeleteRefusedWhileOffline(t *testing.T) {
 	if err := svc.Remove(ctx, task.ID, true); !errors.Is(err, library.ErrOffline) {
 		t.Errorf("删任务和视频：%v", err)
 	}
-	if err := svc.DeleteFile(&files[0]); !errors.Is(err, library.ErrOffline) {
+	if err := svc.DeleteFile(context.Background(), &files[0]); !errors.Is(err, library.ErrOffline) {
 		t.Errorf("删视频：%v", err)
 	}
 	// 排在前面的任务没有视频，也不能先被删掉

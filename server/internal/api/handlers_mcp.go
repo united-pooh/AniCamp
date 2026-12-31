@@ -114,7 +114,7 @@ func (s *Server) undoHandler(undo func(op ops.Op, id int64) (*ops.Result, error)
 			return
 		}
 		u := userFrom(r.Context())
-		res, err := undo(ops.Op{Actor: ops.Actor{UserID: u.ID, Username: u.Username, Source: "网页"}, Tool: "undo_changes"}, id)
+		res, err := undo(ops.Op{Actor: ops.Actor{UserID: u.ID, Username: u.Username, Source: ops.FromWeb}, Tool: "undo_changes", Title: "撤销修改"}, id)
 		if err != nil {
 			writeErr(w, http.StatusConflict, err.Error())
 			return

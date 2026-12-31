@@ -202,7 +202,7 @@ func (s *Server) handleSubjectImport(w http.ResponseWriter, r *http.Request) {
 	}
 	note(r, "bgmId", bgmID)
 	if wk, err := s.st.WorkByBgm(bgmID); err == nil {
-		if err := s.st.AddWork(wk.ID); err != nil {
+		if err := s.st.For(r.Context()).AddWork(wk.ID); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

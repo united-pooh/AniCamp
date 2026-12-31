@@ -78,7 +78,7 @@ func (t *Tracker) Start(ctx context.Context) {
 			case <-t.trigger:
 				timer.Stop()
 			}
-			t.RunOnce(ctx)
+			t.RunOnce(store.Background(ctx, "检测更新"))
 			wait = t.Interval()
 		}
 	}()

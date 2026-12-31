@@ -2196,6 +2196,14 @@ body:has(.bulkbar) .toasts {
   padding: var(--space-4) var(--space-5);
 }
 
+.changes__pick {
+  width: min(100%, 200px);
+}
+
+.change__file {
+  display: block;
+}
+
 .change__skeleton {
   height: 200px;
 }

@@ -150,7 +150,7 @@ func (m *Service) EnsureStills(w *store.Work) {
 	m.stillsAt[w.ID] = time.Now()
 	m.mu.Unlock()
 	go func(w store.Work) {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ctx, cancel := context.WithTimeout(store.Background(context.Background(), "补剧照"), time.Minute)
 		defer cancel()
 		_ = m.fetchStills(ctx, &w, key)
 	}(*w)
@@ -251,14 +251,14 @@ func (m *Service) PrepareStills(ctx context.Context, w *store.Work, mode StillsM
 		if err != nil {
 			return StillsResult{}, err
 		}
-		return m.applyStills(fresh, got, mode, onlyEpisode)
+		return m.applyStills(ctx, fresh, got, mode, onlyEpisode)
 	}
 }
 
 func (m *Service) fetchStills(ctx context.Context, w *store.Work, key string) error {
 	images, err := m.loadStills(ctx, w.TmdbID, key, wantsBanner(w, StillsAuto, 0))
 	if err == nil {
-		_, err = m.applyStills(w, images, StillsAuto, 0)
+		_, err = m.applyStills(ctx, w, images, StillsAuto, 0)
 	}
 	return err
 }
@@ -325,7 +325,7 @@ func (m *Service) loadStills(ctx context.Context, tmdbID, key string, banner boo
 }
 
 // applyStills 把取回来的图写进库。
-func (m *Service) applyStills(w *store.Work, images *tmdbImages, mode StillsMode, only int64) (StillsResult, error) {
+func (m *Service) applyStills(ctx context.Context, w *store.Work, images *tmdbImages, mode StillsMode, only int64) (StillsResult, error) {
 	var res StillsResult
 	kind, id, _, start := parseTmdbID(w.TmdbID)
 	if images.backdrop != "" && wantsBanner(w, mode, only) {
@@ -333,7 +333,7 @@ func (m *Service) applyStills(w *store.Work, images *tmdbImages, mode StillsMode
 			if mode == StillsReplace {
 				m.PurgeImage(w.BannerURL)
 			}
-			if m.st.SetBanner(w.ID, want) == nil {
+			if m.st.For(ctx).SetBanner(w.ID, want) == nil {
 				res.Banner = true
 			}
 		}
@@ -366,7 +366,7 @@ func (m *Service) applyStills(w *store.Work, images *tmdbImages, mode StillsMode
 		}
 		changes[e.ID] = want
 	}
-	if err := m.st.Batch(func(st *store.Store) error {
+	if err := m.st.For(ctx).Batch(func(st *store.Store) error {
 		for id, still := range changes {
 			if err := st.SetEpisodeStill(id, still); err != nil {
 				return err

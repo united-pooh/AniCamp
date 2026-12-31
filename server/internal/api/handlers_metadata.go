@@ -140,7 +140,7 @@ func (s *Server) handlePutEpisodeImage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.st.SetEpisodeStillCustom(id, v); err != nil {
+	if err := s.st.For(r.Context()).SetEpisodeStillCustom(id, v); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -158,7 +158,7 @@ func (s *Server) handleDeleteEpisodeImage(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := s.st.SetEpisodeStillCustom(id, 0); err != nil {
+	if err := s.st.For(r.Context()).SetEpisodeStillCustom(id, 0); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -185,7 +185,7 @@ func (s *Server) handlePutWorkImage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.st.SetWorkImageCustom(id, kind, v); err != nil {
+	if err := s.st.For(r.Context()).SetWorkImageCustom(id, kind, v); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -204,7 +204,7 @@ func (s *Server) handleDeleteWorkImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := s.st.SetWorkImageCustom(id, kind, 0); err != nil {
+	if err := s.st.For(r.Context()).SetWorkImageCustom(id, kind, 0); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

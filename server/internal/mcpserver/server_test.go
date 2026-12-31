@@ -259,7 +259,7 @@ func TestAccess(t *testing.T) {
 	if got := strings.Count(e.logText(), "WARN mcp 连接被拒绝"); got != 6 {
 		t.Errorf("被拒绝的连接应各记一条，得到 %d 条：\n%s", got, e.logText())
 	}
-	if n := len(toolNames(t, e.connect(t, good))); n != 16 {
+	if n := len(toolNames(t, e.connect(t, good))); n != 17 {
 		t.Errorf("工具数 = %d", n)
 	}
 }
@@ -267,7 +267,7 @@ func TestAccess(t *testing.T) {
 func TestReadOnlyToken(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, e.token(t, false))
-	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_tasks", "list_watching", "search_bgm", "search_library", "search_mikan"}
+	want := []string{"get_status", "get_work", "list_changes", "list_gaps", "list_history", "list_tasks", "list_watching", "search_bgm", "search_library", "search_mikan"}
 	got := toolNames(t, cs)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -528,11 +528,13 @@ func TestNoToolLeaksSecrets(t *testing.T) {
 		"verify_files":    {{"reason": "x"}},
 		"backup":          {{"reason": "x"}},
 		"list_changes":    {{}},
+		"list_history":    {{"limit": 200}, {"workId": e.wid}},
 	}
 	var all strings.Builder
 	names := toolNames(t, cs)
 	slices.SortFunc(names, func(a, b string) int { // 修改记录最后查，前面的都在里面
-		return strings.Compare(strings.Replace(a, "list_changes", "~", 1), strings.Replace(b, "list_changes", "~", 1))
+		last := strings.NewReplacer("list_changes", "~", "list_history", "~~")
+		return strings.Compare(last.Replace(a), last.Replace(b))
 	})
 	for _, n := range names {
 		if len(args[n]) == 0 {

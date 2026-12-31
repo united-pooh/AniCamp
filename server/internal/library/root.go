@@ -227,7 +227,7 @@ func (w *Watcher) Start(ctx context.Context) {
 		for {
 			w.Refresh()
 			w.backfill()
-			w.purge()
+			w.purge(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -249,12 +249,18 @@ func (w *Watcher) backfill() {
 	}
 }
 
-// purge 每小时清一次回收站里到期的。
-func (w *Watcher) purge() {
+// 改动记录留多久。隔了一季才发现哪一集不对，也还查得到。
+const keepEvents = 180 * 24 * time.Hour
+
+// purge 每小时清一次回收站和改动记录里到期的。
+func (w *Watcher) purge(ctx context.Context) {
 	if time.Since(w.purged) < time.Hour {
 		return
 	}
-	n, freed, err := purge(w.st)
+	if _, err := w.st.PruneEvents(time.Now().Add(-keepEvents)); err != nil {
+		logx.L("library").Warn("清理改动记录出错", "err", err)
+	}
+	n, freed, err := purge(w.st.For(store.Background(ctx, "清理回收站")))
 	if errors.Is(err, ErrOffline) || errors.Is(err, store.ErrNoArchiveRoot) {
 		return
 	}

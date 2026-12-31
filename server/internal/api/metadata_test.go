@@ -159,12 +159,18 @@ func (e *env) do(t *testing.T, method, path string, body io.Reader, ctype string
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
+	last := e.lastEvent(t)
 	resp, err := e.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
+	for _, ev := range e.eventsAfter(t, last) { // 所有接口测试都顺便查这一条
+		if ev.Via == "" || ev.What == "" || ev.Op == 0 || ev.Via != store.ViaAuto && ev.Who == "" {
+			t.Errorf("%s %s 改了东西，却没记下是谁、在做什么：%+v", method, path, ev)
+		}
+	}
 	return resp, raw
 }
 
