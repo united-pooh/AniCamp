@@ -218,7 +218,7 @@ func (s *Store) DropUnusedReleases(workID int64, infohashes []string) error {
 	_, err = s.db.Exec(`DELETE FROM releases WHERE infohash IN (SELECT value FROM json_each(?))
 		AND episode_id IN (SELECT id FROM episodes WHERE work_id = ?)
 		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.release_id = releases.id)
-		AND NOT EXISTS (SELECT 1 FROM files f WHERE f.release_id = releases.id)`, string(raw), workID)
+		AND NOT EXISTS (SELECT 1 FROM all_files f WHERE f.release_id = releases.id)`, string(raw), workID)
 	return err
 }
 
@@ -231,7 +231,7 @@ func (s *Store) PruneReleases(before time.Time) (removed int64, err error) {
 		res, err := st.db.Exec(`DELETE FROM releases WHERE origin IN ('mikan', 'search')
 			AND episode_id IN (SELECT id FROM episodes WHERE work_id IN (SELECT id FROM works WHERE `+stale+`))
 			AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.release_id = releases.id)
-			AND NOT EXISTS (SELECT 1 FROM files f WHERE f.release_id = releases.id)`, cutoff)
+			AND NOT EXISTS (SELECT 1 FROM all_files f WHERE f.release_id = releases.id)`, cutoff)
 		if err != nil {
 			return err
 		}
@@ -312,7 +312,7 @@ func (s *Store) ListReleasesForWork(workID int64) (byEpisode map[int64][]Release
 // InsertFile 登记一个文件。字幕组、画质这些从 ReleaseID 指的发布上抄一份，以后发布删了也不影响；没有发布的用传进来的。
 func (s *Store) InsertFile(f *File) (int64, error) {
 	res, err := s.db.Exec(
-		`INSERT INTO files (work_id, episode_id, release_id, role, path, logical_name, size_bytes, hash, task_id, added_at,
+		`INSERT INTO all_files (work_id, episode_id, release_id, role, path, logical_name, size_bytes, hash, task_id, added_at,
 		   subgroup, lang, resolution, codec, source, infohash)
 		 SELECT ?,?,?,?,?,?,?,?,?,?, COALESCE(r.subgroup,?), COALESCE(r.lang,?), COALESCE(r.resolution,?),
 		   COALESCE(r.codec,?), COALESCE(r.source,?), COALESCE(r.infohash,?)
@@ -382,17 +382,17 @@ func (s *Store) GetFile(id int64) (*File, error) {
 
 // RelocateFile 文件还是那个文件，只是换了地方。
 func (s *Store) RelocateFile(id int64, path string) error {
-	_, err := s.db.Exec(`UPDATE files SET path = ? WHERE id = ?`, path, id)
+	_, err := s.db.Exec(`UPDATE all_files SET path = ? WHERE id = ?`, path, id)
 	return err
 }
 
 func (s *Store) SetFileHash(id, size int64, hash string) error {
-	_, err := s.db.Exec(`UPDATE files SET size_bytes = ?, hash = ? WHERE id = ?`, size, hash, id)
+	_, err := s.db.Exec(`UPDATE all_files SET size_bytes = ?, hash = ? WHERE id = ?`, size, hash, id)
 	return err
 }
 
 func (s *Store) DeleteFile(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM files WHERE id = ?`, id)
+	_, err := s.db.Exec(`DELETE FROM all_files WHERE id = ?`, id)
 	return err
 }
 

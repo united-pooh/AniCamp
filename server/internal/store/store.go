@@ -1,6 +1,7 @@
 // Package store 是 SQLite 存储层。
 //
-// 「索引即库」（D10）：媒体库的真相是这里的 files 表，绝不靠扫描目录推断集数。
+// 「索引即库」（D10）：媒体库的真相是这里的 files，绝不靠扫描目录推断集数。
+// files 是视图，只有没删的；写要写 all_files，它还包括回收站里的。
 // 表按「丢了能不能找回来」分三类，前两类不依赖第三类：
 //   - 找不回来的：进度、收藏、改名、手动改绑、手动标的片头片尾
 //   - 能从硬盘重建的：files（路径、对应哪一集、字幕组）
@@ -363,6 +364,19 @@ var migrations = [][]string{
 		 WHERE ` + magnetFromHash,
 		`DROP TABLE IF EXISTS follows`,
 		`DROP TABLE IF EXISTS subscriptions`,
+	},
+	// 删掉的文件不再搬去另一张表，原地标记：搬一次就会丢没抄到的，挂在文件上的片头片尾标记也跟着没了。
+	// files 从此是只读的视图，只看得到没删的；写都写 all_files。
+	{
+		`ALTER TABLE files RENAME TO all_files`,
+		`ALTER TABLE all_files ADD COLUMN trash_path TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE all_files ADD COLUMN trashed_at TEXT NOT NULL DEFAULT ''`,
+		`INSERT INTO all_files (id, work_id, episode_id, role, path, logical_name, size_bytes, hash, added_at,
+		   subgroup, lang, resolution, codec, source, infohash, ep_confirmed, trash_path, trashed_at)
+		 SELECT id, work_id, episode_id, role, path, logical_name, size_bytes, hash, added_at,
+		   subgroup, lang, resolution, codec, source, infohash, ep_confirmed, trash_path, deleted_at FROM trash`,
+		`DROP TABLE trash`,
+		`CREATE VIEW files AS SELECT * FROM all_files WHERE trashed_at = ''`,
 	},
 }
 

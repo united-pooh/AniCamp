@@ -115,7 +115,7 @@ func TestEmptyAndPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	month := time.Now().AddDate(0, 0, -TrashDays-1)
-	if _, err := f.st.DB().Exec(`UPDATE trash SET deleted_at = ? WHERE id = ?`, month.UTC().Format(time.RFC3339), old.ID); err != nil {
+	if _, err := f.st.DB().Exec(`UPDATE all_files SET trashed_at = ? WHERE id = ?`, month.UTC().Format(time.RFC3339), old.ID); err != nil {
 		t.Fatal(err)
 	}
 	trash, _ := f.st.ListTrash()
@@ -156,7 +156,7 @@ func TestScanTakesBackFromTrash(t *testing.T) {
 	if err := f.st.DropTrash(a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DB().Exec(`INSERT INTO files (id, work_id, episode_id, path, size_bytes, hash, added_at) VALUES (?,?,?,?,?,?,?)`,
+	if _, err := f.st.DB().Exec(`INSERT INTO all_files (id, work_id, episode_id, path, size_bytes, hash, added_at) VALUES (?,?,?,?,?,?,?)`,
 		a.ID, a.WorkID, a.EpisodeID, a.Path, a.SizeBytes, a.Hash, "2026-01-01"); err != nil {
 		t.Fatal(err)
 	}

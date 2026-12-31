@@ -98,7 +98,7 @@ func (s *Store) MarkCompared(a, b int64, kind string) error {
 
 // UpdateFileBinding 手动把文件绑到另一集 / 另一个角色（B2 手动映射剧集）。
 func (s *Store) UpdateFileBinding(fileID, episodeID int64, role, logical string) error {
-	_, err := s.db.Exec(`UPDATE files SET episode_id = ?, role = ?, logical_name = ?, ep_confirmed = 1 WHERE id = ?`,
+	_, err := s.db.Exec(`UPDATE all_files SET episode_id = ?, role = ?, logical_name = ?, ep_confirmed = 1 WHERE id = ?`,
 		episodeID, role, logical, fileID)
 	return err
 }

@@ -102,8 +102,7 @@ func (s *Store) MergeWorks(from, into int64) error {
 		}
 		for _, q := range []string{
 			`UPDATE releases SET episode_id = ? WHERE episode_id = ?`,
-			`UPDATE files SET episode_id = ? WHERE episode_id = ?`,
-			`UPDATE trash SET episode_id = ? WHERE episode_id = ?`,
+			`UPDATE all_files SET episode_id = ? WHERE episode_id = ?`,
 			`UPDATE tasks SET episode_id = ? WHERE episode_id = ?`,
 			// 进度按（用户, 作品, 集）唯一：目标集已有进度时保留目标的
 			`UPDATE OR IGNORE progress SET episode_id = ?, work_id = ` + fmt.Sprint(into) + ` WHERE episode_id = ?`,
@@ -119,8 +118,7 @@ func (s *Store) MergeWorks(from, into int64) error {
 	}
 	for _, q := range []string{
 		`UPDATE tasks SET work_id = ? WHERE work_id = ?`,
-		`UPDATE files SET work_id = ? WHERE work_id = ?`,
-		`UPDATE trash SET work_id = ? WHERE work_id = ?`,
+		`UPDATE all_files SET work_id = ? WHERE work_id = ?`,
 		`UPDATE OR IGNORE progress SET work_id = ? WHERE work_id = ?`,
 		`UPDATE work_rss SET work_id = ? WHERE work_id = ?`,
 	} {

@@ -72,7 +72,7 @@ func (s *Store) RebaseArchive(from, to string) error {
 	}
 	for _, f := range files {
 		if path := archive.Rel(to, archive.Abs(to, f.Path)); path != f.Path {
-			if _, err := s.db.Exec(`UPDATE files SET path = ? WHERE id = ?`, path, f.ID); err != nil {
+			if _, err := s.db.Exec(`UPDATE all_files SET path = ? WHERE id = ?`, path, f.ID); err != nil {
 				return err
 			}
 		}
