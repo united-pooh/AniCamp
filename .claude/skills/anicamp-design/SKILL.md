@@ -16,16 +16,16 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 
 1. **灯色只有一个意思**：`--lamp`（黄）只表示「现在就能看」：播放按钮、亮着的格子、看到哪了。主按钮、选中态、焦点环、普通进度条用纸色 `--accent`，其余用 `--text-dim` 或 `--tint-*`。
 2. **透明度走 token**：白色叠加用 `--tint-subtle|--tint|--tint-hover|--tint-active|--tint-strong`；浮在图片上的层用 `--glass|--glass-strong`；弹层遮罩用 `--scrim`。**不许写裸 `rgba()`**。
-3. **圆角走 token**：`--radius-xs|sm|md|card|lg|sheet|pill`。**不许写 `border-radius: 12px`**。
+3. **尺寸走 token**：间距只有 `--space-1|2|3|4|6|8|12`（4/8/12/16/24/32/48），由容器用 `gap` 给；字号和行高成对用 `--text-*` + `--lead-*`，字重只有 400 和 600；控件高 `--control-sm|control|control-lg`（32/40/48），一排里只用同一档；圆角 `--radius-sm|md|lg|xl|pill`（4/8/12/16/全圆）。**不许写死 px，也不许在 TSX 里用 `style` 写间距**。
 4. **动效走 token**：CSS 位移 `--dur` + `--ease`，图片缩放 `--dur-image`，悬停放大 `--scale-hover`，按下 `--scale-press`；弹簧等 JS 参数只来自 `web/src/lib/motion.ts`。换页动画由 `<PageStage>` 统一管，**页面里不要再写入场动画**（配对与还原的写法见 `docs/design-system.md` §4）。`prefers-reduced-motion` 下位移降为瞬时。
 5. **层级走 token**：应用级用 `--z-*`（rail/sidebar/tent/menu/tabbar/sheet/toast/player/select）；0–3 留给组件内部叠放。
 
 ## 常用取值
 
 - 底色：`--bg` → `--surface` → `--surface-2` → `--surface-3` 逐级提亮
-- 文字：`--text` / `--text-dim` / `--text-faint`；压在图片上用 `--on-image` / `--on-image-dim` / `--text-soft`
-- 阴影：`--shadow-card`（常态）/ `--shadow-card-hover` / `--shadow-pop`（弹层）/ `--shadow-glow`（强调）
-- 尺寸：字号和控件写 `calc(Npx * var(--ui))`；海报、剧照用 `--poster-w` / `--hero-cover` / `--row-cover` / `--ep-still`；一行一条的列表用 `auto-fit` 分栏（最窄 `--row-w`）；简介限宽 `--measure`；表单页加 `.page--form`
+- 文字：`--text` / `--text-dim` / `--text-faint`；压在图片上用 `--on-image` / `--on-image-dim`
+- 阴影：`--shadow-card`（常态）/ `--shadow-card-hover` / `--shadow-pop`（弹层）/ `--shadow-lamp`（亮着的灯）
+- 尺寸：控件以外的固定尺寸写 `calc(Npx * var(--ui))`；海报、剧照用 `--poster-w` / `--hero-cover` / `--row-cover` / `--ep-still`；一行一条的列表用 `auto-fit` 分栏（最窄 `--row-w`）；简介限宽 `--measure`；表单页加 `.page--form`
 - 模糊：`--blur-sm`（徽标）/ `--blur-md`（侧栏、弹层）/ `--blur-lg`（卡片铺底）/ `--blur-hero`
 
 ## 组件怎么选
@@ -41,7 +41,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 - 作品卡的海报位 → `<CardMedia zoom="work-12">`（倾斜、换页飞行自带）
 - 一排互斥选项 → `<Pills>`；自己写的导航用 `<ThumbTrail jelly />` + `data-thumb`（只有果冻，不拉丝）；展开收起 → `<Collapse>`
 - 菜单 → `<PortalMenu>`（粘黏的展开和收起自带，不要另写入场动画）
-- 图标 → `<Icon>`，不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
+- 图标 → `<Icon>`，尺寸只有 16（跟着文字）/ 20（默认）/ 24（导航、播放器），描边恒为 1.5px；不拿文字字符（« ‹ ✕）当图标；只有图标的按钮加 `data-tip` 说明含义，播放器里用 `<PlayerButton>`
 - 从一列里选一个 → `<Select>`（不用原生 `<select>`；播放器里传 `container={playerRef}`）
 - 弹层 → `<Sheet>`（Esc、焦点、锁滚动都自带）
 - 一次性反馈 → `useToast().push(msg, kind)`；页面上已经显示的结果（设置页保存条的「所有改动已保存」）不再弹一遍
@@ -54,7 +54,7 @@ description: AniCamp 前端设计规范——在 web/ 下新增或修改任何�
 
 ## 禁止
 
-- 灯色用在不能播放的东西上；第三种强调色；卡片描边；裸 rgba / hex / px 圆角 / ms 时长 / blur 数值 / 应用级 z-index
+- 灯色用在不能播放的东西上；第三种强调色；卡片描边；同一件事说两遍；裸 rgba / hex / ms 时长 / blur 数值 / 应用级 z-index；写死的间距、字号、行高、圆角
 - 把竖版封面硬裁成 16:9
 - 为了好看造假进度或假状态
 
