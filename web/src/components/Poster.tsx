@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { img } from '../lib/art'
+import { dropPacked, usePacked } from '../lib/coverPack'
 import { accentOf } from '../lib/format'
 
 type Props = {
@@ -16,7 +17,7 @@ type Props = {
   /** 主图加载失败时换用的图（D22：单集封面没有时退回作品图） */
   fallbackSrc?: string
   fallbackBackdrop?: boolean
-  /** 页面过渡的落点：图片立刻解码，飞过来时不会先空一下 */
+  /** 页面过渡的落点，也是大图位：立刻解码；清楚的那张没到之前先用手上的小图垫着，飞过来时不会空一下 */
   eager?: boolean
   /** 没有图时放什么，默认是标题 */
   blank?: React.ReactNode
@@ -45,8 +46,11 @@ export function Poster({
   useEffect(() => setFailures(0), [src])
   const color = accentOf(title, accent)
   const useFallback = failures === 1 || (!src && failures === 0)
-  const current = img(failures === 0 && src ? src : useFallback ? fallbackSrc : undefined, 'card')
+  const url = failures === 0 && src ? src : useFallback ? fallbackSrc : undefined
+  const small = usePacked(url)
+  const current = small && !eager ? small : img(url, 'card')
   const showImage = Boolean(current)
+  const now = eager || Boolean(small)
   const isPrimary = failures === 0 && Boolean(src)
   const isBackdrop = isPrimary ? backdrop : fallbackBackdrop
 
@@ -55,19 +59,19 @@ export function Poster({
       className={`poster poster--${ratio} ${isBackdrop ? 'poster--backdrop' : ''} ${className}`}
       style={{ '--accent-work': color } as React.CSSProperties}
     >
-      {showImage ? (
+      {small === '' && !eager ? null : showImage ? (
         <img
           key={current}
           src={current}
           alt=""
-          loading={eager ? 'eager' : 'lazy'}
-          decoding={eager ? 'sync' : 'async'}
-          onError={() => setFailures(isPrimary && fallbackSrc ? 1 : 2)}
-          style={
-            ratio === 'wide' && !isBackdrop && !isPrimary
-              ? { objectPosition: `${focus % 100}% ${(focus * 7) % 100}%` }
-              : undefined
-          }
+          loading={now ? 'eager' : 'lazy'}
+          decoding={now ? 'sync' : 'async'}
+          onError={() => (current === small ? dropPacked(url!) : setFailures(isPrimary && fallbackSrc ? 1 : 2))}
+          style={{
+            objectPosition:
+              ratio === 'wide' && !isBackdrop && !isPrimary ? `${focus % 100}% ${(focus * 7) % 100}%` : undefined,
+            background: eager && small ? `center / cover url("${small}")` : undefined,
+          }}
         />
       ) : (
         <div className="poster__fallback" aria-hidden>

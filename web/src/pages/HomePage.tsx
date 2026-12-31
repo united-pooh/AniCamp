@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
 import { ambientStyle, useAmbient } from '../lib/ambient'
 import { img } from '../lib/art'
+import { fullArt, usePacked } from '../lib/coverPack'
 import { followRows } from '../lib/board'
 import type { FollowRow } from '../lib/board'
 import { epNumber, formatDuration, formatWhen, pct, relativeTime, wholePercent, WEEKDAYS } from '../lib/format'
@@ -66,12 +67,14 @@ function Stage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
   const [picked, setPicked] = usePageState<number>('stage', 0)
   const row = ready.find((r) => r.work.id === picked) ?? ready[0] ?? rows.find((r) => r.kind !== 'done')
   const color = useAmbient(row?.work.coverUrl)
+  const still = row?.play?.episode?.coverUrl
+  const picture = row && (row.work.bannerUrl || row.work.coverUrl)
+  const inPack = usePacked(still || (picture && fullArt(picture)))
   const strip = useRef<HTMLDivElement>(null)
 
   if (!row) return <EmptyStage data={data} rows={rows} />
   const { work, play } = row
-  const still = play?.episode?.coverUrl
-  const art = still || img(work.bannerUrl || work.coverUrl)
+  const art = inPack ?? (still || img(picture))
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
@@ -86,14 +89,14 @@ function Stage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
     <section className="stage" style={ambientStyle(color)} aria-label={play ? '现在能看' : '接下来'}>
       <AnimatePresence initial={false}>
         <motion.div
-          key={`${work.id}:${art}`}
+          key={`${work.id}:${still || picture}`}
           className={`stage__art ${still || work.bannerUrl ? '' : 'stage__art--cover'}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={PAGE_FADE}
         >
-          {art && <img src={art} alt="" decoding="async" />}
+          {art && <img src={art} alt="" decoding={inPack ? 'sync' : 'async'} />}
         </motion.div>
       </AnimatePresence>
       <div className="stage__body">
@@ -138,7 +141,7 @@ function Stage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
               className="stage__pick"
               onClick={() => setPicked(r.work.id)}
             >
-              <Poster src={r.work.coverUrl} title={r.work.titleCn} accent={r.work.accentColor} eager />
+              <Poster src={r.work.coverUrl} title={r.work.titleCn} accent={r.work.accentColor} />
             </button>
           ))}
         </div>

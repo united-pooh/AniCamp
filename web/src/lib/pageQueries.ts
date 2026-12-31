@@ -2,12 +2,22 @@ import { queryOptions } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { play } from '../pages/play'
+import { firstScreen, loadPack } from './coverPack'
 
 // 切换前预取的数据，页面挂载时 1 秒内不重复请求
 const staleTime = 1000
 
 export const meQuery = () => queryOptions({ queryKey: ['me'], queryFn: api.me, staleTime: 30_000 })
-export const homeQuery = () => queryOptions({ queryKey: ['home'], queryFn: api.home, staleTime })
+export const homeQuery = () =>
+  queryOptions({
+    queryKey: ['home'],
+    queryFn: async () => {
+      const home = await api.home()
+      await firstScreen()
+      return home
+    },
+    staleTime,
+  })
 export const workQuery = (id: number) =>
   queryOptions({ queryKey: ['work', id], queryFn: () => api.work(id), staleTime })
 export const episodeQuery = (id: number) =>
@@ -42,7 +52,10 @@ export async function preloadPage(qc: QueryClient, pathname: string): Promise<vo
   const [, page, rawId] = pathname.split('/')
   const id = Number(rawId)
   try {
-    if (page === '') await qc.ensureQueryData(homeQuery())
+    if (page === '') {
+      await qc.ensureQueryData(homeQuery())
+      await loadPack()
+    }
     else if (!(id > 0)) return
     else if (page === 'works') await qc.ensureQueryData(workQuery(id))
     else if (page === 'episodes') await qc.ensureQueryData(episodeQuery(id))
