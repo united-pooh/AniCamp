@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/catalog"
 	"github.com/united-pooh/anicamp/server/internal/logx"
 	"github.com/united-pooh/anicamp/server/internal/meta"
+	"github.com/united-pooh/anicamp/server/internal/netx"
 	"github.com/united-pooh/anicamp/server/internal/source"
 	"github.com/united-pooh/anicamp/server/internal/store"
 	"github.com/united-pooh/anicamp/server/internal/trace"
@@ -137,44 +139,116 @@ type nextDTO struct {
 	CoverURL string  `json:"coverUrl"`
 }
 
-// nextEpisode 是点播放会放的那一集。封面和作品页里的一样：看到一半用退出时的那一帧。
-func (s *Server) nextEpisode(userID int64, c tracker.Card) *nextDTO {
-	f, err := s.st.GetFile(c.PlayFileID)
-	if err != nil {
-		return nil
+// nextEpisodes 是各张卡点播放会放的那一集，按文件编号取。封面和作品页里的一样：看到一半用退出时的那一帧。
+func (s *Server) nextEpisodes(userID int64, board *tracker.Board) (map[int64]*nextDTO, error) {
+	var files []int64
+	for _, c := range slices.Concat(board.Continue, board.Ready) {
+		files = append(files, c.PlayFileID)
 	}
-	e, err := s.st.GetEpisode(f.EpisodeID)
-	if err != nil {
-		return nil
+	next, err := s.st.NextEpisodes(userID, files)
+	out := make(map[int64]*nextDTO, len(next))
+	for id, n := range next {
+		e := n.Episode
+		out[id] = &nextDTO{ID: e.ID, EpNo: e.EpNo, Title: e.Title, CoverURL: episodeCover(e, []store.File{n.File}, n.Progress)}
 	}
-	var at *store.Progress
-	progress, _ := s.st.ProgressForWork(userID, c.WorkID)
-	for i := range progress {
-		if progress[i].EpisodeID == e.ID {
-			at = &progress[i]
-		}
-	}
-	return &nextDTO{ID: e.ID, EpNo: e.EpNo, Title: e.Title, CoverURL: episodeCover(*e, []store.File{*f}, at)}
+	return out, err
 }
 
 func seenKey(userID int64) string { return "homeSeenAt:" + strconv.FormatInt(userID, 10) }
 
+type homeDTO struct {
+	*homeData
+	Failing      []netx.SourceStatus `json:"failing"`
+	ArchiveError string              `json:"archiveError"`
+	Tracker      tracker.State       `json:"tracker"`
+	Catalog      catalog.SyncState   `json:"catalog"`
+}
+
+// homeData 是首页里从库里算出来的部分。库没变、也没到 until 就一直能用。
+type homeData struct {
+	GeneratedAt  string          `json:"generatedAt"`
+	TodayWeekday int             `json:"todayWeekday"`
+	TodayDate    string          `json:"todayDate"`
+	Board        json.RawMessage `json:"board"` // 这三项最大，编码好存着
+	Doing        json.RawMessage `json:"doing"`
+	Week         json.RawMessage `json:"week"`
+	PendingCount int             `json:"pendingCount"`
+	CatalogEmpty bool            `json:"catalogEmpty"`
+
+	art     homeArt
+	version int64
+	until   time.Time // 到这时有新的一集开播，或者换了一天
+}
+
+type homeBoard struct {
+	Continue []boardCardDTO `json:"continue"`
+	Ready    []boardCardDTO `json:"ready"`
+	Updates  []boardCardDTO `json:"updates"`
+	Waiting  []boardCardDTO `json:"waiting"`
+}
+
+type homeDay struct {
+	Weekday int       `json:"weekday"`
+	Works   []workDTO `json:"works"`
+}
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r.Context())
-	now := time.Now()
-	seenRaw, _ := s.st.GetSetting(seenKey(u.ID))
-	seenAt, _ := time.Parse(time.RFC3339, seenRaw)
-
-	board, err := tracker.Compute(s.st, u.ID, now, seenAt)
+	home, err := s.home(u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	writeJSON(w, http.StatusOK, homeDTO{
+		homeData: home, Failing: s.status.Failing(), ArchiveError: s.archive.Err(), Tracker: s.tracker.State(), Catalog: s.syncer.State(),
+	})
+}
 
+// home 是这个用户现在的首页，上次算好的还能用就不重算。
+func (s *Server) home(userID int64) (*homeData, error) {
+	s.homeMu.Lock()
+	defer s.homeMu.Unlock()
+	version, err := s.st.Version() // 先记版本再算：算的途中有人改了，下次会重算
+	if err != nil {
+		return nil, err
+	}
+	if h := s.homes[userID]; h != nil && h.version == version && time.Now().Before(h.until) {
+		return h, nil
+	}
+	h, err := s.computeHome(userID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	h.version = version
+	s.homes[userID] = h
+	return h, nil
+}
+
+// nextHomeChange 是库没有改动时首页下一次会变的时刻：有新的一集开播，或者日本那边换了一天。
+func nextHomeChange(st *store.Store, now time.Time) (time.Time, error) {
+	next, err := st.NextAir(now)
+	y, m, d := now.In(catalog.JST()).Date()
+	if midnight := time.Date(y, m, d+1, 0, 0, 0, 0, catalog.JST()); next.IsZero() || midnight.Before(next) {
+		next = midnight
+	}
+	return next, err
+}
+
+func (s *Server) computeHome(userID int64, now time.Time) (*homeData, error) {
+	seenRaw, _ := s.st.GetSetting(seenKey(userID))
+	seenAt, _ := time.Parse(time.RFC3339, seenRaw)
+
+	board, err := tracker.Compute(s.st, userID, now, seenAt)
+	if err != nil {
+		return nil, err
+	}
+	next, err := s.nextEpisodes(userID, board)
+	if err != nil {
+		return nil, err
+	}
 	airing, err := s.st.ListWorks(store.WorkFilter{Airing: true, OrderBy: "air"})
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return nil, err
 	}
 	// 放送表、追番卡片和在看的番大多是同一批作品，合起来只补一次
 	seen := map[int64]bool{}
@@ -185,7 +259,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			works = append(works, wk)
 		}
 	}
-	decorated := s.decorate(u.ID, works)
+	// 首页不显示简介和标签，而它们占了大半：一部番还要在几处各出现一次
+	for i := range works {
+		works[i].Summary, works[i].Tags = "", []string{}
+	}
+	decorated := s.decorate(userID, works)
 	calendar := decorated[:len(airing)]
 	byID := map[int64]workDTO{}
 	for _, d := range decorated {
@@ -196,9 +274,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		for _, c := range cards {
 			if d, ok := byID[c.WorkID]; ok {
 				b := boardCardDTO{Card: c, Work: d}
-				if c.PlayFileID > 0 {
-					b.Episode = s.nextEpisode(u.ID, c)
-				}
+				b.Episode = next[c.PlayFileID]
 				out = append(out, b)
 			}
 		}
@@ -210,7 +286,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 放送日历：在看的排前面（§8.4）
-	week := make([]map[string]any, 0, 7)
+	week := make([]homeDay, 0, 7)
 	for d := 1; d <= 7; d++ {
 		day := []workDTO{}
 		for _, wk := range calendar {
@@ -235,30 +311,34 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			}
 			return day[i].Popularity > day[j].Popularity
 		})
-		week = append(week, map[string]any{"weekday": d, "works": day})
+		week = append(week, homeDay{Weekday: d, Works: day})
 	}
 
 	pending, _ := s.st.PendingSourceWorks()
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"generatedAt":  now.UTC().Format(time.RFC3339),
-		"todayWeekday": todayWeekday(),
-		"todayDate":    todayDate(),
-		"board": map[string]any{
-			"continue": wrap(board.Continue),
-			"ready":    wrap(board.Ready),
-			"updates":  wrap(board.Updates),
-			"waiting":  wrap(board.Waiting),
-		},
-		"doing":        doing,
-		"week":         week,
-		"pendingCount": len(pending),
-		"failing":      s.status.Failing(),
-		"archiveError": s.archive.Err(),
-		"tracker":      s.tracker.State(),
-		"catalog":      s.syncer.State(),
-		"catalogEmpty": len(airing) == 0,
-	})
+	groups := homeBoard{Continue: wrap(board.Continue), Ready: wrap(board.Ready), Updates: wrap(board.Updates), Waiting: wrap(board.Waiting)}
+	until, err := nextHomeChange(s.st, now)
+	if err != nil {
+		return nil, err
+	}
+	h := &homeData{
+		GeneratedAt:  now.UTC().Format(time.RFC3339),
+		TodayWeekday: todayWeekday(),
+		TodayDate:    todayDate(),
+		PendingCount: len(pending),
+		CatalogEmpty: len(airing) == 0,
+		until:        until,
+	}
+	h.art = artOf(groups, doing, week, h.TodayWeekday)
+	for _, part := range []struct {
+		dst *json.RawMessage
+		v   any
+	}{{&h.Board, groups}, {&h.Doing, doing}, {&h.Week, week}} {
+		if *part.dst, err = json.Marshal(part.v); err != nil {
+			return nil, err
+		}
+	}
+	return h, nil
 }
 
 // handleHomeSeen 记下「看过首页」的时刻：之后进入各组的集才算「新」。
@@ -276,6 +356,7 @@ func (s *Server) handleHomeSeen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	go func() { _, _ = s.home(u.ID) }() // 每次打开首页都会走到这里，先算好下一次要用的
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

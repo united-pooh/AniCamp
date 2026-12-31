@@ -78,6 +78,11 @@ type Service struct {
 
 	previews     singleflight.Group // 同一张预览图同时只截一次
 	previewSlots chan struct{}
+
+	thumbRuns  singleflight.Group // 同一张封面同时只缩一次
+	thumbSlots chan struct{}
+	thumbFill  atomic.Bool // 首页缺的封面正在后台缩
+	thumbBad   sync.Map    // 缩不了的封面，不反复试
 }
 
 func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir string, tmdbKey func() string) *Service {
@@ -86,7 +91,8 @@ func New(st *store.Store, hub *netx.Hub, status *netx.StatusBoard, cacheDir stri
 		stillsAt: map[int64]time.Time{}, aniskipAt: map[int64]time.Time{}, fpRunning: map[int64]bool{},
 		probes: map[string]*ProbeInfo{}, hls: map[string]*hlsStream{}, coverLocks: map[int64]*sync.Mutex{},
 		keyCache: map[string][]float64{}, hwFailed: map[string]bool{}, previewSlots: make(chan struct{}, previewRuns),
-		tmdbAPI: "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
+		thumbSlots: make(chan struct{}, thumbWorkers()),
+		tmdbAPI:    "https://api.themoviedb.org/3", tmdbImg: "https://image.tmdb.org/t/p", bgmImg: "https://lain.bgm.tv",
 	}
 	m.Fonts = fonts.New(filepath.Join(cacheDir, "fonts", "index.json"), func() fonts.Places {
 		main, _ := st.GetSetting("fontDir")
@@ -399,6 +405,51 @@ func (m *Service) coverLock(epID int64) *sync.Mutex {
 	return l
 }
 
+func (m *Service) stillPath(ep *store.Episode) string {
+	// 文件名带上剧照网址的哈希：网址换了（纠正了错剧照）就不会再读到旧图
+	sum := sha1.Sum([]byte(ep.StillURL))
+	return filepath.Join(m.cacheDir, "covers", fmt.Sprintf("%d-still-%s.jpg", ep.ID, hex.EncodeToString(sum[:4])))
+}
+
+func (m *Service) framePath(epID int64) string {
+	return filepath.Join(m.cacheDir, "covers", fmt.Sprintf("%d-frame.jpg", epID))
+}
+
+func (m *Service) resumePrefix(userID, epID int64) string {
+	return filepath.Join(m.cacheDir, "covers", fmt.Sprintf("%d-resume-%d-", epID, userID))
+}
+
+func (m *Service) resumePath(userID, epID, fileID int64, at float64) string {
+	return fmt.Sprintf("%s%d-%d.jpg", m.resumePrefix(userID, epID), fileID, int64(math.Round(at*1000)))
+}
+
+func ready(p string) string {
+	if fileExists(p) {
+		return p
+	}
+	return ""
+}
+
+// ReadyEpisodeCover 是 EpisodeCover 已经备好的那张，没有就是空串；不下载、不截帧。
+func (m *Service) ReadyEpisodeCover(ep *store.Episode) string {
+	if ep.StillCustom > 0 {
+		p, _ := m.CustomImagePath("still", ep.ID)
+		return p
+	}
+	if ep.StillURL != "" { // 有剧照却还没下好时不拿截帧顶替，免得一会儿又换一张
+		return ready(m.stillPath(ep))
+	}
+	return ready(m.framePath(ep.ID))
+}
+
+// ReadyResumeFrame 是 ResumeFrame 已经截好的那张，没有就是空串。
+func (m *Service) ReadyResumeFrame(userID, episodeID, fileID int64, at float64) string {
+	return ready(m.resumePath(userID, episodeID, fileID, at))
+}
+
+// ReadyImage 是 Image 已经下好的那张，没有就是空串。
+func (m *Service) ReadyImage(raw string) string { return ready(m.imageCachePath(raw)) }
+
 // EpisodeCover 返回单集封面的本地缓存路径。缓存放数据目录，不写进归档目录（D22）。
 func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, error) {
 	if ep.StillCustom > 0 {
@@ -414,9 +465,7 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 		return "", err
 	}
 	if ep.StillURL != "" {
-		// 文件名带上剧照网址的哈希：网址换了（纠正了错剧照）就不会再读到旧图
-		sum := sha1.Sum([]byte(ep.StillURL))
-		p := filepath.Join(dir, fmt.Sprintf("%d-still-%s.jpg", ep.ID, hex.EncodeToString(sum[:4])))
+		p := m.stillPath(ep)
 		if fileExists(p) {
 			return p, nil
 		}
@@ -427,7 +476,7 @@ func (m *Service) EpisodeCover(ctx context.Context, ep *store.Episode) (string, 
 			}
 		}
 	}
-	p := filepath.Join(dir, fmt.Sprintf("%d-frame.jpg", ep.ID))
+	p := m.framePath(ep.ID)
 	if fileExists(p) {
 		return p, nil
 	}
@@ -469,8 +518,7 @@ func (m *Service) ResumeFrame(ctx context.Context, userID, episodeID, fileID int
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	prefix := filepath.Join(dir, fmt.Sprintf("%d-resume-%d-", episodeID, userID))
-	p := fmt.Sprintf("%s%d-%d.jpg", prefix, fileID, int64(math.Round(at*1000)))
+	prefix, p := m.resumePrefix(userID, episodeID), m.resumePath(userID, episodeID, fileID, at)
 	if fileExists(p) {
 		return p, nil
 	}
@@ -573,8 +621,15 @@ func (m *Service) CardImage(ctx context.Context, raw string) (string, error) {
 	return m.Image(ctx, raw)
 }
 
-// PrefetchCards 提前下好海报小图，翻媒体库时不用等。图床连不上就停，下次再补。
+// PrefetchCards 提前下好海报小图并缩好，翻媒体库、开首页时不用等。图床连不上就停，下次再补。
 func (m *Service) PrefetchCards(ctx context.Context, urls []string) (fetched int) {
+	defer func() {
+		covers := make([]Cover, 0, len(urls))
+		for _, u := range urls {
+			covers = append(covers, Cover{URL: u})
+		}
+		m.MakeThumbs(ctx, covers)
+	}()
 	for _, raw := range urls {
 		if ctx.Err() != nil {
 			return fetched
