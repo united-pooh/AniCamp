@@ -48,17 +48,19 @@ func New(d Deps) *Service {
 // RefreshReleases 在后台拉一次发布。同一部番同时只跑一个，失败由 source 记一次日志，这里不重复记。
 func (s *Service) RefreshReleases(workID int64) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ctx, cancel := context.WithTimeout(store.Background(context.Background(), "查找下载源"), 3*time.Minute)
 		defer cancel()
 		_, _ = s.sources.Refresh(ctx, workID)
 	}()
 }
 
+const FromWeb = "网页"
+
 // Actor 是谁在操作。Model 和 Prompt 只有自带助手知道，外部客户端留空。
 type Actor struct {
 	UserID   int64
 	Username string
-	Source   string // 访问令牌的名字，或「网页」
+	Source   string // 访问令牌的名字，或 FromWeb；自带助手留空
 	Model    string
 	Prompt   string
 }
@@ -67,6 +69,7 @@ type Actor struct {
 type Op struct {
 	Actor
 	Tool    string
+	Title   string // 工具给人看的名字
 	Reason  string
 	Args    string // JSON，只存进记录
 	Preview bool   // 只算出会改什么，不写库
@@ -77,6 +80,15 @@ type Result struct {
 	Changes   []store.Change
 	Unchanged int      // 和现在一样、跳过的项数
 	Conflicts []string // 撤销时后来又改过、没有动的
+}
+
+// source 是这次操作在改动记录里的署名。
+func (op Op) source() *store.Source {
+	src := &store.Source{UserID: op.UserID, Who: op.Username, Via: store.ViaAI, Client: op.Source, What: op.Title, Op: store.NewOp()}
+	if op.Source == FromWeb {
+		src.Via, src.Client = store.ViaWeb, ""
+	}
+	return src
 }
 
 func (op Op) call(status, result, errMsg string) *store.Call {
@@ -103,7 +115,7 @@ var errPreview = errors.New("预览")
 // 预览走的是同一条路，最后回滚，所以预览看到的就是真正会改的。
 func (s *Service) change(op Op, run func(e *edit) error) (*Result, error) {
 	e := &edit{op: op, res: &Result{Changes: []store.Change{}}}
-	err := s.st.Batch(func(st *store.Store) error {
+	err := s.st.As(op.source()).Batch(func(st *store.Store) error {
 		e.st = st
 		if err := run(e); err != nil {
 			return err

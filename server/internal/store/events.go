@@ -79,6 +79,16 @@ func Background(ctx context.Context, what string) context.Context {
 	return WithSource(ctx, &Source{Via: ViaAuto, What: what, Op: NewOp()})
 }
 
+// Doing 换个说法说明在做什么，还是同一个人、同一次操作。
+func Doing(ctx context.Context, what string) context.Context {
+	var src Source
+	if by := SourceOf(ctx); by != nil {
+		src = *by
+	}
+	src.What = what
+	return WithSource(ctx, &src)
+}
+
 func SourceOf(ctx context.Context) *Source {
 	src, _ := ctx.Value(sourceKey{}).(*Source)
 	return src
@@ -88,8 +98,10 @@ func SourceOf(ctx context.Context) *Source {
 func NewOp() int64 { return time.Now().UnixMicro() }
 
 // For 返回同一个库，但写进去的改动记在 ctx 带的来源名下；ctx 没带来源时就是 s 自己。
-func (s *Store) For(ctx context.Context) *Store {
-	src := SourceOf(ctx)
+func (s *Store) For(ctx context.Context) *Store { return s.As(SourceOf(ctx)) }
+
+// As 同 For，直接给来源。
+func (s *Store) As(src *Source) *Store {
 	if src == nil || src == s.by {
 		return s
 	}

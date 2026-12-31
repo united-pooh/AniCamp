@@ -168,7 +168,7 @@ func (c *call) op(reason string, preview bool) (ops.Op, error) {
 	if c.reason == "" {
 		return ops.Op{}, errors.New("reason 不能为空：写一句为什么要改")
 	}
-	return ops.Op{Actor: c.actor, Tool: c.tool.name, Reason: c.reason, Args: c.args, Preview: preview}, nil
+	return ops.Op{Actor: c.actor, Tool: c.tool.name, Title: c.tool.title, Reason: c.reason, Args: c.args, Preview: preview}, nil
 }
 
 func add[In any](s *Server, t tool, h func(ctx context.Context, c *call, in In) (any, error)) {

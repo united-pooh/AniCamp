@@ -132,7 +132,7 @@ func (s *Syncer) ProxyChanged(ctx context.Context) {
 
 func (s *Syncer) runLogged(ctx context.Context) {
 	for {
-		n, err := s.SyncSeason(ctx)
+		n, err := s.SyncSeason(store.Background(ctx, "同步放送表"))
 		if errors.Is(err, errSyncing) {
 			return
 		}
@@ -241,16 +241,16 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	prev, _ := s.st.ListWorks(store.WorkFilter{Airing: true})
 	for _, w := range prev {
 		if w.BgmSubjectID > 0 && !seen[w.BgmSubjectID] {
-			_ = s.st.SetWorkStatus(w.ID, "FINISHED")
+			_ = s.st.For(ctx).SetWorkStatus(w.ID, "FINISHED")
 		}
 	}
 	// 放送表列不全：章节表里还有没播的集，就还在播
-	if err := s.st.KeepAiring(time.Now().Format("2006-01-02")); err != nil {
+	if err := s.st.For(ctx).KeepAiring(time.Now().Format("2006-01-02")); err != nil {
 		warnings = append(warnings, "整理放送状态："+err.Error())
 	}
 
 	s.setProgress("整理系列")
-	if err := ClusterSeries(s.st); err != nil {
+	if err := ClusterSeries(s.st.For(ctx)); err != nil {
 		warnings = append(warnings, "系列聚类失败："+err.Error())
 	}
 
@@ -289,15 +289,15 @@ type importOpts struct {
 // ImportSubject 把一个 bgm 条目加进媒体库（B6）。以前移出过的加回来，进度和收藏还在。
 func (s *Syncer) ImportSubject(ctx context.Context, bgmID int64) (int64, error) {
 	if w, err := s.st.WorkByBgm(bgmID); err == nil && w.Removed {
-		return w.ID, s.st.AddWork(w.ID)
+		return w.ID, s.st.For(ctx).AddWork(w.ID)
 	}
 	_ = s.bd.Ensure(ctx)
 	id, err := s.importSubject(ctx, bgmID, importOpts{episodes: true, relations: 2})
 	if err != nil {
 		return 0, err
 	}
-	_ = ClusterSeries(s.st)
-	return id, s.st.AddWork(id)
+	_ = ClusterSeries(s.st.For(ctx))
+	return id, s.st.For(ctx).AddWork(id)
 }
 
 func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (int64, error) {
@@ -323,7 +323,7 @@ func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (
 		return 0, err
 	}
 	w := s.workFromSubject(sub, eps, o)
-	workID, err := s.st.UpsertWork(w)
+	workID, err := s.st.For(ctx).UpsertWork(w)
 	if err != nil {
 		return 0, err
 	}
@@ -331,7 +331,7 @@ func (s *Syncer) importSubject(ctx context.Context, bgmID int64, o importOpts) (
 		if epsErr != nil {
 			return workID, epsErr
 		}
-		if _, err := s.saveEpisodes(workID, eps, false, 0); err != nil {
+		if _, err := s.saveEpisodes(ctx, workID, eps, false, 0); err != nil {
 			return workID, err
 		}
 	}
@@ -462,12 +462,12 @@ func (s *Syncer) syncEpisodes(ctx context.Context, workID, bgmID int64) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.saveEpisodes(workID, eps, false, 0)
+	_, err = s.saveEpisodes(ctx, workID, eps, false, 0)
 	return err
 }
 
 // saveEpisodes 把 bgm 章节表写进库。fill = 只补空字段（已有内容不动）；onlyBgmEp > 0 时只处理那一集。返回处理的集数。
-func (s *Syncer) saveEpisodes(workID int64, eps []meta.Episode, fill bool, onlyBgmEp int64) (int, error) {
+func (s *Syncer) saveEpisodes(ctx context.Context, workID int64, eps []meta.Episode, fill bool, onlyBgmEp int64) (int, error) {
 	var list []*store.Episode
 	for _, e := range eps {
 		if onlyBgmEp > 0 && e.ID != onlyBgmEp {
@@ -487,7 +487,7 @@ func (s *Syncer) saveEpisodes(workID int64, eps []meta.Episode, fill bool, onlyB
 			Summary: meta.PlainText(e.Desc), DurationSec: e.DurationSeconds, AirDate: e.Airdate,
 		})
 	}
-	err := s.st.Batch(func(st *store.Store) error {
+	err := s.st.For(ctx).Batch(func(st *store.Store) error {
 		save := st.UpsertEpisode
 		if fill {
 			save = st.FillEpisode
@@ -550,10 +550,10 @@ func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace boo
 	if sub != nil {
 		fresh := s.workFromSubject(sub, eps, importOpts{airing: w.Status == "RELEASING", weekday: w.Weekday})
 		if replace {
-			if _, err := s.st.UpsertWork(fresh); err != nil {
+			if _, err := s.st.For(ctx).UpsertWork(fresh); err != nil {
 				return res, err
 			}
-		} else if err := s.st.FillWork(w.ID, fresh); err != nil {
+		} else if err := s.st.For(ctx).FillWork(w.ID, fresh); err != nil {
 			return res, err
 		}
 		res.Work = true
@@ -562,7 +562,7 @@ func (s *Syncer) RefreshMetadata(ctx context.Context, w *store.Work, replace boo
 		return res, epsErr
 	}
 	var err error
-	res.Episodes, err = s.saveEpisodes(w.ID, eps, !replace, onlyBgmEp)
+	res.Episodes, err = s.saveEpisodes(ctx, w.ID, eps, !replace, onlyBgmEp)
 	return res, err
 }
 
@@ -639,7 +639,7 @@ func (s *Syncer) RefreshAiringTimes(ctx context.Context) error {
 		return err
 	}
 	jst := JST()
-	return s.st.Batch(func(st *store.Store) error {
+	return s.st.For(ctx).Batch(func(st *store.Store) error {
 		for alID, nodes := range sched {
 			w := byAnilist[alID]
 			eps, err := st.ListEpisodes(w.ID)

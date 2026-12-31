@@ -71,7 +71,7 @@ func (s *Service) FillMetadata(ctx context.Context, op Op, workID int64) (res Me
 	}
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		res, err = s.RefreshMetadata(ctx, w, false, 0)
+		res, err = s.RefreshMetadata(store.WithSource(ctx, op.source()), w, false, 0)
 		text := fmt.Sprintf("%s：核对 %d 集，补了 %d 张剧照", w.Name(), res.Episodes, res.Stills)
 		if res.StillsError != "" {
 			text += "；剧照没补成"
@@ -98,7 +98,7 @@ func ScanText(r *library.Report) string {
 func (s *Service) Verify(op Op) (res *library.Report, callID int64, err error) {
 	callID, err = s.tracked(op, func() (string, error) {
 		var err error
-		if res, err = library.Scan(s.st); err != nil {
+		if res, err = library.Scan(s.st.As(op.source())); err != nil {
 			return "", err
 		}
 		return ScanText(res), nil

@@ -576,7 +576,7 @@ func (s *Server) handleSetSkip(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, fid := range targets {
-		if err := s.st.UpsertSkip(store.SkipSegment{FileID: fid, Kind: req.Kind, StartSec: req.StartSec, EndSec: req.EndSec, Source: store.SkipManual}); err != nil {
+		if err := s.st.For(r.Context()).UpsertSkip(store.SkipSegment{FileID: fid, Kind: req.Kind, StartSec: req.StartSec, EndSec: req.EndSec, Source: store.SkipManual}); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -597,7 +597,7 @@ func (s *Server) handleDeleteSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "kind", skipName(kind))
-	if err := s.st.DeleteSkip(id, kind, store.SkipManual); err != nil {
+	if err := s.st.For(r.Context()).DeleteSkip(id, kind, store.SkipManual); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -637,7 +637,7 @@ func (s *Server) handleRemapFile(w http.ResponseWriter, r *http.Request) {
 	role := library.Role(ep, f.Role)
 	logical := library.LogicalName(work, ep, role)
 	note(r, "into", store.EpisodeName(ep.Type, ep.EpNo))
-	if err := s.st.UpdateFileBinding(id, ep.ID, role, logical); err != nil {
+	if err := s.st.For(r.Context()).UpdateFileBinding(id, ep.ID, role, logical); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -659,9 +659,9 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	deleteFile := r.URL.Query().Get("deleteFile") == "true"
 	note(r, "deleteFile", deleteFile)
 	if deleteFile {
-		err = s.tasks.DeleteFile(f)
+		err = s.tasks.DeleteFile(r.Context(), f)
 	} else {
-		err = s.st.DeleteFile(id)
+		err = s.st.For(r.Context()).DeleteFile(id)
 	}
 	if err != nil {
 		s.writeLibraryErr(w, err)

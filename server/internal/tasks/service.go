@@ -59,7 +59,7 @@ type CreateRequest struct {
 func (s *Service) Start(ctx context.Context) {
 	go func() {
 		for {
-			if err := s.SubmitPending(ctx); err != nil && ctx.Err() == nil {
+			if err := s.SubmitPending(store.Background(ctx, "交给下载器")); err != nil && ctx.Err() == nil {
 				logx.L("tasks").Warn("读取待提交任务失败", "err", err)
 			}
 			select {
@@ -78,7 +78,7 @@ func (s *Service) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = s.Tick(ctx)
+				_ = s.Tick(store.Background(ctx, "下载"))
 			}
 		}
 	}()
@@ -161,7 +161,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 		return nil, err
 	}
 	// 目录名用 bgm 中文主名（D24），不用手动改过的显示名。
-	dir, err := s.st.ClaimWorkDir(work.ID, archive.WorkDir(work.SeriesName, work.TitleAuto))
+	dir, err := s.st.For(ctx).ClaimWorkDir(work.ID, archive.WorkDir(work.SeriesName, work.TitleAuto))
 	if err != nil {
 		return nil, err
 	}
@@ -172,9 +172,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 	}
 	if prev != nil && prev.Status == string(downloader.StatusFailed) {
 		t.ID = prev.ID
-		err = s.st.RequeueTask(t)
+		err = s.st.For(ctx).RequeueTask(t)
 	} else {
-		t.ID, err = s.st.InsertTask(t)
+		t.ID, err = s.st.For(ctx).InsertTask(t)
 	}
 	if err != nil {
 		return nil, err
@@ -183,7 +183,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*store.Task, e
 
 	// D4：字幕组偏好记为作品级（一部番记住其字幕组）。
 	if rel.Subgroup != "" && rel.Subgroup != work.SubgroupPref {
-		_ = s.st.SetSubgroupPref(work.ID, rel.Subgroup)
+		_ = s.st.For(ctx).SetSubgroupPref(work.ID, rel.Subgroup)
 	}
 	logx.L("tasks").Info("任务已创建", "taskId", t.ID, "work", work.TitleCN, "ep", ep.EpNo,
 		"subgroup", rel.Subgroup, "downloader", name, "collection", t.IsCollection)
@@ -203,7 +203,7 @@ func (s *Service) SubmitPending(ctx context.Context) error {
 		for _, t := range list { // 先不交，免得下到系统盘里；目录回来了再交
 			if t.Error != err.Error() {
 				t.Error = err.Error()
-				if err := s.st.UpdateTaskState(&t); err != nil {
+				if err := s.st.For(ctx).UpdateTaskState(&t); err != nil {
 					return err
 				}
 			}
@@ -270,14 +270,14 @@ func (s *Service) submit(ctx context.Context, id int64, info torrentInfo) {
 	ctx, span := trace.Start(ctx, "交给下载器", "taskId", id)
 	defer span.Finish()
 	if err = s.send(ctx, t, info); err == nil {
-		err = s.st.MarkTaskSubmitted(t)
+		err = s.st.For(ctx).MarkTaskSubmitted(t)
 	} else if ctx.Err() != nil {
 		return // 正在退出：留着，下次启动接着交
 	}
 	if err != nil {
 		t.Status = string(downloader.StatusFailed)
 		t.Error = err.Error()
-		_ = s.st.UpdateTaskState(t)
+		_ = s.st.For(ctx).UpdateTaskState(t)
 		logx.L("tasks").Warn("提交到下载器失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
 	}
 }
@@ -390,7 +390,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err != nil {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = err.Error()
-			_ = s.st.UpdateTaskState(&t)
+			_ = s.st.For(ctx).UpdateTaskState(&t)
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
 			continue
 		}
@@ -402,7 +402,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err != nil {
 			t.Status = string(downloader.StatusFailed)
 			t.Error = "下载器中已无此任务：" + err.Error()
-			_ = s.st.UpdateTaskState(&t)
+			_ = s.st.For(ctx).UpdateTaskState(&t)
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", t.Error)
 			continue
 		}
@@ -413,7 +413,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		prev := t.Status
 		t.Status = string(remote.Status)
 		apply(&t, remote)
-		if err := s.st.UpdateTaskState(&t); err != nil {
+		if err := s.st.For(ctx).UpdateTaskState(&t); err != nil {
 			return err
 		}
 		if remote.Status != downloader.Status(prev) && remote.Status == downloader.StatusFailed {
@@ -457,7 +457,7 @@ func (s *Service) finish(ctx context.Context, id int64, remote *downloader.Task,
 		t.Status = string(downloader.StatusCompleted)
 		logx.L("tasks").Info("下载完成并入库", "taskId", t.ID, "savePath", t.SavePath)
 	}
-	if err := s.st.UpdateTaskState(t); err != nil {
+	if err := s.st.For(ctx).UpdateTaskState(t); err != nil {
 		logx.L("tasks").Warn("任务状态写不进去", "taskId", t.ID, "err", err)
 	}
 }
@@ -508,11 +508,11 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 			return err
 		}
 		found++
-		ep, err := s.resolveEpisode(work, episodes, t, c)
+		ep, err := s.resolveEpisode(ctx, work, episodes, t, c)
 		if err != nil {
 			return err
 		}
-		if _, err := s.st.InsertFile(&store.File{
+		if _, err := s.st.For(ctx).InsertFile(&store.File{
 			WorkID: work.ID, EpisodeID: ep.ID, ReleaseID: t.ReleaseID, Role: c.Role, Path: path,
 			LogicalName: library.LogicalName(work, ep, c.Role), SizeBytes: size, Hash: hash, TaskID: t.ID,
 		}); err != nil {
@@ -527,12 +527,12 @@ func (s *Service) index(ctx context.Context, t *store.Task, adapter downloader.A
 }
 
 // resolveEpisode 把一个文件绑到章节。
-func (s *Service) resolveEpisode(work *store.Work, episodes []store.Episode, t *store.Task, c archive.Classified) (*store.Episode, error) {
+func (s *Service) resolveEpisode(ctx context.Context, work *store.Work, episodes []store.Episode, t *store.Task, c archive.Classified) (*store.Episode, error) {
 	// 单集任务：正片 / 字幕直接绑到下发时选的那一集。文件名里的集号可能是跨季的绝对集数（第三季第 1 集写成 49），不能拿来找集。
 	if (c.Role == store.RoleMain || c.Role == store.RoleSub) && !t.IsCollection && t.EpisodeID > 0 {
 		return s.st.GetEpisode(t.EpisodeID)
 	}
-	return library.EpisodeFor(s.st, work.ID, episodes, c)
+	return library.EpisodeFor(s.st.For(ctx), work.ID, episodes, c)
 }
 
 // ---- 任务操作 ----
@@ -554,7 +554,7 @@ func (s *Service) Pause(ctx context.Context, id int64) error {
 	}
 	t.Status = string(downloader.StatusPaused)
 	t.SpeedBps = 0
-	return s.st.UpdateTaskState(t)
+	return s.st.For(ctx).UpdateTaskState(t)
 }
 
 func (s *Service) Resume(ctx context.Context, id int64) error {
@@ -568,7 +568,7 @@ func (s *Service) Resume(ctx context.Context, id int64) error {
 
 func (s *Service) resume(ctx context.Context, t *store.Task) error {
 	if t.ExternalID == "" {
-		return s.requeue(t)
+		return s.requeue(ctx, t)
 	}
 	adapter, err := s.reg.Get(t.Downloader)
 	if err != nil {
@@ -579,11 +579,11 @@ func (s *Service) resume(ctx context.Context, t *store.Task) error {
 	}
 	t.Status = string(downloader.StatusDownloading)
 	t.Error = ""
-	return s.st.UpdateTaskState(t)
+	return s.st.For(ctx).UpdateTaskState(t)
 }
 
-func (s *Service) requeue(t *store.Task) error {
-	if err := s.st.RequeueTask(t); err != nil {
+func (s *Service) requeue(ctx context.Context, t *store.Task) error {
+	if err := s.st.For(ctx).RequeueTask(t); err != nil {
 		return err
 	}
 	s.wakeSubmit()
@@ -603,7 +603,7 @@ func (s *Service) Retry(ctx context.Context, id int64) error {
 			return err
 		}
 		if _, err := adapter.Get(ctx, t.ExternalID); errors.Is(err, downloader.ErrNotFound) {
-			return s.requeue(t)
+			return s.requeue(ctx, t)
 		}
 	}
 	return s.resume(ctx, t)
@@ -624,7 +624,7 @@ func (s *Service) Dismiss(ctx context.Context, id int64) error {
 		return s.remove(ctx, t, false)
 	}
 	// 先移出列表再停，否则页面会弹「下载失败」
-	if err := s.st.DismissTask(id); err != nil {
+	if err := s.st.For(ctx).DismissTask(id); err != nil {
 		return err
 	}
 	switch downloader.Status(t.Status) {
@@ -633,7 +633,7 @@ func (s *Service) Dismiss(ctx context.Context, id int64) error {
 			_ = adapter.Remove(ctx, t.ExternalID, false)
 		}
 		t.Status, t.SpeedBps = string(downloader.StatusFailed), 0
-		return s.st.UpdateTaskState(t)
+		return s.st.For(ctx).UpdateTaskState(t)
 	}
 	return nil
 }
@@ -657,17 +657,19 @@ func (s *Service) remove(ctx context.Context, t *store.Task, deleteFiles bool) e
 		}
 		files = slices.DeleteFunc(all, func(f store.File) bool { return f.TaskID != t.ID })
 	}
-	if err := library.Discard(s.st, files); err != nil { // 赶在下载器动手删之前，先挪进回收站
+	if err := library.Discard(s.st.For(ctx), files); err != nil { // 赶在下载器动手删之前，先挪进回收站
 		return err
 	}
 	if adapter, err := s.reg.Get(t.Downloader); err == nil && t.ExternalID != "" {
 		_ = adapter.Remove(ctx, t.ExternalID, deleteFiles)
 	}
-	return s.st.DeleteTask(t.ID)
+	return s.st.For(ctx).DeleteTask(t.ID)
 }
 
 // DeleteFile 删掉一个文件，先放进回收站。
-func (s *Service) DeleteFile(f *store.File) error { return library.Discard(s.st, []store.File{*f}) }
+func (s *Service) DeleteFile(ctx context.Context, f *store.File) error {
+	return library.Discard(s.st.For(ctx), []store.File{*f})
+}
 
 // RemoveWork 把作品移出媒体库，停掉它的下载。没下完的不留；下好的视频默认留在盘上，deleteFiles 为 true 时一起删掉。
 func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool) error {
@@ -697,11 +699,11 @@ func (s *Service) RemoveWork(ctx context.Context, workID int64, deleteFiles bool
 		if files, err = s.st.ListFilesByWork(workID); err != nil { // 不是从任务里来的
 			return err
 		}
-		if err := library.Discard(s.st, deletable(files)); err != nil {
+		if err := library.Discard(s.st.For(ctx), deletable(files)); err != nil {
 			return err
 		}
 	}
-	return s.st.RemoveWork(workID)
+	return s.st.For(ctx).RemoveWork(workID)
 }
 
 // Clear 删掉全部任务和下载的文件，返回删了几个任务。
@@ -728,7 +730,7 @@ func (s *Service) Clear(ctx context.Context) (int, error) {
 	if err != nil {
 		return len(all), err
 	}
-	return len(all), library.Discard(s.st, deletable(rest))
+	return len(all), library.Discard(s.st.For(ctx), deletable(rest))
 }
 
 // deletable 去掉其他视频目录里的：那里只读，记录和文件都留着。

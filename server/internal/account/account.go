@@ -137,7 +137,7 @@ func (a *Sync) Pull(ctx context.Context, userID int64) (*PullResult, error) {
 				continue
 			}
 			res.Imported++
-			_ = a.st.SetCollectionStatus(userID, id, status)
+			_ = a.st.For(ctx).SetCollectionStatus(userID, id, status)
 			continue
 		}
 		if w.Removed {
@@ -147,7 +147,7 @@ func (a *Sync) Pull(ctx context.Context, userID int64) (*PullResult, error) {
 			res.Kept++
 			continue
 		}
-		if a.st.SetCollectionStatus(userID, w.ID, status) == nil {
+		if a.st.For(ctx).SetCollectionStatus(userID, w.ID, status) == nil {
 			res.Adopted++
 		}
 	}
@@ -170,7 +170,7 @@ func (a *Sync) Start(ctx context.Context, userID func() int64) {
 				return
 			case <-ticker.C:
 				if uid := userID(); a.bound() && uid > 0 {
-					if _, err := a.Pull(ctx, uid); err != nil {
+					if _, err := a.Pull(store.Background(ctx, "同步 bgm 收藏"), uid); err != nil {
 						logx.L("account").Warn("bgm 收藏同步失败", "err", err)
 					}
 				}

@@ -259,7 +259,9 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "未登录或会话已过期")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
+		ctx := store.WithSource(context.WithValue(r.Context(), userKey, u),
+			&store.Source{UserID: u.ID, Who: u.Username, Via: store.ViaWeb, Op: store.NewOp()})
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

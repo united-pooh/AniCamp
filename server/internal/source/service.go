@@ -57,7 +57,7 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 		return nil
 	}
 	if w.MikanID > 0 {
-		return s.st.SetWorkSource(w.ID, w.MikanID, "ok", nil, "")
+		return s.st.For(ctx).SetWorkSource(w.ID, w.MikanID, "ok", nil, "")
 	}
 	ctx, span := trace.Start(ctx, "对应蜜柑番剧")
 	defer span.Finish()
@@ -79,7 +79,7 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 		if w.SourceState == store.SourceByName {
 			state = w.SourceState // 只是这次没连上，之前找到的发布还算数
 		}
-		_ = s.st.SetWorkSource(w.ID, 0, state, nil, "搜索蜜柑失败："+lastErr.Error())
+		_ = s.st.For(ctx).SetWorkSource(w.ID, 0, state, nil, "搜索蜜柑失败："+lastErr.Error())
 		return lastErr
 	}
 	want := map[string]bool{}
@@ -90,11 +90,11 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 	}
 	for _, c := range cands {
 		if want[normalizeTitle(c.Title)] {
-			return s.st.SetWorkSource(w.ID, c.MikanID, "ok", nil, "")
+			return s.st.For(ctx).SetWorkSource(w.ID, c.MikanID, "ok", nil, "")
 		}
 	}
 	if len(cands) == 1 {
-		return s.st.SetWorkSource(w.ID, cands[0].MikanID, "ok", nil, "")
+		return s.st.For(ctx).SetWorkSource(w.ID, cands[0].MikanID, "ok", nil, "")
 	}
 	if len(cands) > 8 {
 		cands = cands[:8]
@@ -107,9 +107,9 @@ func (s *Service) MapWork(ctx context.Context, w *store.Work) error {
 		if w.SourceState == store.SourceByName {
 			return nil // 还没有番剧页，继续按名字搜
 		}
-		return s.st.SetWorkSource(w.ID, 0, "pending", nil, notOnMikan)
+		return s.st.For(ctx).SetWorkSource(w.ID, 0, "pending", nil, notOnMikan)
 	}
-	return s.st.SetWorkSource(w.ID, 0, "pending", sc, "蜜柑上有多个同名番剧，请选一个")
+	return s.st.For(ctx).SetWorkSource(w.ID, 0, "pending", sc, "蜜柑上有多个同名番剧，请选一个")
 }
 
 const notOnMikan = "蜜柑上没搜到这部番，可以手动填蜜柑番剧 ID 或加一条自定义 RSS"
@@ -147,7 +147,9 @@ func (s *Service) searchByName(ctx context.Context, w *store.Work) ([]Item, erro
 }
 
 // ConfirmSource 用户在待确认里选定（或手动填）蜜柑番剧 ID。mikanID = 0 表示清除对应。
-func (s *Service) ConfirmSource(workID, mikanID int64) error { return Confirm(s.st, workID, mikanID) }
+func (s *Service) ConfirmSource(ctx context.Context, workID, mikanID int64) error {
+	return Confirm(s.st.For(ctx), workID, mikanID)
+}
 
 // Confirm 同 ConfirmSource，用传进来的 st，可以放在事务里。
 func Confirm(st *store.Store, workID, mikanID int64) error {
@@ -290,7 +292,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 			state, reason = "pending", notOnMikan
 		}
 		if state != w.SourceState {
-			if err := s.st.SetWorkSource(workID, 0, state, nil, reason); err != nil {
+			if err := s.st.For(ctx).SetWorkSource(workID, 0, state, nil, reason); err != nil {
 				return nil, err
 			}
 		}
@@ -360,7 +362,7 @@ func (s *Service) refresh(ctx context.Context, workID int64) (*RefreshResult, er
 		}
 		found = append(found, rel)
 	}
-	err = s.st.Batch(func(st *store.Store) error {
+	err = s.st.For(ctx).Batch(func(st *store.Store) error {
 		if err := st.DropUnusedReleases(workID, unplaced); err != nil {
 			return err
 		}

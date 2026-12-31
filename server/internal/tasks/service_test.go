@@ -37,7 +37,7 @@ func TestResolveEpisodeSingleTaskUsesTaskEpisode(t *testing.T) {
 	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[绿茶字幕组] 药屋少女的呢喃 第三季 [49][WebRip][1080p][简繁日内封].mkv")
-	got, err := svc.resolveEpisode(work, eps, &store.Task{EpisodeID: ep1}, c)
+	got, err := svc.resolveEpisode(context.Background(), work, eps, &store.Task{EpisodeID: ep1}, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestResolveEpisodeCollectionMatchesAbsoluteSort(t *testing.T) {
 	svc := New(st, nil)
 	work, _ := st.GetWork(workID)
 	c := archive.Classify("[Group] Some Anime - 14 [1080p].mkv")
-	got, err := svc.resolveEpisode(work, eps, &store.Task{IsCollection: true}, c)
+	got, err := svc.resolveEpisode(context.Background(), work, eps, &store.Task{IsCollection: true}, c)
 	if err != nil {
 		t.Fatal(err)
 	}

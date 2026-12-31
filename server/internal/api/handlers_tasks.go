@@ -448,7 +448,7 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		UserID: u.ID, WorkID: req.WorkID, EpisodeID: req.EpisodeID, FileID: req.FileID,
 		PositionSec: req.PositionSec, DurationSec: req.DurationSec, Finished: req.Finished,
 	}
-	if err := s.st.UpsertProgress(&p); err != nil {
+	if err := s.st.For(store.Doing(r.Context(), "播放")).UpsertProgress(&p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -502,7 +502,7 @@ func (s *Server) handleMarkProgress(w http.ResponseWriter, r *http.Request) {
 		renameOp(r, "标记为未看")
 	}
 	note(r, s.episodeAttrs(req.EpisodeID)...)
-	if err := s.st.SetFinished(u.ID, req.WorkID, req.EpisodeID, req.Finished); err != nil {
+	if err := s.st.For(r.Context()).SetFinished(u.ID, req.WorkID, req.EpisodeID, req.Finished); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -522,7 +522,7 @@ func (s *Server) handleResetProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, s.episodeAttrs(req.EpisodeID)...)
-	if err := s.st.ResetProgress(u.ID, req.WorkID, req.EpisodeID); err != nil {
+	if err := s.st.For(r.Context()).ResetProgress(u.ID, req.WorkID, req.EpisodeID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -568,7 +568,7 @@ func (s *Server) handleLibraryReset(w http.ResponseWriter, r *http.Request) {
 		s.writeLibraryErr(w, err)
 		return
 	}
-	if err := s.st.DeleteAllProgress(); err != nil {
+	if err := s.st.For(r.Context()).DeleteAllProgress(); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

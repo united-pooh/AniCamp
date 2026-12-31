@@ -174,7 +174,7 @@ func (s *Server) writeLibraryErr(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) handleVerifyLibrary(w http.ResponseWriter, r *http.Request) {
-	res, err := library.Scan(s.st)
+	res, err := library.Scan(s.st.For(r.Context()))
 	if err != nil {
 		s.writeLibraryErr(w, err)
 		return
@@ -213,7 +213,7 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 		Error  string `json:"error"` // 第一个失败的原因
 	}{}
 	for _, p := range req.Items {
-		_, err := library.Adopt(s.st, p)
+		_, err := library.Adopt(s.st.For(r.Context()), p)
 		if errors.Is(err, library.ErrOffline) {
 			s.writeLibraryErr(w, err)
 			return

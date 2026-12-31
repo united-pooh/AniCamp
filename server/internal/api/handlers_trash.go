@@ -27,7 +27,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "没有选文件")
 		return
 	}
-	n, err := library.Restore(s.st, req.IDs)
+	n, err := library.Restore(s.st.For(r.Context()), req.IDs)
 	note(r, "restored", n)
 	if err != nil {
 		note(r, "err", err.Error())
@@ -44,7 +44,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
-	n, freed, err := library.EmptyTrash(s.st, time.Now())
+	n, freed, err := library.EmptyTrash(s.st.For(r.Context()), time.Now())
 	note(r, "files", n, "freed", freed)
 	if err != nil {
 		s.writeLibraryErr(w, err)

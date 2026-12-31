@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -162,5 +163,36 @@ func TestScanTakesBackFromTrash(t *testing.T) {
 	}
 	if r := f.scan(t); r.Moved != 1 || len(r.Missing) != 0 || !f.exists(a.Path) {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// 半年前的改动记录会清掉，之后的都留着；后台自己清回收站也要署名。
+func TestWatcherPrunes(t *testing.T) {
+	f := setup(t)
+	f.check(t, true)
+	a := f.add(t, "甲/01.mkv", "一")
+	if err := Discard(f.st, []store.File{a}); err != nil {
+		t.Fatal(err)
+	}
+	month := time.Now().AddDate(0, 0, -40).UTC().Format(time.RFC3339)
+	for _, q := range []string{
+		`UPDATE all_files SET trashed_at = '` + month + `' WHERE trashed_at <> ''`,
+		`UPDATE events SET at = '2020-01-01T00:00:00Z' WHERE id = (SELECT MIN(id) FROM events)`,
+	} {
+		if _, err := f.st.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _, _ := f.st.ListEvents(store.EventFilter{Limit: 100})
+	NewWatcher(f.st).purge(context.Background())
+	after, _, err := f.st.ListEvents(store.EventFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := after[0]; last.Action != store.EventRemove || last.Via != store.ViaAuto || last.What != "清理回收站" {
+		t.Fatalf("后台清掉的 = %+v", last)
+	}
+	if len(after) != len(before) || after[len(after)-1].ID == before[len(before)-1].ID { // 多一条删除，少一条过期的
+		t.Fatalf("清理前 %d 条，清理后 %d 条", len(before), len(after))
 	}
 }

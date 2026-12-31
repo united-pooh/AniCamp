@@ -345,7 +345,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 	// 没有章节表时当场补（一次 bgm 请求）；放送中的过期章节表在后台补。
 	episodes, _ := s.st.ListEpisodes(id)
 	if len(episodes) == 0 {
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(store.Background(r.Context(), "补章节表"), 20*time.Second)
 		if err := s.syncer.EnsureEpisodes(ctx, work); err != nil {
 			logx.L("api").Warn("补章节表失败", "work", work.TitleCN, "err", err)
 		}
@@ -353,7 +353,7 @@ func (s *Server) handleWorkDetail(w http.ResponseWriter, r *http.Request) {
 		episodes, _ = s.st.ListEpisodes(id)
 	} else {
 		go func(wk store.Work) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(store.Background(context.Background(), "补章节表"), 30*time.Second)
 			defer cancel()
 			_ = s.syncer.EnsureEpisodes(ctx, &wk)
 		}(*work)
@@ -481,7 +481,7 @@ func (s *Server) handleSetCollection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "status", store.CollectionName(before.Status)+" → "+store.CollectionName(req.Status))
-	if err := s.st.SetCollectionStatus(u.ID, id, req.Status); err != nil {
+	if err := s.st.For(r.Context()).SetCollectionStatus(u.ID, id, req.Status); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -510,7 +510,7 @@ func (s *Server) handleSetFavorite(w http.ResponseWriter, r *http.Request) {
 	if !req.Favorite {
 		renameOp(r, "取消最爱")
 	}
-	if err := s.st.SetFavorite(u.ID, id, req.Favorite); err != nil {
+	if err := s.st.For(r.Context()).SetFavorite(u.ID, id, req.Favorite); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -521,6 +521,7 @@ func (s *Server) handleSetFavorite(w http.ResponseWriter, r *http.Request) {
 // 返回自动改成的状态（没改返回空串）。
 func (s *Server) autoCollection(r *http.Request, workID int64, played bool) string {
 	userID := userFrom(r.Context()).ID
+	st := s.st.For(store.Doing(r.Context(), "自动设置收藏状态"))
 	set := func(from, to string) {
 		logEvent(r, "自动设置收藏状态", "work", s.workName(workID), "status", store.CollectionName(from)+" → "+store.CollectionName(to))
 	}
@@ -534,7 +535,7 @@ func (s *Server) autoCollection(r *http.Request, workID int64, played bool) stri
 	}
 	changed := ""
 	if played && c.Status == "" {
-		if s.st.SetCollectionStatus(userID, workID, store.ColDoing) == nil {
+		if st.SetCollectionStatus(userID, workID, store.ColDoing) == nil {
 			set("", store.ColDoing)
 			s.account.PushCollection(work, store.ColDoing)
 			c.Status = store.ColDoing
@@ -562,7 +563,7 @@ func (s *Server) autoCollection(r *http.Request, workID int64, played bool) stri
 			return changed
 		}
 	}
-	if mains == 0 || s.st.SetCollectionStatus(userID, workID, store.ColCollect) != nil {
+	if mains == 0 || st.SetCollectionStatus(userID, workID, store.ColCollect) != nil {
 		return changed
 	}
 	set(store.ColDoing, store.ColCollect)
@@ -598,7 +599,7 @@ func (s *Server) handleWorkPrefs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.st.UpdateWorkPrefs(id, req); err != nil {
+	if err := s.st.For(r.Context()).UpdateWorkPrefs(id, req); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -654,7 +655,7 @@ func (s *Server) handleRestoreWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "作品不存在")
 		return
 	}
-	if err := s.st.RestoreWork(id); err != nil {
+	if err := s.st.For(r.Context()).RestoreWork(id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -670,7 +671,7 @@ func (s *Server) handleUnmerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "bgmId", bgmID)
-	if err := s.st.Unmerge(id, bgmID); err != nil {
+	if err := s.st.For(r.Context()).Unmerge(id, bgmID); err != nil {
 		writeErr(w, http.StatusNotFound, "这部番没有并到这里")
 		return
 	}
@@ -722,7 +723,7 @@ func (s *Server) handleSetMikan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "mikanId", req.MikanID)
-	if err := s.sources.ConfirmSource(id, req.MikanID); err != nil {
+	if err := s.sources.ConfirmSource(r.Context(), id, req.MikanID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -838,7 +839,7 @@ func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
 	}
 	note(r, "mikanId", req.MikanID)
 	if wk, err := s.st.WorkByMikan(req.MikanID); err == nil {
-		if err := s.st.AddWork(wk.ID); err != nil {
+		if err := s.st.For(r.Context()).AddWork(wk.ID); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -858,7 +859,7 @@ func (s *Server) handleMikanImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if err := s.sources.ConfirmSource(id, req.MikanID); err != nil {
+	if err := s.sources.ConfirmSource(r.Context(), id, req.MikanID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -944,7 +945,7 @@ func (s *Server) handleEditSeries(w http.ResponseWriter, r *http.Request) {
 		note(r, "works", s.workNames(req.WorkIDs))
 	}
 	for i, wid := range req.WorkIDs {
-		if err := s.st.AssignSeries(wid, id, i+1); err != nil {
+		if err := s.st.For(r.Context()).AssignSeries(wid, id, i+1); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -968,7 +969,7 @@ func (s *Server) handleMergeSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "from", s.seriesName(req.From))
-	if err := s.st.MergeSeries(req.From, id); err != nil {
+	if err := s.st.For(r.Context()).MergeSeries(req.From, id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -988,7 +989,7 @@ func (s *Server) handleRemoveFromSeries(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	note(r, "work", s.workName(workID))
-	if err := s.st.AssignSeries(workID, 0, 0); err != nil {
+	if err := s.st.For(r.Context()).AssignSeries(workID, 0, 0); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1014,7 +1015,7 @@ func (s *Server) handleCreateSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, wid := range req.WorkIDs {
-		if err := s.st.AssignSeries(wid, id, i+1); err != nil {
+		if err := s.st.For(r.Context()).AssignSeries(wid, id, i+1); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1061,7 +1062,7 @@ func (s *Server) handleMergeWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	note(r, "into", s.workName(req.Into))
-	if err := s.st.MergeWorks(id, req.Into); err != nil {
+	if err := s.st.For(r.Context()).MergeWorks(id, req.Into); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

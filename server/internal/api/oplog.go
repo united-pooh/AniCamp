@@ -39,7 +39,7 @@ func logged(name string, h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o := &opLog{name: name}
 		ow := &opWriter{ResponseWriter: w, code: http.StatusOK}
-		h(ow, r.WithContext(context.WithValue(r.Context(), opKey, o)))
+		h(ow, r.WithContext(store.Doing(context.WithValue(r.Context(), opKey, o), name)))
 		if ow.code >= http.StatusBadRequest {
 			logx.L(opMod).Warn(o.name+"失败", append(withUser(r.Context(), o.attrs), "err", ow.err)...)
 			return
@@ -83,6 +83,7 @@ func note(r *http.Request, attrs ...any) {
 func renameOp(r *http.Request, name string) {
 	if o, ok := r.Context().Value(opKey).(*opLog); ok {
 		o.name = name
+		store.SourceOf(r.Context()).What = name
 	}
 }
 

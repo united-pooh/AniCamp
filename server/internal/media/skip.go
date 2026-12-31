@@ -58,11 +58,11 @@ func (m *Service) SkipsFor(ctx context.Context, f *store.File, path string, work
 		}
 		if segs, err := m.fetchAniSkip(ctx, work.MalID, int(ep.EpNo), duration); err == nil {
 			if len(segs) == 0 {
-				_ = m.st.UpsertSkip(store.SkipSegment{FileID: f.ID, Kind: "op", Source: store.SkipNone})
+				_ = m.st.For(ctx).UpsertSkip(store.SkipSegment{FileID: f.ID, Kind: "op", Source: store.SkipNone})
 			}
 			for _, sg := range segs {
 				sg.FileID = f.ID
-				_ = m.st.UpsertSkip(sg)
+				_ = m.st.For(ctx).UpsertSkip(sg)
 			}
 			all, _ = m.st.ListSkips(f.ID)
 		}
