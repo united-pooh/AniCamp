@@ -6,8 +6,15 @@ import { relativeTime } from '../../lib/format'
 import { useStickyMutation } from '../../lib/stickyMutation'
 import { useSettingsForm } from './context'
 
+// 没填过地址的也列出来：选了才看得到要填什么
+const DOWNLOADERS = [
+  { value: 'qbittorrent', label: 'qBittorrent' },
+  { value: 'aria2', label: 'aria2' },
+  { value: 'fake', label: '演示（不会真的下载）' },
+]
+
 /** 测试某个下载器：结果留在按钮旁边，切走再回来还在。 */
-function TestDownloader({ name, label, subtle }: { name: string; label: string; subtle?: boolean }) {
+function TestDownloader({ name }: { name: string }) {
   const toast = useToast()
   const { form } = useSettingsForm()
   const t = useStickyMutation(
@@ -21,21 +28,16 @@ function TestDownloader({ name, label, subtle }: { name: string; label: string; 
   const result = t.data ? (t.data.ok ? '连接正常' : `连接失败：${t.data.error}`) : t.error ? `测试出错：${t.error.message}` : ''
   const ok = t.data?.ok === true
   return (
-    <>
-      <button
-        type="button"
-        className={`btn ${subtle ? 'btn--subtle' : 'btn--ghost'} btn--sm`}
-        onClick={() => t.mutate()}
-        disabled={t.isPending}
-      >
-        {t.isPending ? '测试中…' : label}
+    <div className="settings__row">
+      <button type="button" className="btn btn--ghost btn--sm" onClick={() => t.mutate()} disabled={t.isPending}>
+        {t.isPending ? '测试中…' : '测试连接'}
       </button>
       {result && (
         <span className="note">
           <span className={`probe__dot ${ok ? 'probe__dot--ok' : ''}`} aria-hidden /> {result} · {relativeTime(t.at)}
         </span>
       )}
-    </>
+    </div>
   )
 }
 
@@ -49,7 +51,7 @@ function ArchiveOffline({ reason }: { reason: string }) {
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
   return (
-    <div className="settings__row" style={{ marginTop: 12 }}>
+    <div className="settings__row settings__row--split">
       <span className="note">
         <span className="probe__dot" aria-hidden /> {reason}
       </span>
@@ -80,7 +82,7 @@ export function StoragePage() {
           />
         </div>
         {saved.archiveError && <ArchiveOffline reason={saved.archiveError} />}
-        <div className="field" style={{ marginTop: 14 }}>
+        <div className="field">
           <label className="field__label" htmlFor="media-dirs">
             其他视频目录
           </label>
@@ -100,7 +102,7 @@ export function StoragePage() {
       <section className="card">
         <h2 className="card__title">下载器</h2>
 
-        <div className="field" style={{ marginBottom: 16 }}>
+        <div className="field">
           <label className="field__label" htmlFor="dl-active">
             用哪个下载器
           </label>
@@ -108,86 +110,85 @@ export function StoragePage() {
             id="dl-active"
             value={form.downloaders.active}
             onChange={(active) => setDl({ active })}
-            options={form.available.map((n) => ({ value: n, label: n === 'fake' ? '演示（不会真的下载）' : n }))}
+            options={DOWNLOADERS}
           />
         </div>
 
-        <div className="formgrid">
-          <div className="field">
-            <label className="field__label" htmlFor="qb-url">
-              qBittorrent WebUI 地址
-            </label>
-            <input
-              id="qb-url"
-              className="input"
-              value={form.downloaders.qbittorrent.url}
-              onChange={(e) => setDl({ qbittorrent: { ...form.downloaders.qbittorrent, url: e.target.value } })}
-              placeholder="http://127.0.0.1:8080"
-            />
+        {form.downloaders.active === 'qbittorrent' && (
+          <div className="formgrid">
+            <div className="field">
+              <label className="field__label" htmlFor="qb-url">
+                qBittorrent WebUI 地址
+              </label>
+              <input
+                id="qb-url"
+                className="input"
+                value={form.downloaders.qbittorrent.url}
+                onChange={(e) => setDl({ qbittorrent: { ...form.downloaders.qbittorrent, url: e.target.value } })}
+                placeholder="http://127.0.0.1:8080"
+              />
+              {!form.downloaders.qbittorrent.url.trim() && <span className="field__hint sources__warn">没填地址，下载会失败</span>}
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="qb-user">
+                用户名
+              </label>
+              <input
+                id="qb-user"
+                className="input"
+                value={form.downloaders.qbittorrent.username}
+                onChange={(e) =>
+                  setDl({ qbittorrent: { ...form.downloaders.qbittorrent, username: e.target.value } })
+                }
+              />
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="qb-pass">
+                密码
+              </label>
+              <input
+                id="qb-pass"
+                className="input"
+                type="password"
+                value={form.downloaders.qbittorrent.password}
+                onChange={(e) =>
+                  setDl({ qbittorrent: { ...form.downloaders.qbittorrent, password: e.target.value } })
+                }
+              />
+            </div>
           </div>
-          <div className="field">
-            <label className="field__label" htmlFor="qb-user">
-              用户名
-            </label>
-            <input
-              id="qb-user"
-              className="input"
-              value={form.downloaders.qbittorrent.username}
-              onChange={(e) =>
-                setDl({ qbittorrent: { ...form.downloaders.qbittorrent, username: e.target.value } })
-              }
-            />
-          </div>
-          <div className="field">
-            <label className="field__label" htmlFor="qb-pass">
-              密码
-            </label>
-            <input
-              id="qb-pass"
-              className="input"
-              type="password"
-              value={form.downloaders.qbittorrent.password}
-              onChange={(e) =>
-                setDl({ qbittorrent: { ...form.downloaders.qbittorrent, password: e.target.value } })
-              }
-            />
-          </div>
-        </div>
+        )}
 
-        <div className="settings__row" style={{ marginTop: 12 }}>
-          <TestDownloader name="qbittorrent" label="测试 qBittorrent" />
-        </div>
-
-        <div className="formgrid" style={{ marginTop: 18 }}>
-          <div className="field">
-            <label className="field__label" htmlFor="aria-url">
-              aria2 JSON-RPC 地址
-            </label>
-            <input
-              id="aria-url"
-              className="input"
-              value={form.downloaders.aria2.url}
-              onChange={(e) => setDl({ aria2: { ...form.downloaders.aria2, url: e.target.value } })}
-              placeholder="http://127.0.0.1:6800/jsonrpc"
-            />
+        {form.downloaders.active === 'aria2' && (
+          <div className="formgrid">
+            <div className="field">
+              <label className="field__label" htmlFor="aria-url">
+                aria2 JSON-RPC 地址
+              </label>
+              <input
+                id="aria-url"
+                className="input"
+                value={form.downloaders.aria2.url}
+                onChange={(e) => setDl({ aria2: { ...form.downloaders.aria2, url: e.target.value } })}
+                placeholder="http://127.0.0.1:6800/jsonrpc"
+              />
+              {!form.downloaders.aria2.url.trim() && <span className="field__hint sources__warn">没填地址，下载会失败</span>}
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="aria-secret">
+                RPC 密钥（可选）
+              </label>
+              <input
+                id="aria-secret"
+                className="input"
+                type="password"
+                value={form.downloaders.aria2.secret}
+                onChange={(e) => setDl({ aria2: { ...form.downloaders.aria2, secret: e.target.value } })}
+              />
+            </div>
           </div>
-          <div className="field">
-            <label className="field__label" htmlFor="aria-secret">
-              RPC 密钥（可选）
-            </label>
-            <input
-              id="aria-secret"
-              className="input"
-              type="password"
-              value={form.downloaders.aria2.secret}
-              onChange={(e) => setDl({ aria2: { ...form.downloaders.aria2, secret: e.target.value } })}
-            />
-          </div>
-        </div>
-        <div className="settings__row" style={{ marginTop: 12 }}>
-          <TestDownloader name="aria2" label="测试 aria2" />
-          <TestDownloader name="fake" label="测试演示下载器" subtle />
-        </div>
+        )}
+        {form.downloaders.active !== 'fake' && <TestDownloader key={form.downloaders.active} name={form.downloaders.active} />}
       </section>
     </>
   )

@@ -1,7 +1,7 @@
 /* ---------- 首页 ---------- */
 .home {
   display: grid;
-  gap: var(--space-10);
+  gap: var(--space-12);
 }
 
 .section__head {
@@ -9,13 +9,23 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 36px;
-  margin-bottom: var(--space-3);
+  min-height: var(--control-sm);
+  margin-bottom: var(--space-4);
 }
 
 .section__title {
-  font-size: var(--text-xl);
-  font-weight: 680;
+  font-size: var(--text-lg);
+  line-height: var(--lead-lg);
+  font-weight: 600;
+}
+
+/* 标题右边的文字按钮：字贴着右边线，不留看不见的内边距（再往右就是助手的帐篷） */
+.section__head > .btn--subtle:last-child {
+  padding-right: 0;
+}
+
+.section__head > .btn--subtle:last-child:hover:not(:disabled) {
+  background: transparent;
 }
 
 /* ---------- 舞台：接着看什么 ---------- */
@@ -26,7 +36,7 @@
   justify-content: space-between;
   gap: var(--space-8);
   min-height: clamp(400px, 62vh, max(620px, min(26vw, 50vh)));
-  padding: var(--space-14) var(--gutter) var(--space-10);
+  padding: var(--space-12) var(--gutter);
   overflow: hidden;
   isolation: isolate;
   transition: --ambient var(--dur-slow) var(--ease);
@@ -89,10 +99,11 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
-  min-height: 34px;
+  min-height: var(--text-2xl);
   margin-top: var(--space-3);
-  color: var(--text-soft);
-  font-size: var(--text-lg);
+  color: var(--on-image-dim);
+  font-size: var(--text-md);
+  line-height: var(--lead-md);
 }
 
 .stage__ep--busy {
@@ -101,7 +112,7 @@
 
 .stage__num {
   color: var(--text);
-  font-size: calc(34px * var(--ui));
+  font-size: var(--text-2xl);
   line-height: 1;
 }
 
@@ -135,7 +146,7 @@
 .stage__pick {
   flex: none;
   width: max(72px, 4.2vw);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   opacity: 0.72;
   transition:
     width var(--dur) var(--ease),
@@ -150,7 +161,7 @@
 .stage__pick[aria-checked='true'] {
   width: max(96px, 5.6vw);
   opacity: 1;
-  box-shadow: 0 0 0 2.5px var(--text);
+  box-shadow: 0 0 0 2px var(--text);
 }
 
 .stage__pick .poster {
@@ -163,7 +174,7 @@
 }
 
 .stage--empty {
-  min-height: 340px;
+  min-height: 320px;
 }
 
 /* ---------- 要处理的事 ---------- */
@@ -178,12 +189,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 36px;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+  min-height: var(--control-sm);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text-dim);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
+  line-height: var(--lead-sm);
 }
 
 .notice--action {
@@ -223,6 +235,11 @@
   min-width: 0;
 }
 
+.follow__all {
+  display: flex;
+  margin: var(--space-4) auto 0;
+}
+
 .slot__cover .poster__scrim,
 .finder__cover .poster__scrim {
   display: none;
@@ -233,9 +250,10 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: 34px;
+  height: var(--control-sm);
   color: var(--text-dim);
-  font-size: calc(16px * var(--ui));
+  font-size: var(--text-sm);
+  line-height: var(--lead-sm);
 }
 
 .loading .meter {
@@ -254,7 +272,7 @@
   flex-direction: column;
   min-width: 0;
   padding: var(--space-1);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   transition: background var(--dur) var(--ease);
 }
 
@@ -264,11 +282,11 @@
 
 .day__head {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   align-items: baseline;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
   color: var(--text-dim);
   text-align: left;
   transition: background var(--dur) var(--ease);
@@ -279,17 +297,13 @@
 }
 
 .day__date {
-  font-size: calc(30px * var(--ui));
-  line-height: 1.1;
+  font-size: var(--text-xl);
+  line-height: var(--lead-xl);
 }
 
 .day__name {
-  font-size: calc(13.5px * var(--ui));
-}
-
-.day__count {
-  color: var(--text-faint);
-  font-size: calc(16px * var(--ui));
+  font-size: var(--text-sm);
+  line-height: var(--lead-sm);
 }
 
 .day--today .day__head,
@@ -298,12 +312,12 @@
 }
 
 .day--today .day__name {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .day__mine {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .slot {
@@ -311,10 +325,10 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   transition: background var(--dur) var(--ease);
 }
 
@@ -328,7 +342,7 @@
 }
 
 .slot__cover .poster {
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
 }
 
 .slot__text {
@@ -338,44 +352,40 @@
 
 .slot__time {
   color: var(--text-dim);
-  font-size: calc(16px * var(--ui));
-  line-height: 1.25;
+  font-size: var(--text-md);
+  line-height: var(--lead-md);
 }
 
 .slot__title {
-  font-size: calc(13px * var(--ui));
-  line-height: 1.35;
+  font-size: var(--text-sm);
+  line-height: var(--lead-sm);
 }
 
 /* 有能看的：封面角上亮一盏 */
 .slot__lit {
   position: absolute;
-  left: calc(var(--slot-cover) + 1px);
-  top: 5px;
-  width: 9px;
-  height: 9px;
+  left: calc(var(--slot-cover) + var(--space-1));
+  top: var(--space-1);
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--lamp);
-  box-shadow: 0 0 0 2px var(--bg), 0 0 10px var(--lamp-glow);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 8px var(--lamp-glow);
 }
 
 .week__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) - 8px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr));
   gap: var(--space-6) var(--space-4);
-  margin-top: var(--space-5);
+  margin-top: var(--space-4);
   animation: rise var(--dur-slow) var(--ease);
 }
 
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
-}
-
-.week {
-  margin-top: var(--space-4);
 }
 
 .week__none {
@@ -390,27 +400,23 @@
 
   .slot__lit {
     left: auto;
-    right: 8px;
-    top: 13px;
-  }
-
-  .day__count {
-    display: none;
+    right: var(--space-2);
+    top: var(--space-3);
   }
 }
 
 @media (max-width: 860px) {
   .home {
-    gap: var(--space-10);
+    gap: var(--space-8);
   }
 
   .stage {
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-end;
-    gap: var(--space-5);
+    gap: var(--space-4);
     min-height: min(560px, 74vh);
-    padding-bottom: var(--space-5);
+    padding-bottom: var(--space-4);
   }
 
   .stage__art,
@@ -438,24 +444,20 @@
   }
 
   .stage__pick {
-    width: 54px;
+    width: 56px;
   }
 
   .stage__pick[aria-checked='true'] {
-    width: 66px;
-  }
-
-  .notices {
-    margin-block: calc(-1 * var(--space-4));
+    width: 64px;
   }
 
   .loading {
-    width: 76px;
+    width: 72px;
   }
 
   /* 七天排一行，只留日期；在追的番和别的一起列在下面 */
   .week__days {
-    gap: 2px;
+    gap: var(--space-1);
   }
 
   .day {
@@ -471,11 +473,13 @@
 
   .day__name {
     order: -1;
-    font-size: 12px;
+    font-size: var(--text-xs);
+    line-height: var(--lead-xs);
   }
 
   .day__date {
-    font-size: 24px;
+    font-size: var(--text-xl);
+    line-height: var(--lead-xl);
   }
 
   .day__mine {
@@ -484,6 +488,6 @@
 
   .week__grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-5) var(--space-3);
+    gap: var(--space-4) var(--space-3);
   }
 }

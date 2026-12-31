@@ -66,6 +66,7 @@ export function VersionsSheet({ episode, episodes, onClose, onChanged }: Props) 
                     .filter((e) => e.id !== f.episodeId)
                     .map((e) => ({ value: e.id, label: `${epLabel(e.type, e.epNo)} · ${episodeTitle(e)}` }))}
                   placeholder="改绑到…"
+                  size="sm"
                 />
                 <button
                   type="button"

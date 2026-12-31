@@ -140,7 +140,7 @@ export function EpisodePicker({ episodes, busy, selected, onChange }: Props) {
               className={`epick__cell ${on ? 'epick__cell--on' : ''} ${downloading ? 'epick__cell--busy' : ''}`}
               onClick={(ev) => pick(i, ev.shiftKey)}
             >
-              <span className="mono">{e.epNo}</span>
+              <span className="num">{e.epNo}</span>
               {note && <span className="epick__note">{note}</span>}
             </button>
           )

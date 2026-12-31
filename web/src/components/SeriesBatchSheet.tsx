@@ -118,6 +118,7 @@ export function SeriesBatchSheet({ series, open, onClose }: Props) {
                   })),
                 ]}
                 aria-label={`${w.titleCn} 的字幕组`}
+                size="sm"
               />
             </div>
           )

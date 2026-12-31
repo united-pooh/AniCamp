@@ -1,4 +1,4 @@
-import { img } from '../lib/art'
+import { hideBroken, img } from '../lib/art'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -133,7 +133,7 @@ export function SeriesPage() {
       <section className={`work__hero ${banner ? 'work__hero--banner' : ''}`}>
         {banner && (
           <div className="work__art" aria-hidden>
-            <img src={img(banner)} alt="" />
+            <img key={img(banner)} src={img(banner)} alt="" onError={hideBroken} />
           </div>
         )}
         <div className="work__cover" data-zoom-hero={`series-${seriesId}`}>
@@ -151,7 +151,7 @@ export function SeriesPage() {
           <div className="work__actions">
             {next && (
               <Link className="btn btn--play btn--lg" to={`/play/${next.lights.playFile}`}>
-                <Icon name="play" size={16} />
+                <Icon name="play" />
                 播放{next.titleCn === data.name ? '' : `《${next.titleCn}》`}第 {epNumber(next.lights.playEp)} 话
               </Link>
             )}
@@ -161,11 +161,11 @@ export function SeriesPage() {
               onClick={() => doingAll.mutate(!allDoing)}
               disabled={doingAll.isPending}
             >
-              <Icon name={allDoing ? 'check' : 'plus'} size={16} />
+              <Icon name={allDoing ? 'check' : 'plus'} />
               {allDoing ? '都在看' : '全部在看'}
             </button>
             <button type="button" className="btn btn--ghost btn--lg" onClick={() => setBatchOpen(true)}>
-              <Icon name="tasks" size={17} />
+              <Icon name="tasks" size={20} />
               批量下载
             </button>
             <button type="button" className="btn btn--ghost btn--lg" onClick={() => (editing ? setEditing(false) : startEdit())}>
@@ -207,17 +207,17 @@ export function SeriesPage() {
                   <span className="clamp-1">
                     {i + 1}. {w.titleCn}
                   </span>
-                  <button type="button" className="btn btn--subtle btn--sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="上移">
-                    <Icon name="arrow-up" size={15} />
+                  <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="上移">
+                    <Icon name="arrow-up" size={16} />
                   </button>
                   <button
                     type="button"
-                    className="btn btn--subtle btn--sm"
+                    className="icon-btn"
                     onClick={() => move(i, 1)}
                     disabled={i === order.length - 1}
                     aria-label="下移"
                   >
-                    <Icon name="arrow-down" size={15} />
+                    <Icon name="arrow-down" size={16} />
                   </button>
                   <button type="button" className="btn btn--subtle btn--sm" onClick={() => removeWork.mutate(wid)}>
                     移出
@@ -290,7 +290,7 @@ export function SeriesPage() {
                       to={`/play/${w.lights.playFile}`}
                       aria-label={`播放 ${w.titleCn} 第 ${epNumber(w.lights.playEp)} 话`}
                     >
-                      <Icon name="play" size={13} />
+                      <Icon name="play" size={16} />
                       <span className="num">{epNumber(w.lights.playEp)}</span>
                     </Link>
                   )}

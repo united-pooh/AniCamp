@@ -102,7 +102,7 @@ function NavItem({ item, badge }: { item: NavLinkItem; badge?: number }) {
       {({ isActive }) => (
         <>
           {isActive && <span className="navitem__thumb" data-thumb aria-hidden />}
-          <Icon name={item.icon} size={22} />
+          <Icon name={item.icon} size={24} />
           <span>{item.label}</span>
           {!!badge && <span className="navitem__badge num">{badge}</span>}
         </>
@@ -186,7 +186,7 @@ export function AppShell() {
       <div className={`shell ${assistant.open ? 'shell--chat' : ''}`}>
         <aside className="sidebar" aria-label="主导航">
           <Link className="sidebar__brand" to="/" aria-label="AniCamp">
-            <Logo size={38} />
+            <Logo size={40} />
           </Link>
 
           <nav className="sidebar__nav">
@@ -194,7 +194,7 @@ export function AppShell() {
               <NavItem key={item.to} item={item} badge={item.to === '/tasks' ? activeCount : 0} />
             ))}
             <button type="button" className="navitem" aria-keyshortcuts="Meta+K Control+K /" onClick={finder.show}>
-              <Icon name="search" size={22} />
+              <Icon name="search" size={24} />
               <span>搜索</span>
             </button>
             <span className="sidebar__gap" />
@@ -224,7 +224,7 @@ export function AppShell() {
               {({ isActive }) => (
                 <>
                   {isActive && <span className="tabitem__thumb" data-thumb aria-hidden />}
-                  <Icon name={item.icon} size={22} />
+                  <Icon name={item.icon} size={24} />
                   <span>{item.label}</span>
                   {item.to === '/tasks' && activeCount > 0 && <span className="tabitem__dot" aria-hidden />}
                 </>
@@ -232,7 +232,7 @@ export function AppShell() {
             </NavLink>
           ))}
           <button type="button" className="tabitem" onClick={finder.show}>
-            <Icon name="search" size={22} />
+            <Icon name="search" size={24} />
             <span>搜索</span>
           </button>
           <button
@@ -242,7 +242,7 @@ export function AppShell() {
             onClick={() => setMore(true)}
           >
             {inMore && <span className="tabitem__thumb" data-thumb aria-hidden />}
-            <Icon name="more" size={22} />
+            <Icon name="more" size={24} />
             <span>更多</span>
           </button>
           <ThumbTrail jelly />
@@ -252,7 +252,7 @@ export function AppShell() {
           <div className="morelist">
             {MORE.map((item) => (
               <Link key={item.to} to={item.to} onClick={() => setMore(false)}>
-                <Icon name={item.icon} size={20} />
+                <Icon name={item.icon} size={24} />
                 {item.label}
               </Link>
             ))}
@@ -263,7 +263,7 @@ export function AppShell() {
                 navigate('/login')
               }}
             >
-              <Icon name="logout" size={20} />
+              <Icon name="logout" size={24} />
               退出登录
             </button>
           </div>

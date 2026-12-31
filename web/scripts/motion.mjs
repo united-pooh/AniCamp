@@ -421,7 +421,7 @@ test('按钮菜单：从按钮里挤出、拉丝、扯断，收起时被吸回�
   assert(threads.length >= 3, `只有 ${threads.length} 帧有丝`)
   const b = await page.locator('.statusbtn').boundingBox()
   const m = await box(page, '.menu')
-  assert(near(m.y - b.y - b.height, 6, 1) || near(b.y - m.y - m.h, 6, 1), '停住后没有留 6px 空隙')
+  assert(near(m.y - b.y - b.height, 8, 1) || near(b.y - m.y - m.h, 8, 1), '停住后没有留 8px 空隙')
   assert(!(await page.locator('.drip__thread path').first().getAttribute('d')), '停住后丝还在')
   await watch(page, '.drip__thread path')
   await page.keyboard.press('Escape')
@@ -455,7 +455,7 @@ test('下拉框：从框里挤出，能用键盘选，收起后藏好，再开�
   assert((await frames(page)).filter((f) => f.d).length >= 3, '没有拉丝')
   const popup = await box(page, '.select__popup')
   const trigger = await box1.boundingBox()
-  assert(near(popup.y - trigger.y - trigger.height, 6, 1), `停住后空隙 ${popup.y - trigger.y - trigger.height}`)
+  assert(near(popup.y - trigger.y - trigger.height, 8, 1), `停住后空隙 ${popup.y - trigger.y - trigger.height}`)
   assert(await page.evaluate(() => document.querySelector('.select__popup').contains(document.activeElement)), '焦点不在选项里')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -470,7 +470,7 @@ test('下拉框：从框里挤出，能用键盘选，收起后藏好，再开�
   await page.waitForTimeout(700)
   const again = await box(page, '.select__popup')
   const moved = await box1.boundingBox()
-  assert(near(again.y - moved.y - moved.height, 6, 1) && near(again.x, moved.x, 2), `再次打开位置不对 ${JSON.stringify(again)}`)
+  assert(near(again.y - moved.y - moved.height, 8, 1) && near(again.x, moved.x, 2), `再次打开位置不对 ${JSON.stringify(again)}`)
 })
 
 test('选集：相邻的融成一块，取消中间一集就断成两块', async () => {

@@ -904,7 +904,7 @@ export function PlayPage() {
           <div className="player__prompt">
             {prompt?.until === null && (
               <button type="button" className="player__skip" onClick={() => skip(prompt.seg)}>
-                跳过{SEGMENT_NAME[prompt.seg.kind]} →
+                跳过{SEGMENT_NAME[prompt.seg.kind]}
               </button>
             )}
             <AnimatePresence>
@@ -1050,13 +1050,12 @@ export function PlayPage() {
                 icon={playing ? 'pause' : 'play'}
                 label={playing ? '暂停（空格）' : '播放（空格）'}
                 onClick={toggle}
-                size={26}
                 className="player__btn--play"
                 tipAlign="start"
               />
-              <PlayerButton icon="back-10" label="后退 10 秒" onClick={() => seekBy(-10)} size={28} />
-              <PlayerButton icon="forward-10" label="前进 10 秒" onClick={() => seekBy(10)} size={28} />
-              <span className="player__time mono">
+              <PlayerButton icon="back-10" label="后退 10 秒" onClick={() => seekBy(-10)} />
+              <PlayerButton icon="forward-10" label="前进 10 秒" onClick={() => seekBy(10)} />
+              <span className="player__time num">
                 {formatDuration(pos)} / {formatDuration(dur)}
               </span>
               <span className="player__spacer" />
@@ -1141,7 +1140,7 @@ export function PlayPage() {
                       navigate(`/play/${next.fileId}`)
                     }}
                   >
-                    <Icon name="play" size={12} />
+                    <Icon name="play" size={16} />
                     下一集 {next.label}
                   </button>
                 )}

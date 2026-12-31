@@ -273,7 +273,6 @@ function Panel({ onClose, onSubject }: { onClose: () => void; onSubject: (s: Sub
           </button>
         </div>
         <div className="finder__list" id={`${id}-list`} role="listbox" aria-label="结果" ref={list}>
-          {error && <p className="finder__error">{error.message}</p>}
           {items.map((item, i) => (
             <div key={item.key} role="presentation">
               {item.group !== items[i - 1]?.group && (
@@ -317,13 +316,14 @@ function Panel({ onClose, onSubject }: { onClose: () => void; onSubject: (s: Sub
                       open(item, true)
                     }}
                   >
-                    <Icon name="play" size={13} />
+                    <Icon name="play" size={16} />
                     <span className="num">{epNumber(item.work.lights.playEp)}</span>
                   </button>
                 )}
               </div>
             </div>
           ))}
+          {error && <p className="finder__error">{error.message}</p>}
         </div>
       </motion.div>
     </div>

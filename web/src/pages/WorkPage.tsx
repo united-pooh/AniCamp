@@ -1,5 +1,5 @@
-import { img } from '../lib/art'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { hideBroken, img } from '../lib/art'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, useReducedMotion } from 'framer-motion'
@@ -38,6 +38,7 @@ import {
   formatDateFull,
   formatWhen,
   packRange,
+  ratingLabel,
   seasonLabel,
   WEEKDAYS,
 } from '../lib/format'
@@ -248,6 +249,15 @@ export function WorkPage() {
   const playing = resume && cellsOf.get(resume.id) === 'p'
   const lit = resume && cellsOf.get(resume.id) !== 's'
   const canGet = undownloaded.length + packs.length > 0
+  // 季度和形式上面、旁边都写着，标签里不再重复
+  const tags = work.tags.filter((t) => t !== work.format && !/^\d{4}(年(\d+月)?)?$/.test(t))
+  const facts = [
+    { name: '首播', value: formatDateFull(work.airDate) },
+    { name: '下一集', value: work.stat.nextAirAt ? formatWhen(work.stat.nextAirAt) : '' },
+    { name: '制作', value: work.studio },
+    { name: '形式', value: work.format },
+    { name: '字幕组', value: work.subgroupPref },
+  ].filter((f) => f.value)
   const airing = [work.weekday > 0 && WEEKDAYS[work.weekday], work.airTime].filter(Boolean).join(' ')
 
   const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
@@ -305,7 +315,7 @@ export function WorkPage() {
       <section className={`work__hero ${work.bannerUrl ? 'work__hero--banner' : ''}`}>
         {work.bannerUrl && (
           <div className="work__art" aria-hidden>
-            <img src={img(work.bannerUrl)} alt="" />
+            <img key={img(work.bannerUrl)} src={img(work.bannerUrl)} alt="" onError={hideBroken} />
           </div>
         )}
         <div className="work__cover" data-zoom-hero={`work-${workId}`}>
@@ -319,7 +329,7 @@ export function WorkPage() {
             {[
               seasonLabel(work.season, work.year),
               work.status === 'RELEASING' ? airing : work.status === 'NOT_YET_RELEASED' ? '未开播' : '已完结',
-              work.rating > 0 && `★ ${work.rating.toFixed(1)}`,
+              ratingLabel(work.rating),
               work.stat.totalMain > 0 && `${work.stat.totalMain} 话`,
             ]
               .filter(Boolean)
@@ -331,7 +341,7 @@ export function WorkPage() {
           <div className="work__actions">
             {work.removed && (
               <button type="button" className="btn btn--primary btn--lg" disabled={rejoin.isPending} onClick={() => rejoin.mutate()}>
-                <Icon name="plus" size={16} />
+                <Icon name="plus" />
                 重新加入媒体库
               </button>
             )}
@@ -346,14 +356,14 @@ export function WorkPage() {
                 }
                 onClick={() => onPlay(resumeFile!)}
               >
-                <Icon name="play" size={16} />
+                <Icon name="play" />
                 {playing ? '继续' : lit ? '播放' : '重看'}第 {epNumber(resume.epNo)} 话
               </button>
             ) : (
               canGet &&
               !work.removed && (
                 <button type="button" className="btn btn--primary btn--lg" onClick={() => openBatch()}>
-                  <Icon name="tasks" size={17} />
+                  <Icon name="tasks" size={20} />
                   下载
                 </button>
               )
@@ -366,7 +376,7 @@ export function WorkPage() {
                 aria-haspopup={work.collection ? 'menu' : undefined}
                 aria-expanded={work.collection ? statusMenu : undefined}
               >
-                <Icon name={work.collection ? 'check' : 'plus'} size={16} />
+                <Icon name={work.collection ? 'check' : 'plus'} />
                 {work.collection ? COLLECTION_LABEL[work.collection] : '在看'}
               </button>
               <button
@@ -377,7 +387,7 @@ export function WorkPage() {
                 aria-expanded={statusMenu}
                 onClick={() => setStatusMenu((v) => !v)}
               >
-                <Icon name="chevron-down" size={16} />
+                <Icon name="chevron-down" />
               </button>
               <AnimatePresence>
                 {statusMenu && (
@@ -393,7 +403,7 @@ export function WorkPage() {
               data-tip={work.favorite ? '移出最爱' : '加入最爱'}
               onClick={() => collection.favorite.mutate(!work.favorite)}
             >
-              <Icon name="heart" size={19} filled={work.favorite} />
+              <Icon name="heart" size={20} filled={work.favorite} />
             </button>
             {resume && canGet && (
               <button
@@ -403,7 +413,7 @@ export function WorkPage() {
                 data-tip="批量下载"
                 onClick={() => openBatch()}
               >
-                <Icon name="tasks" size={19} />
+                <Icon name="tasks" size={20} />
               </button>
             )}
           </div>
@@ -443,6 +453,7 @@ export function WorkPage() {
                 value={String(page)}
                 onChange={(v) => setPage(Number(v))}
                 aria-label="第几集到第几集"
+                size="sm"
                 options={Array.from({ length: pages }, (_, i) => ({
                   value: String(i),
                   label: `${epNumber(current[i * PAGE].epNo)}–${epNumber(current[Math.min(current.length, (i + 1) * PAGE) - 1].epNo)} 话`,
@@ -483,11 +494,11 @@ export function WorkPage() {
             <section className="work__section" aria-labelledby="series-title">
               <div className="section__head">
                 <h2 className="section__title" id="series-title">
-                  {series.name}
+                  同系列
                 </h2>
                 <Link className="btn btn--subtle btn--sm" to={`/series/${series.id}`}>
                   系列页
-                  <Icon name="chevron-right" size={15} />
+                  <Icon name="chevron-right" size={16} />
                 </Link>
               </div>
               <div className="siblings">
@@ -515,9 +526,9 @@ export function WorkPage() {
           <section className="work__section about" aria-label="介绍">
             <div>
               <p className="work__summary">{work.summary || '暂无简介。'}</p>
-              {work.tags.length > 0 && (
+              {tags.length > 0 && (
                 <div className="tagrow">
-                  {work.tags.map((t) => (
+                  {tags.map((t) => (
                     <span key={t} className="tag">
                       {t}
                     </span>
@@ -526,32 +537,22 @@ export function WorkPage() {
               )}
             </div>
             <dl className="kv">
-              <dt>首播</dt>
-              <dd>{formatDateFull(work.airDate) || '未知'}</dd>
-              <dt>放送</dt>
-              <dd>{airing || '未知'}</dd>
-              {work.stat.nextAirAt && (
+              {facts.map((f) => (
+                <Fragment key={f.name}>
+                  <dt>{f.name}</dt>
+                  <dd>{f.value}</dd>
+                </Fragment>
+              ))}
+              {work.bgmSubjectId > 0 && (
                 <>
-                  <dt>下一集</dt>
-                  <dd>{formatWhen(work.stat.nextAirAt)}</dd>
+                  <dt>bgm</dt>
+                  <dd>
+                    <a className="link" href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
+                      查看条目
+                    </a>
+                  </dd>
                 </>
               )}
-              <dt>制作</dt>
-              <dd>{work.studio || '未知'}</dd>
-              <dt>形式</dt>
-              <dd>{work.format || '未知'}</dd>
-              <dt>字幕组</dt>
-              <dd>{work.subgroupPref || '没选过'}</dd>
-              <dt>bgm</dt>
-              <dd>
-                {work.bgmSubjectId > 0 ? (
-                  <a href={`https://bgm.tv/subject/${work.bgmSubjectId}`} target="_blank" rel="noreferrer">
-                    {work.bgmSubjectId}
-                  </a>
-                ) : (
-                  '无'
-                )}
-              </dd>
             </dl>
           </section>
         </div>
@@ -622,7 +623,7 @@ export function WorkPage() {
         open={batchOpen}
         onClose={() => setBatchOpen(false)}
         title="批量下载"
-        subtitle={`${work.titleCn} · 共 ${undownloaded.length} 集未下载`}
+        subtitle={undownloaded.length > 0 ? `${work.titleCn} · ${undownloaded.length} 集未下载` : work.titleCn}
         footer={
           <>
             <button type="button" className="btn btn--subtle" onClick={() => setBatchOpen(false)}>
@@ -650,25 +651,25 @@ export function WorkPage() {
           </>
         }
       >
-        <Pills
-          tabs
-          label="下载方式"
-          className="batch__tabs"
-          items={[
-            { key: 'eps', label: '逐集', count: undownloaded.length },
-            { key: 'packs', label: '合集', count: packs.length },
-          ]}
-          value={batchTab}
-          onChange={(key: 'eps' | 'packs') => setBatchTab(key)}
-        />
+        {undownloaded.length > 0 && packs.length > 0 && (
+          <Pills
+            tabs
+            label="下载方式"
+            className="batch__tabs"
+            items={[
+              { key: 'eps', label: '逐集', count: undownloaded.length },
+              { key: 'packs', label: '合集', count: packs.length },
+            ]}
+            value={batchTab}
+            onChange={(key: 'eps' | 'packs') => setBatchTab(key)}
+          />
+        )}
 
         {batchTab === 'packs' ? (
-          <>
-            <PackList packs={packs} pref={work.subgroupPref} selected={batchPack} onSelect={setBatchPack} />
-          </>
+          <PackList packs={packs} pref={work.subgroupPref} selected={batchPack} onSelect={setBatchPack} />
         ) : (
           <>
-            <div className="field" style={{ marginBottom: 16 }}>
+            <div className="field batch__group">
               <label className="field__label" htmlFor="batch-subgroup">
                 字幕组
               </label>

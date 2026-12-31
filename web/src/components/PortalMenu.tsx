@@ -39,8 +39,8 @@ export function PortalMenu({ label, onClose, anchor, at, children }: Props) {
     } else if (anchor?.current) {
       const r = anchor.current.getBoundingClientRect()
       left = r.left
-      top = r.bottom + 6
-      if (top + h > vh - gap) top = Math.max(gap, r.top - h - 6)
+      top = r.bottom + 8
+      if (top + h > vh - gap) top = Math.max(gap, r.top - h - 8)
     }
     left = Math.max(gap, Math.min(left, vw - w - gap))
     top = Math.max(gap, Math.min(top, vh - h - gap))

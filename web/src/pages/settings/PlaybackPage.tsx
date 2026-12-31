@@ -32,7 +32,7 @@ export function PlaybackPage() {
   return (
     <>
       <section className="card">
-        <h2 className="card__title">播放</h2>
+        <h2 className="card__title">片头片尾</h2>
         <div className="field">
           <label className="check">
             <input type="checkbox" checked={form.autoSkip} onChange={(e) => set({ autoSkip: e.target.checked })} />

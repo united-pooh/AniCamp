@@ -51,7 +51,7 @@ export function ChangeRow({ object, field, before, after, file, undone, children
       <div className={`change__diff ${long ? 'change__diff--long' : ''}`}>
         <span className={`change__before ${fold}`}>{before || '空'}</span>
         <span className="change__arrow" role="img" aria-label="改成">
-          <Icon name={long ? 'chevron-down' : 'chevron-right'} size={13} />
+          <Icon name={long ? 'chevron-down' : 'chevron-right'} size={16} />
         </span>
         <span className={fold}>{after || '空'}</span>
         {file && <span className="change__file note">{file}</span>}
@@ -117,7 +117,7 @@ function Record({ record: r, onUndo, busy, onUndoOne }: { record: ChangeRecord; 
   )
 }
 
-/** 日志页的「修改记录」：AI 改了什么、为什么改，都能撤销。 */
+/** 日志页的「改动记录」：AI 改了什么、为什么改，都能撤销。 */
 export function ChangeLog() {
   const qc = useQueryClient()
   const toast = useToast()
@@ -142,7 +142,7 @@ export function ChangeLog() {
   if (isPending) return <div className="skeleton change__skeleton" />
   if (error && !data) return <div className="logs__empty">{error.message}</div>
   const records = data.pages.flatMap((p) => p.calls)
-  if (records.length === 0) return <div className="logs__empty">还没有修改记录</div>
+  if (records.length === 0) return <div className="logs__empty">还没有改动记录</div>
   return (
     <div className="changes">
       {records.map((r) => (

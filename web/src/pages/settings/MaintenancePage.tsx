@@ -75,9 +75,9 @@ export function MaintenancePage() {
       </section>
 
       <section className="card">
-        <h2 className="card__title">维护</h2>
+        <h2 className="card__title">检查与备份</h2>
         <FileCheck />
-        <div className="settings__row" style={{ marginTop: 14 }}>
+        <div className="settings__row">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => backup.mutate()} disabled={backup.isPending}>
             {backup.isPending ? '备份中…' : '立即备份'}
           </button>
@@ -113,9 +113,9 @@ export function MaintenancePage() {
         <h2 className="card__title">清空下载与进度</h2>
         <p className="card__desc">删除全部下载、观看进度和视频；收藏状态保留。</p>
         {confirmReset ? (
-          <div className="settings__row">
+          <div className="settings__row settings__row--split">
             <span className="dim">确定清空？视频在回收站里留 30 天，进度会先备份。</span>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="settings__acts">
               <button type="button" className="btn btn--subtle btn--sm" onClick={() => setConfirmReset(false)}>
                 取消
               </button>

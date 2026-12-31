@@ -212,6 +212,9 @@ export function channelLabel(channels: number, layout: string): string {
   return channels === 2 ? '立体声 2.0' : channels === 1 ? '单声道 1.0' : channels ? `${channels} 声道` : '—'
 }
 
-/** 库外作品的一行说明：2026 · TV · ★ 7.4 */
+/** 评分：7.4 分；没有评分是空的 */
+export const ratingLabel = (score: number) => (score > 0 ? `${score.toFixed(1)}\u00a0分` : '')
+
+/** 库外作品的一行说明：2026 · TV · 7.4 分 */
 export const subjectLine = (s: { date: string; format: string; score: number }) =>
-  [s.date.slice(0, 4), s.format, s.score > 0 && `★\u00a0${s.score.toFixed(1)}`].filter(Boolean).join(' · ')
+  [s.date.slice(0, 4), s.format, ratingLabel(s.score)].filter(Boolean).join(' · ')

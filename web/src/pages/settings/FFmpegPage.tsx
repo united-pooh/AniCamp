@@ -97,14 +97,14 @@ export function FFmpegPage() {
             HEVC 编码 {ffmpeg.encoders.hevc ? '可用' : '不可用'}
           </span>
         </div>
-        <p className="note settings__gap">
+        <p className="note">
           {ffmpeg.path ? (
             <span className="mono">{ffmpeg.path}</span>
           ) : (
             '没找到 ffmpeg，只能播放原文件。装好后在下面填它所在的目录。'
           )}
         </p>
-        <div className="field settings__gap">
+        <div className="field">
           <label className="field__label" htmlFor="ffmpeg-dir">
             FFmpeg 路径
           </label>
@@ -222,7 +222,7 @@ export function FFmpegPage() {
           <Select id="tc-hwaccel" value={form.hwaccel} onChange={(hwaccel) => set({ hwaccel })} options={HWACCELS} />
           <p className="note">{gpuNote}</p>
         </div>
-        <div className="formgrid settings__gap">
+        <div className="formgrid">
           <div className="field">
             <label className="field__label" htmlFor="tc-preset">
               编码速度{onGpu ? '（CPU 转码时）' : ''}
@@ -276,7 +276,7 @@ export function FFmpegPage() {
             onChange={(e) => set({ cacheLimitGB: Number(e.target.value) })}
           />
         </div>
-        <div className="settings__row settings__gap">
+        <div className="settings__row">
           <button
             type="button"
             className="btn btn--ghost btn--sm"

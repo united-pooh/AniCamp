@@ -20,7 +20,7 @@ export function SourcesPage() {
   return (
     <>
       <section className="card">
-        <h2 className="card__title">数据源</h2>
+        <h2 className="card__title">蜜柑与放送表</h2>
         <div className="formgrid">
           <div className="field">
             <label className="field__label" htmlFor="mikan-domain">
@@ -48,7 +48,7 @@ export function SourcesPage() {
             />
           </div>
         </div>
-        <div className="field" style={{ marginTop: 14 }}>
+        <div className="field">
           <label className="field__label" htmlFor="excludes">
             全局排除词
           </label>
@@ -61,7 +61,7 @@ export function SourcesPage() {
             placeholder={'每行一个，支持正则，例如：\n合集\n720p'}
           />
         </div>
-        <div className="settings__row" style={{ marginTop: 12 }}>
+        <div className="settings__row">
           <button
             type="button"
             className="btn btn--ghost btn--sm"

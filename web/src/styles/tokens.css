@@ -17,7 +17,7 @@
   --text-faint: oklch(0.63 0.02 160);
   /* 压在图片上的文字 */
   --on-image: rgba(255, 253, 245, 0.95);
-  --on-image-dim: rgba(255, 253, 245, 0.76);
+  --on-image-dim: rgba(255, 253, 245, 0.8);
 
   /* ---------- 灯：只表示「现在就能看」（播放按钮、亮着的格子、看到哪了） ---------- */
   --lamp: oklch(0.875 0.162 91);
@@ -51,8 +51,6 @@
   --ok-ink: #06140d;
   --white: #fff;
   --black: #000;
-  /* 主文字的弱化版（压在图片上的次要文字） */
-  --text-soft: rgba(244, 241, 230, 0.8);
 
   /* ---------- 白色叠加层（透明度只走这一组） ---------- */
   --tint-subtle: rgba(255, 255, 255, 0.04); /* 骨架屏底 */
@@ -75,15 +73,12 @@
   --blur-lg: 26px; /* 卡片模糊铺底 */
   --blur-hero: 64px; /* hero 模糊铺底 */
 
-  /* ---------- 形状 ---------- */
-  --radius-2xs: 3px; /* 超长番的小格 */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-card: 12px;
-  --radius-lg: 14px;
-  --radius-sheet: 18px;
-  --radius-pill: 999px;
+  /* ---------- 圆角：外圈 = 里圈 + 内边距（16 包 8，留白 8；12 包 4，留白 8） ---------- */
+  --radius-sm: 4px; /* 小封面、集数格、提示气泡、复选框 */
+  --radius-md: 8px; /* 输入框、菜单项、剧照 */
+  --radius-lg: 12px; /* 海报、卡片、菜单 */
+  --radius-xl: 16px; /* 弹层，以及包着 8px 圆角的底 */
+  --radius-pill: 999px; /* 按钮、胶囊、徽标 */
 
   /* ---------- 阴影 ---------- */
   --shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.7);
@@ -95,28 +90,40 @@
   /* ---------- 整体放大：文字、间距、按钮、图标都乘它 ---------- */
   --ui: 1;
 
-  /* ---------- 间距（写新代码时按这档取） ---------- */
-  --space-1: calc(4px * var(--ui));
-  --space-2: calc(8px * var(--ui));
-  --space-3: calc(12px * var(--ui));
-  --space-4: calc(16px * var(--ui));
-  --space-5: calc(20px * var(--ui));
-  --space-6: calc(24px * var(--ui));
-  --space-8: calc(32px * var(--ui));
-  --space-10: calc(40px * var(--ui));
-  --space-14: calc(56px * var(--ui));
+  /* ---------- 间距：只有这七档，名字是 4px 的倍数 ---------- */
+  --space-1: calc(4px * var(--ui)); /* 同一句话里的两截 */
+  --space-2: calc(8px * var(--ui)); /* 图标和文字、并排的按钮 */
+  --space-3: calc(12px * var(--ui)); /* 图片和它的说明 */
+  --space-4: calc(16px * var(--ui)); /* 卡片之间、表单项之间 */
+  --space-6: calc(24px * var(--ui)); /* 卡片内边距、列之间 */
+  --space-8: calc(32px * var(--ui)); /* 页面顶部、大图和文字 */
+  --space-12: calc(48px * var(--ui)); /* 一段和下一段 */
 
-  /* ---------- 字号 ---------- */
-  --text-xs: calc(11.5px * var(--ui));
-  --text-sm: calc(12.5px * var(--ui));
-  --text-base: calc(14px * var(--ui));
-  --text-md: calc(15px * var(--ui));
-  --text-lg: calc(17px * var(--ui));
-  --text-xl: calc(20px * var(--ui));
-  --text-2xl: calc(28px * var(--ui));
-  --text-3xl: calc(40px * var(--ui));
-  --text-hero: clamp(34px, 4.6vw, max(68px, 2.8vw)); /* 番名，首页舞台 */
+  /* ---------- 控件高度：一排里只用同一档 ---------- */
+  --control-sm: calc(32px * var(--ui)); /* 胶囊、筛选、列表里的按钮 */
+  --control: calc(40px * var(--ui)); /* 输入框、下拉框、弹层按钮 */
+  --control-lg: calc(48px * var(--ui)); /* 舞台和作品页的主操作 */
+
+  /* ---------- 图标：和 components/Icon.tsx 的三档一致 ---------- */
+  --icon-sm: calc(16px * var(--ui)); /* 跟在文字旁边 */
+  --icon: calc(20px * var(--ui)); /* 大按钮、只有图标的按钮 */
+  --icon-lg: calc(24px * var(--ui)); /* 导航、播放器 */
+
+  /* ---------- 字号与行高：成对用，行高都是 4 的倍数 ---------- */
+  --text-xs: calc(12px * var(--ui)); /* 14 号字下面的次要信息、标签、徽标 */
+  --lead-xs: calc(16px * var(--ui));
+  --text-sm: calc(14px * var(--ui)); /* 正文、控件、16 号字下面的次要信息 */
+  --lead-sm: calc(20px * var(--ui));
+  --text-md: calc(16px * var(--ui)); /* 一行的名字、卡片标题、简介 */
+  --lead-md: calc(24px * var(--ui));
+  --text-lg: calc(20px * var(--ui)); /* 分组标题、弹层标题 */
+  --lead-lg: calc(28px * var(--ui));
+  --text-xl: calc(28px * var(--ui)); /* 页面标题 */
+  --lead-xl: calc(40px * var(--ui));
+  --text-2xl: calc(40px * var(--ui)); /* 舞台上的集数 */
+  --lead-display: 1.12; /* 番名大字 */
   --text-title: clamp(28px, 3.4vw, max(48px, 2.2vw)); /* 番名，作品页 */
+  --text-hero: clamp(32px, 4.6vw, max(68px, 2.8vw)); /* 番名，首页舞台 */
 
   /* ---------- 动效 ---------- */
   --dur-fast: 140ms;
@@ -126,7 +133,6 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --scale-hover: 1.06;
   --scale-press: 0.97;
-  --lift: translateY(-1px);
 
   /* ---------- 层级 ---------- */
   --z-rail: 5;
@@ -144,9 +150,10 @@
   /* ---------- 布局 ---------- */
   --sidebar-w: calc(80px * var(--ui));
   --assistant-w: calc(420px * var(--ui));
-  --tent: calc(52px * var(--ui)); /* 右下角帐篷的大小 */
-  --gutter: clamp(16px, 3vw, 44px);
-  --rail-gap: var(--space-4);
+  --tent: calc(40px * var(--ui)); /* 右下角帐篷的大小 */
+  --gutter: var(--space-4);
+  --bar-h: calc(var(--control) + 2 * var(--space-2)); /* 保存条、批量条 */
+  --float-bottom: var(--space-6); /* 浮在底部的条离屏幕底多远 */
 
   /* ---------- 图片和列宽：屏幕越宽越大，1440 及以下是最小值 ---------- */
   --poster-w: max(150px, 78px + 5vw); /* 海报墙里一张海报至少多宽 */
@@ -156,7 +163,7 @@
   --ep-w: max(340px, 160px + 10.6vw); /* 一集至少多宽 */
   --ep-still: max(136px, 70px + 4vw); /* 剧集剧照 */
   --form-w: calc(1088px * var(--ui)); /* 设置页：再宽就居中 */
-  --measure: 62em; /* 大段文字一行最长 */
+  --measure: 44em; /* 大段文字一行最长，中文四十来个字 */
 
   /* ---------- 字体 ---------- */
   --font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
@@ -178,10 +185,20 @@
   initial-value: oklch(0.325 0.023 168);
 }
 
-/* 电脑上页边正好放得下帐篷，滚到哪里都不压内容 */
+/* 电脑上页边正好放得下帐篷（40 + 两边各 4），滚到哪里都不压内容 */
 @media (min-width: 861px) {
   :root {
-    --gutter: max(var(--tent) + var(--space-1), 2.5vw);
+    --gutter: max(var(--space-12), 2.5vw);
+  }
+}
+
+/* 手机：控件高一档，手指好按；浮在底部的条让开标签栏 */
+@media (max-width: 860px) {
+  :root {
+    --control-sm: 40px;
+    --control: 48px;
+    --tabbar-h: 64px;
+    --float-bottom: calc(var(--tabbar-h) + var(--space-3) + env(safe-area-inset-bottom));
   }
 }
 
