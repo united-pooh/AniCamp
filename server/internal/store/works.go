@@ -731,15 +731,18 @@ func (s *Store) LockedSeriesIDs() (map[int64]bool, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) SetWorkStatus(workID int64, status string) error {
-	_, err := s.db.Exec(`UPDATE works SET status = ?, updated_at = ? WHERE id = ?`, status, now(), workID)
+// stillAiring 是「正片还有 today 或之后才播的」；参数：EpMain、today。
+const stillAiring = `EXISTS (SELECT 1 FROM episodes e WHERE e.work_id = works.id AND e.type = ? AND e.air_date >= ?)`
+
+// EndAiring 把作品标成完结；后面还有没播的集就不动。
+func (s *Store) EndAiring(workID int64, today string) error {
+	_, err := s.db.Exec(`UPDATE works SET status = 'FINISHED', updated_at = ? WHERE id = ? AND NOT `+stillAiring, now(), workID, EpMain, today)
 	return err
 }
 
-// KeepAiring 把标成完结、正片却有 today 或之后才播的作品改回放送中。
+// KeepAiring 把标成完结、后面却还有没播的集的作品改回放送中。
 func (s *Store) KeepAiring(today string) error {
-	_, err := s.db.Exec(`UPDATE works SET status = 'RELEASING', updated_at = ? WHERE status = 'FINISHED'
-		AND EXISTS (SELECT 1 FROM episodes e WHERE e.work_id = works.id AND e.type = ? AND e.air_date >= ?)`, now(), EpMain, today)
+	_, err := s.db.Exec(`UPDATE works SET status = 'RELEASING', updated_at = ? WHERE status = 'FINISHED' AND `+stillAiring, now(), EpMain, today)
 	return err
 }
 

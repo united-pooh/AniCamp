@@ -238,14 +238,15 @@ func (s *Syncer) SyncSeason(ctx context.Context) (int, error) {
 	count = len(airing)
 
 	// 不在放送表里的「放送中」作品：完结了。还在表里、只是这次没取到的不算。
+	today := time.Now().Format("2006-01-02")
 	prev, _ := s.st.ListWorks(store.WorkFilter{Airing: true})
 	for _, w := range prev {
 		if w.BgmSubjectID > 0 && !seen[w.BgmSubjectID] {
-			_ = s.st.For(ctx).SetWorkStatus(w.ID, "FINISHED")
+			_ = s.st.For(ctx).EndAiring(w.ID, today)
 		}
 	}
 	// 放送表列不全：章节表里还有没播的集，就还在播
-	if err := s.st.For(ctx).KeepAiring(time.Now().Format("2006-01-02")); err != nil {
+	if err := s.st.For(ctx).KeepAiring(today); err != nil {
 		warnings = append(warnings, "整理放送状态："+err.Error())
 	}
 

@@ -93,7 +93,7 @@ func TestStillAiringOutsideCalendar(t *testing.T) {
 	check("刚加入")
 	_, _ = s.SyncSeason(t.Context())
 	check("同步放送表后")
-	_ = st.SetWorkStatus(airing, "FINISHED") // 以前标错的
+	_ = st.EndAiring(airing, "9999-12-31") // 以前标错的
 	_, _ = s.SyncSeason(t.Context())
 	check("再同步一次")
 }
@@ -190,5 +190,56 @@ func TestNoSyncBeforeFirstUser(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if calls.Load() != 0 {
 		t.Fatal("还没有用户就开始同步了")
+	}
+}
+
+// 放送表每天同步，没变的不能来回改：改动记录里会全是它，真出问题时就看不见了。
+func TestSyncTwiceRecordsNothingNew(t *testing.T) {
+	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format("2006-01-02") }
+	rel := func(id int, relation string) string {
+		return fmt.Sprintf(`[{"id":%d,"type":2,"name":"第 %d 部","relation":"%s"}]`, id, id, relation)
+	}
+	s, st := newSeasonSyncer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/calendar": // 501 是续集，自己也在放送表里；502 在播，但放送表里没有
+			_, _ = w.Write([]byte(`[{"weekday":{"id":1},"items":[{"id":500}]},{"weekday":{"id":2},"items":[{"id":501}]}]`))
+		case "/bd.json":
+			_, _ = w.Write([]byte(`{"items":[]}`))
+		case "/v0/subjects/500", "/v0/subjects/501", "/v0/subjects/502":
+			id := r.URL.Path[len("/v0/subjects/"):]
+			fmt.Fprintf(w, `{"id":%s,"name":"第 %s 部","date":"%s"}`, id, id, day(-20))
+		case "/v0/subjects/500/subjects":
+			_, _ = w.Write([]byte(rel(501, "续集")))
+		case "/v0/subjects/501/subjects":
+			_, _ = w.Write([]byte(rel(502, "续集")))
+		case "/v0/subjects/502/subjects":
+			_, _ = w.Write([]byte(rel(501, "前传")))
+		case "/v0/episodes":
+			id := r.URL.Query().Get("subject_id")
+			fmt.Fprintf(w, `{"total":2,"data":[{"id":%[1]s1,"type":0,"ep":1,"sort":1,"airdate":"%[2]s"},{"id":%[1]s2,"type":0,"ep":2,"sort":2,"airdate":"%[3]s"}]}`, id, day(-20), day(10))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if _, err := s.importSubject(t.Context(), 502, importOpts{episodes: true}); err != nil {
+		t.Fatal(err)
+	}
+	last := int64(0)
+	for i := range 4 {
+		_, _ = s.SyncSeason(t.Context())
+		list, _, err := st.ListEvents(store.EventFilter{Limit: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list {
+			if i > 0 && e.ID > last {
+				t.Errorf("第 %d 遍又记了：%s %s %v → %v", i+1, e.Work, e.Kind, e.Before, e.After)
+			}
+		}
+		last = list[0].ID
+	}
+	works, _ := st.ListWorks(store.WorkFilter{Airing: true})
+	if len(works) != 3 {
+		t.Errorf("放送中 %d 部，应为 3 部", len(works))
 	}
 }
