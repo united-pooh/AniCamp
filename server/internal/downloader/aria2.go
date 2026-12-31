@@ -76,20 +76,29 @@ func (a *Aria2) call(ctx context.Context, method string, params []any, out any) 
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("aria2 %s: HTTP %d %s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
+	// aria2 报错时回的是 HTTP 400，原因在正文里，所以先看正文
 	var r rpcResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return err
-	}
-	if r.Error != nil {
+	err = json.Unmarshal(raw, &r)
+	switch {
+	case r.Error != nil && isLostGID(r.Error.Message):
+		return ErrNotFound
+	case r.Error != nil:
 		return fmt.Errorf("aria2 %s: %s (code %d)", method, r.Error.Message, r.Error.Code)
+	case resp.StatusCode >= 400:
+		return fmt.Errorf("aria2 %s: HTTP %d %s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
+	case err != nil:
+		return err
 	}
 	if out == nil {
 		return nil
 	}
 	return json.Unmarshal(r.Result, out)
+}
+
+// isLostGID 认出「没有这个任务」。aria2 所有报错的 code 都是 1，只能看文字。
+func isLostGID(message string) bool {
+	return strings.HasPrefix(message, "GID ") && strings.HasSuffix(message, " is not found") ||
+		strings.HasPrefix(message, "No such download for GID")
 }
 
 func (a *Aria2) Test(ctx context.Context) error {
@@ -114,7 +123,8 @@ func (a *Aria2) Add(ctx context.Context, req AddRequest) (string, error) {
 	if uri == "" {
 		return "", fmt.Errorf("aria2: 缺少磁链或种子地址")
 	}
-	opts := map[string]any{"dir": req.SavePath}
+	// 重新提交时视频可能已经在盘上：先核对再接着下，不然 aria2 会报「文件已存在」
+	opts := map[string]any{"dir": req.SavePath, "check-integrity": "true"}
 	var gid string
 	if err := a.call(ctx, "aria2.addUri", []any{[]string{uri}, opts}, &gid); err != nil {
 		return "", err
@@ -213,12 +223,19 @@ func (a *Aria2) Pause(ctx context.Context, id string) error {
 	return a.call(ctx, "aria2.pause", []any{st.GID}, nil)
 }
 
+// Resume 只有暂停的任务才需要继续；出错或被移除的，aria2 只留着一条记录，接不下去，当作没有这个任务。
 func (a *Aria2) Resume(ctx context.Context, id string) error {
 	st, err := a.status(ctx, id)
 	if err != nil {
 		return err
 	}
-	return a.call(ctx, "aria2.unpause", []any{st.GID}, nil)
+	switch st.Status {
+	case "paused":
+		return a.call(ctx, "aria2.unpause", []any{st.GID}, nil)
+	case "error", "removed":
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Remove 停掉任务并清掉 aria2 里的记录。已落盘的文件由上层按索引决定删不删（C8），这里不动磁盘。

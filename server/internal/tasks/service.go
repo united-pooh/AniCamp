@@ -574,7 +574,9 @@ func (s *Service) resume(ctx context.Context, t *store.Task) error {
 	if err != nil {
 		return err
 	}
-	if err := adapter.Resume(ctx, t.ExternalID); err != nil {
+	if err := adapter.Resume(ctx, t.ExternalID); errors.Is(err, downloader.ErrNotFound) {
+		return s.requeue(ctx, t)
+	} else if err != nil {
 		return err
 	}
 	t.Status = string(downloader.StatusDownloading)

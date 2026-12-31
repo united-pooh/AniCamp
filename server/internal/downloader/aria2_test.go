@@ -3,6 +3,7 @@ package downloader
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -68,5 +69,52 @@ func TestAria2SeedingCountsAsCompleted(t *testing.T) {
 		if err != nil || !slices.Equal(files, []string{"[某组] 某番 - 01.mkv"}) {
 			t.Errorf("%s：文件清单 = %v %v", c.name, files, err)
 		}
+	}
+}
+
+// aria2 重启后不认识以前的任务：要能和别的报错分开，上层才知道该重新提交。
+func TestAria2LostTaskIsNotFound(t *testing.T) {
+	a, _ := ariaStub(t, nil)
+	if _, err := a.Get(context.Background(), "gone"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("查状态：%v", err)
+	}
+	if err := a.Resume(context.Background(), "gone"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("继续：%v", err)
+	}
+}
+
+// aria2 只能接着跑暂停的任务。出错的只剩一条记录，要重新提交；在跑的和下完的不用动，对它们发 unpause 会报错。
+func TestAria2ResumeByStatus(t *testing.T) {
+	for _, c := range []struct {
+		status  string
+		want    error
+		unpause bool
+	}{
+		{"paused", nil, true},
+		{"active", nil, false},
+		{"complete", nil, false},
+		{"error", ErrNotFound, false},
+		{"removed", ErrNotFound, false},
+	} {
+		a, calls := ariaStub(t, map[string]map[string]any{"g": {"gid": "g", "status": c.status}})
+		if err := a.Resume(context.Background(), "g"); !errors.Is(err, c.want) {
+			t.Errorf("%s：err = %v，应为 %v", c.status, err, c.want)
+		}
+		sent := slices.ContainsFunc(*calls, func(r rpcRequest) bool { return r.Method == "aria2.unpause" })
+		if sent != c.unpause {
+			t.Errorf("%s：发了 unpause = %v，应为 %v", c.status, sent, c.unpause)
+		}
+	}
+}
+
+// 重新提交时视频可能已经在盘上：不让 aria2 先核对，它会报「文件已存在」。
+func TestAria2AddChecksExistingFiles(t *testing.T) {
+	a, calls := ariaStub(t, nil)
+	if _, err := a.Add(context.Background(), AddRequest{TorrentURL: "http://x/1.torrent", SavePath: "/data/某番"}); err != nil {
+		t.Fatal(err)
+	}
+	opts := (*calls)[0].Params[1].(map[string]any)
+	if opts["check-integrity"] != "true" || opts["dir"] != "/data/某番" {
+		t.Errorf("选项 = %v", opts)
 	}
 }
