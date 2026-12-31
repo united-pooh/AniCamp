@@ -391,9 +391,17 @@ func (s *Store) SetFileHash(id, size int64, hash string) error {
 	return err
 }
 
-func (s *Store) DeleteFile(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM all_files WHERE id = ?`, id)
-	return err
+func (s *Store) DeleteFile(id int64) error { return s.dropFile(id, `1`) }
+
+// dropFile 去掉满足 cond 的文件记录。片头片尾标记先删：等着跟文件一起没的话，改动记录里就不知道是哪部番的了。
+func (s *Store) dropFile(id int64, cond string) error {
+	return s.Batch(func(st *Store) error {
+		if _, err := st.db.Exec(`DELETE FROM skip_segments WHERE file_id IN (SELECT id FROM all_files WHERE id = ? AND `+cond+`)`, id); err != nil {
+			return err
+		}
+		_, err := st.db.Exec(`DELETE FROM all_files WHERE id = ? AND `+cond, id)
+		return err
+	})
 }
 
 func marshalJSON(v any) string {

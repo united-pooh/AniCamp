@@ -25,10 +25,7 @@ func (s *Store) UntrashFile(id int64) error {
 }
 
 // DropTrash 彻底忘掉回收站里的一个文件。
-func (s *Store) DropTrash(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM all_files WHERE id = ? AND trashed_at <> ''`, id)
-	return err
-}
+func (s *Store) DropTrash(id int64) error { return s.dropFile(id, `trashed_at <> ''`) }
 
 // ListTrash 列出回收站，后删的在前。
 func (s *Store) ListTrash() ([]Trashed, error) {

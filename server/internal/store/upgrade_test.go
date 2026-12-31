@@ -10,9 +10,9 @@ import (
 // openAt 建一个停在旧版本的库。
 func openAt(t *testing.T, path string, version int, fill func(st *Store)) {
 	t.Helper()
-	all := migrations
-	migrations = all[:version]
-	defer func() { migrations = all }()
+	all, recorded := migrations, eventTables
+	migrations, eventTables = all[:version], nil // 那时候还没有改动记录
+	defer func() { migrations, eventTables = all, recorded }()
 	st, err := Open(path)
 	if err != nil {
 		t.Fatal(err)

@@ -22,6 +22,7 @@ import (
 type Store struct {
 	db            conn
 	pool          *sql.DB
+	by            *Source // 写进去的改动记在谁名下，见 For
 	beforeUpgrade func(db *sql.DB, from int) error
 }
 
@@ -80,7 +81,7 @@ func (s *Store) Batch(fn func(st *Store) error) error {
 	if err != nil {
 		return err
 	}
-	if err := fn(&Store{db: tx, pool: s.pool}); err != nil {
+	if err := sign(tx, s.by, func() error { return fn(&Store{db: tx, pool: s.pool, by: s.by}) }); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -109,6 +110,11 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
+		if version < len(migrations) {
+			if err := stopRecording(st.db); err != nil {
+				return err
+			}
+		}
 		for i := version; i < len(migrations); i++ {
 			for _, stmt := range migrations[i] {
 				if _, err := st.db.Exec(stmt); err != nil {
@@ -124,7 +130,7 @@ func (s *Store) migrate() error {
 				return err
 			}
 		}
-		return nil
+		return recordChanges(st.db)
 	})
 	if err == nil && tables > 0 && version < len(migrations) {
 		_, _ = s.pool.Exec(`VACUUM`) // 把升级腾出来的空间还给硬盘；没做成只是文件大一点
@@ -377,6 +383,29 @@ var migrations = [][]string{
 		   subgroup, lang, resolution, codec, source, infohash, ep_confirmed, trash_path, deleted_at FROM trash`,
 		`DROP TABLE trash`,
 		`CREATE VIEW files AS SELECT * FROM all_files WHERE trashed_at = ''`,
+	},
+	// 改动记录，见 events.go。不设外键：番删了，改过什么仍然要查得到。
+	{
+		`CREATE TABLE events (
+		   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		   at         TEXT NOT NULL,
+		   op         INTEGER NOT NULL DEFAULT 0,
+		   user_id    INTEGER NOT NULL DEFAULT 0,
+		   who        TEXT NOT NULL DEFAULT '',
+		   via        TEXT NOT NULL DEFAULT '',
+		   client     TEXT NOT NULL DEFAULT '',
+		   what       TEXT NOT NULL DEFAULT '',
+		   kind       TEXT NOT NULL,
+		   action     TEXT NOT NULL,
+		   object_id  INTEGER NOT NULL,
+		   work_id    INTEGER NOT NULL,
+		   episode_id INTEGER NOT NULL,
+		   owner_id   INTEGER NOT NULL,
+		   before     TEXT NOT NULL,
+		   after      TEXT NOT NULL
+		 )`,
+		`CREATE INDEX idx_events_work ON events(work_id, id)`,
+		`CREATE INDEX idx_events_at ON events(at)`,
 	},
 }
 
