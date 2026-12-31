@@ -103,11 +103,13 @@ func (m *Service) PurgeEpisodeCovers(episodeID int64) {
 	}
 }
 
-// PurgeImage 清掉图片中转缓存里某个地址的那份。
+// PurgeImage 清掉图片中转缓存里某个地址的那份，连同缩小的。
 func (m *Service) PurgeImage(raw string) {
 	if raw == "" {
 		return
 	}
 	_ = os.Remove(m.imageCachePath(raw))
 	_ = os.Remove(m.imageCachePath(m.cardImage(raw)))
+	_ = os.Remove(m.thumbPath(raw))
+	m.thumbBad.Delete(raw)
 }

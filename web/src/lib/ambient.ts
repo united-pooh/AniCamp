@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { img } from './art'
+import { whenPacked } from './coverPack'
 
 const KEY = 'ambient:'
 const SIZE = 24
@@ -30,9 +31,9 @@ function pick(data: Uint8ClampedArray): string {
 
 const running = new Map<string, Promise<string>>()
 
-function measure(url: string): Promise<string> {
+async function measure(cover: string, url: string): Promise<string> {
   const image = new Image()
-  image.src = url
+  image.src = (await whenPacked(cover)) ?? url
   return image.decode().then(() => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = SIZE
@@ -40,7 +41,7 @@ function measure(url: string): Promise<string> {
     if (!ctx) return ''
     ctx.drawImage(image, 0, 0, SIZE, SIZE)
     const color = pick(ctx.getImageData(0, 0, SIZE, SIZE).data)
-    sessionStorage.setItem(KEY + url, color)
+    localStorage.setItem(KEY + url, color)
     return color
   })
 }
@@ -48,19 +49,19 @@ function measure(url: string): Promise<string> {
 /** 这张封面的氛围色；没取到之前是空，用底色顶着。图片都经自己的服务端中转，所以画布读得到。 */
 export function useAmbient(cover?: string): string {
   const url = img(cover, 'card') ?? ''
-  const [color, setColor] = useState(() => sessionStorage.getItem(KEY + url) ?? '')
+  const [color, setColor] = useState(() => localStorage.getItem(KEY + url) ?? '')
   useEffect(() => {
-    if (!url.startsWith('/')) return setColor('')
-    const known = sessionStorage.getItem(KEY + url)
+    if (!cover || !url.startsWith('/')) return setColor('')
+    const known = localStorage.getItem(KEY + url)
     if (known) return setColor(known)
     let stale = false
-    const job = running.get(url) ?? measure(url).catch(() => '')
+    const job = running.get(url) ?? measure(cover, url).catch(() => '')
     running.set(url, job)
     void job.then((c) => !stale && setColor(c))
     return () => {
       stale = true
     }
-  }, [url])
+  }, [cover, url])
   return color
 }
 

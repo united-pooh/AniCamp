@@ -48,6 +48,7 @@ import type {
 } from './types'
 
 import type { PageRef } from '../lib/ask'
+import { takeEarly } from '../lib/early'
 import { parsePgs } from '../lib/pgs'
 import type { PgsPart } from '../lib/pgs'
 
@@ -60,11 +61,13 @@ export class ApiError extends Error {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
-    credentials: 'same-origin',
-    headers: init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
-    ...init,
-  })
+  const early = init ? undefined : takeEarly(path)
+  const res = await (early ??
+    fetch(`/api/v1${path}`, {
+      credentials: 'same-origin',
+      headers: init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : undefined,
+      ...init,
+    }))
   if (!res.ok) {
     let msg = `HTTP ${res.status}`
     try {

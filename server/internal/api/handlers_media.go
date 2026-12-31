@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -54,10 +55,7 @@ func (s *Server) handleEpisodeCover(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	p, err := s.resumeFrame(ctx, r, ep)
-	if err != nil {
-		p, err = s.media.EpisodeCover(ctx, ep) // 没要退出时的画面，或者截不出来
-	}
+	p, err := s.episodeImage(ctx, userFrom(r.Context()).ID, ep, r.URL.Query())
 	if err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, media.ErrNoCover) {
@@ -70,22 +68,26 @@ func (s *Server) handleEpisodeCover(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, p)
 }
 
-// resumeFrame 取地址里 file / t 指定的那一帧（见 episodeCover）。
-func (s *Server) resumeFrame(ctx context.Context, r *http.Request, ep *store.Episode) (string, error) {
-	q := r.URL.Query()
+// resumeAt 是封面地址里 file / t 指定的那一帧（见 episodeCover）。
+func resumeAt(q url.Values) (fileID int64, at float64, ok bool) {
 	fileID, err := strconv.ParseInt(q.Get("file"), 10, 64)
 	if err != nil {
-		return "", media.ErrNoCover
+		return 0, 0, false
 	}
-	at, err := strconv.ParseFloat(q.Get("t"), 64)
-	if err != nil || !(at >= 0 && at < 1e6) { // 顺带挡掉 NaN
-		return "", media.ErrNoCover
+	at, err = strconv.ParseFloat(q.Get("t"), 64)
+	return fileID, at, err == nil && at >= 0 && at < 1e6 // 顺带挡掉 NaN
+}
+
+// episodeImage 按封面地址里的参数取单集封面，没有就下载或截帧。
+func (s *Server) episodeImage(ctx context.Context, userID int64, ep *store.Episode, q url.Values) (string, error) {
+	if fileID, at, ok := resumeAt(q); ok {
+		if f, full, _, err := s.filePath(fileID); err == nil && f.EpisodeID == ep.ID {
+			if p, err := s.media.ResumeFrame(ctx, userID, ep.ID, fileID, full, at); err == nil {
+				return p, nil
+			}
+		}
 	}
-	f, full, _, err := s.filePath(fileID)
-	if err != nil || f.EpisodeID != ep.ID {
-		return "", media.ErrNoCover
-	}
-	return s.media.ResumeFrame(ctx, userFrom(r.Context()).ID, ep.ID, fileID, full, at)
+	return s.media.EpisodeCover(ctx, ep) // 没要退出时的画面，或者截不出来
 }
 
 // handleImage 中转 bgm / TMDB 的图片（走数据源代理并缓存），浏览器直连图床不通时海报也能显示。

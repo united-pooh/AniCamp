@@ -76,6 +76,19 @@ type BoardData struct {
 	Groups   map[int64]map[string]bool // 集 → 发布过单集版本的字幕组
 }
 
+// Version 每次写入都会变。全库只有一个连接，看它一共改过多少行就行。
+func (s *Store) Version() (n int64, err error) {
+	err = s.db.QueryRow(`SELECT total_changes()`).Scan(&n)
+	return n, err
+}
+
+// NextAir 是 at 之后最近一集的开播时刻，没有就是零值。
+func (s *Store) NextAir(at time.Time) (time.Time, error) {
+	var next string
+	err := s.db.QueryRow(`SELECT COALESCE(MIN(air_at), '') FROM episodes WHERE air_at > ?`, at.UTC().Format(time.RFC3339)).Scan(&next)
+	return mustTime(next), err
+}
+
 func (s *Store) BoardData(userID int64, workIDs []int64) (*BoardData, error) {
 	d := &BoardData{
 		Episodes: map[int64][]Episode{}, MainFile: map[int64]int64{}, Progress: map[int64]Progress{},
@@ -86,19 +99,7 @@ func (s *Store) BoardData(userID int64, workIDs []int64) (*BoardData, error) {
 		return nil, err
 	}
 	const in = ` IN (SELECT value FROM json_each(?)) `
-	each := func(scan func(rowScanner) error, q string, args ...any) error {
-		rows, err := s.db.Query(q, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			if err := scan(rows); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
+	each := s.scanEach
 
 	if err := each(func(r rowScanner) error {
 		e := Episode{Type: EpMain}

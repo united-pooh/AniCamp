@@ -184,6 +184,7 @@ func main() {
 		Syncer: syncer, Sources: sources, Tracker: trk, Bgm: bgmClient, Media: mediaSvc, Account: acct, People: ppl, Logs: logs,
 		Ops: op, Backups: backups, Archive: root, MCP: mcpSrv,
 	})
+	go srv.KeepHomeReady(ctx)
 	httpSrv := &http.Server{
 		Handler:           trace.Handler(srv.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,

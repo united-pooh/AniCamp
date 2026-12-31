@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/united-pooh/anicamp/server/internal/account"
 	"github.com/united-pooh/anicamp/server/internal/assistant"
@@ -81,13 +82,16 @@ type Server struct {
 	mux     *http.ServeMux
 
 	assistant *assistant.Service
+
+	homeMu sync.Mutex
+	homes  map[int64]*homeData // 用户编号 → 上次算好的首页
 }
 
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, st: d.Store, reg: d.Reg, tasks: d.Tasks, hub: d.Hub, status: d.Status,
 		syncer: d.Syncer, sources: d.Sources, tracker: d.Tracker, bgm: d.Bgm, media: d.Media, account: d.Account, people: d.People, logs: d.Logs, ops: d.Ops, backups: d.Backups, archive: d.Archive,
-		mux: http.NewServeMux(),
+		mux: http.NewServeMux(), homes: map[int64]*homeData{},
 	}
 	s.assistant = assistant.New(assistant.Deps{Stream: llm.New(d.Hub).Stream, Connect: d.MCP.Connect, Config: s.assistantConfig})
 	s.routes()
@@ -137,6 +141,7 @@ func (s *Server) routes() {
 
 	// F1 首页：我的追番 + 放送日历（§8.3 / §8.4）
 	m.Handle("GET /api/v1/home", s.auth(http.HandlerFunc(s.handleHome)))
+	m.Handle("GET /api/v1/home/art", s.auth(http.HandlerFunc(s.handleHomeArt)))
 	m.Handle("POST /api/v1/home/seen", s.auth(http.HandlerFunc(s.handleHomeSeen)))
 	s.op("POST /api/v1/tracker/refresh", "检测更新", s.handleTrackerRefresh)
 	m.Handle("GET /api/v1/pending", s.auth(http.HandlerFunc(s.handlePending)))

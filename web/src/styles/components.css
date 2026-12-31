@@ -832,9 +832,13 @@
   transition: box-shadow var(--dur) var(--ease);
 }
 
-/* 倾斜库给每张卡都留着行内 3D transform；没指着的卡摊平，媒体库才不会多出几百个图层 */
-.workcard__tilt:not(:hover) {
-  transform: none !important;
+.workcard__tilt .glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(var(--glare-angle, 0deg), transparent, var(--white));
+  opacity: var(--glare, 0);
+  pointer-events: none;
 }
 
 .workcard:hover .workcard__tilt,

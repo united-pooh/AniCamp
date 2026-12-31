@@ -60,4 +60,5 @@ export const TILT = {
   scale: 1.05,
   glare: 0.22,
   speed: 500,
+  ease: 'cubic-bezier(0.03, 0.98, 0.52, 0.99)',
 } as const
