@@ -20,23 +20,32 @@ const FIELDS: Record<string, string> = { title: '标题', summary: '简介', mik
 /** 超过这么多字就先收起 */
 const LONG = 90
 
-function when(iso: string) {
+export function when(iso: string) {
   const d = new Date(iso)
   const day = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
   return d.getFullYear() === new Date().getFullYear() ? day : `${d.getFullYear()}-${day}`
 }
 
-type RowProps = { object: string; field: string; before: string; after: string; undone?: boolean; children?: React.ReactNode }
+type RowProps = {
+  object: string
+  field: string
+  before: string
+  after: string
+  /** 改的是哪个文件 */
+  file?: string
+  undone?: boolean
+  children?: React.ReactNode
+}
 
 /** 一项改动：哪一集的什么，从什么改成什么。children 是右边的按钮。 */
-export function ChangeRow({ object, field, before, after, undone, children }: RowProps) {
+export function ChangeRow({ object, field, before, after, file, undone, children }: RowProps) {
   const [open, setOpen] = useState(false)
   const long = before.length + after.length > LONG
   const fold = long && !open ? 'clamp-2' : ''
   return (
     <li className={`change__row ${undone ? 'change__row--undone' : ''}`}>
       <div className="change__what">
-        <span className="change__object">{object}</span>
+        {object && <span className="change__object">{object}</span>}
         <span className="dim change__field">{field}</span>
       </div>
       <div className={`change__diff ${long ? 'change__diff--long' : ''}`}>
@@ -45,6 +54,7 @@ export function ChangeRow({ object, field, before, after, undone, children }: Ro
           <Icon name={long ? 'chevron-down' : 'chevron-right'} size={13} />
         </span>
         <span className={fold}>{after || '空'}</span>
+        {file && <span className="change__file note">{file}</span>}
       </div>
       <div className="change__acts">
         {long && (

@@ -148,6 +148,7 @@ func (s *Server) routes() {
 	s.op("PUT /api/v1/works/{id}/favorite", "设为最爱", s.handleSetFavorite)
 	s.op("PUT /api/v1/works/{id}/prefs", "修改作品设置", s.handleWorkPrefs)
 	m.Handle("GET /api/v1/works/{id}/sources", s.auth(http.HandlerFunc(s.handleWorkSources)))
+	m.Handle("GET /api/v1/works/{id}/history", s.auth(http.HandlerFunc(s.handleWorkHistory)))
 	m.Handle("GET /api/v1/works/{id}/credits", s.auth(http.HandlerFunc(s.handleCredits)))
 	s.op("PUT /api/v1/works/{id}/sources/mikan", "更换蜜柑番剧", s.handleSetMikan)
 	s.op("POST /api/v1/works/{id}/sources/rss", "添加 RSS", s.handleAddRSS)

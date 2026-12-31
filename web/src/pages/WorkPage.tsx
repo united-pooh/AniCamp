@@ -12,6 +12,7 @@ import { SourcePanel } from '../components/SourcePanel'
 import { MetadataDialogs } from '../components/MetadataDialogs'
 import type { MetadataAction } from '../components/MetadataDialogs'
 import { VersionsSheet } from '../components/VersionsSheet'
+import { WorkHistory } from '../components/WorkHistory'
 import { WorkPrefsForm } from '../components/WorkPrefsForm'
 import { EpisodeCard } from '../components/EpisodeCard'
 import { EpisodeMap } from '../components/EpisodeMap'
@@ -583,6 +584,7 @@ export function WorkPage() {
               onSaved={invalidate}
             />,
           )}
+          {info('history', '改动记录', <WorkHistory workId={work.id} episodes={episodes} />)}
         </section>
       </div>
 

@@ -51,7 +51,7 @@ type Event struct {
 	EpisodeID int64          `json:"episodeId"`
 	Work      string         `json:"work"`    // 番现在的名字，删了就是空
 	Episode   string         `json:"episode"` // 哪一集，删了就是空
-	Before    map[string]any `json:"before"`  // 改动只有变了的列；加入和删除是整行，空的不写
+	Before    map[string]any `json:"before"`  // 改动只有变了的列（和认得出是哪个文件的列）；加入和删除是整行，空的不写
 	After     map[string]any `json:"after"`
 }
 
@@ -166,12 +166,13 @@ type eventTable struct {
 	only        []string // 非空时，只有这几列变了才记
 	ignore      []string // 只有这些变了不记：变得太频繁，或者随时能重取
 	hide        []string // 从来不写进记录：又长又能重取
+	keep        []string // 没变也写上：不写就认不出改的是哪一个
 }
 
 var eventTables = []eventTable{
 	{
 		table: "works", kind: EventWork, id: "id", work: "%s.id", episode: "0", owner: "0",
-		ignore: []string{"updated_at", "synced_at", "releases_at", "episodes_at", "rating", "popularity", "source_error"},
+		ignore: []string{"updated_at", "synced_at", "releases_at", "episodes_at", "rating", "popularity", "source_error", "air_time"},
 		hide:   []string{"summary", "tags", "source_candidates"},
 	},
 	{ // 章节表从 bgm 来，几百集一起进来的不记；挪了集号、改过标题才记
@@ -181,7 +182,8 @@ var eventTables = []eventTable{
 	},
 	{
 		table: "all_files", kind: EventFile, id: "id", work: "%s.work_id", episode: "%s.episode_id", owner: "0",
-		ignore: []string{"hash"},
+		keep:   []string{"path"},
+		ignore: []string{"hash", "release_id", "task_id"}, // 后两个会随发布和下载任务的清理变空
 	},
 	{
 		table: "tasks", kind: EventTask, id: "id", work: "%s.work_id", episode: "%s.episode_id", owner: "0",
@@ -197,7 +199,7 @@ var eventTables = []eventTable{
 		noAdd: "NEW.finished = 0", only: []string{"finished", "work_id", "episode_id"},
 	},
 	{ // 自动查到的随时能重取，只记手动标的
-		table: "skip_segments", kind: EventSkip, id: "file_id", owner: "0", when: "%s.source = 'manual'",
+		table: "skip_segments", kind: EventSkip, id: "file_id", owner: "0", keep: []string{"kind", "start_sec", "end_sec"}, when: "%s.source = 'manual'",
 		work:    "(SELECT work_id FROM all_files WHERE id = %s.file_id)",
 		episode: "(SELECT episode_id FROM all_files WHERE id = %s.file_id)",
 	},
@@ -345,7 +347,7 @@ END`, t.kind, action, row, t.id, on(t.work, row), on(t.episode, row), on(t.owner
 		changed[i] = fmt.Sprintf("OLD.%s IS NOT NEW.%s", c, c)
 	}
 	diff := func(v string) string {
-		return `(SELECT json_group_object(k, ` + v + `) FROM (` + strings.Join(parts, " UNION ALL ") + `) WHERE b IS NOT a)`
+		return `(SELECT json_group_object(k, ` + v + `) FROM (` + strings.Join(parts, " UNION ALL ") + `) WHERE b IS NOT a OR k IN ('` + strings.Join(t.keep, "', '") + `'))`
 	}
 	name := func(action string) string { return "event_" + t.table + "_" + action }
 	create := func(action, timing string) string {
@@ -372,7 +374,7 @@ END`, t.kind, action, row, t.id, on(t.work, row), on(t.episode, row), on(t.owner
 type EventFilter struct {
 	Viewer    int64 // 谁在看：别人的收藏和进度不给看
 	WorkID    int64
-	EpisodeID int64
+	EpisodeID int64 // 从这一集改绑走的也算
 	Before    int64 // 只要编号比它小的，翻页用
 	Limit     int
 }
@@ -383,9 +385,9 @@ func (s *Store) ListEvents(f EventFilter) (list []Event, more bool, err error) {
 		  v.work_id, v.episode_id, COALESCE(NULLIF(w.title_override, ''), w.title_cn, ''), COALESCE(e.type, -1), COALESCE(e.ep_no, 0),
 		  v.before, v.after
 		FROM events v LEFT JOIN works w ON w.id = v.work_id LEFT JOIN episodes e ON e.id = v.episode_id
-		WHERE v.owner_id IN (0, ?) AND (? = 0 OR v.work_id = ?) AND (? = 0 OR v.episode_id = ?) AND (? = 0 OR v.id < ?)
+		WHERE v.owner_id IN (0, ?) AND (? = 0 OR v.work_id = ?) AND (? = 0 OR v.episode_id = ? OR v.before ->> 'episode_id' = ?) AND (? = 0 OR v.id < ?)
 		ORDER BY v.id DESC LIMIT ?`,
-		f.Viewer, f.WorkID, f.WorkID, f.EpisodeID, f.EpisodeID, f.Before, f.Before, f.Limit+1)
+		f.Viewer, f.WorkID, f.WorkID, f.EpisodeID, f.EpisodeID, f.EpisodeID, f.Before, f.Before, f.Limit+1)
 	if err != nil {
 		return nil, false, err
 	}

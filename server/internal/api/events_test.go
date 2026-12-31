@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/united-pooh/anicamp/server/internal/history"
 	"github.com/united-pooh/anicamp/server/internal/library"
 	"github.com/united-pooh/anicamp/server/internal/store"
 )
@@ -115,4 +116,32 @@ func TestWritesLeaveSignedEvents(t *testing.T) {
 	do("DELETE", "trash", "", "清空回收站", store.EventFile, store.EventRemove)
 	do("POST", work+"/merge", fmt.Sprintf(`{"into":%d}`, other), "合并作品", store.EventWork, store.EventRemove)
 	do("DELETE", fmt.Sprintf("works/%d/merged/500", other), "", "拆开合并的作品", store.EventMerge, store.EventRemove)
+}
+
+// 作品页的「改动记录」：能按集看；别的用户的收藏和进度看不到。
+func TestWorkHistory(t *testing.T) {
+	e := newEnv(t)
+	w, _ := e.st.UpsertWork(&store.Work{BgmSubjectID: 500, TitleCN: "某番"})
+	ep, _ := e.st.UpsertEpisode(&store.Episode{WorkID: w, BgmEpID: 9001, Type: store.EpMain, Sort: 1, EpNo: 1})
+	other, _ := e.st.CreateUser("别人", "secret1", false)
+	_ = e.st.SetCollectionStatus(other.ID, w, store.ColDropped)
+	e.json(t, "PUT", fmt.Sprintf("/api/v1/works/%d/collection", w), `{"status":"wish"}`, 200, nil)
+	e.json(t, "POST", "/api/v1/progress/mark", fmt.Sprintf(`{"workId":%d,"episodeId":%d,"finished":true}`, w, ep), 200, nil)
+
+	var page history.Page
+	e.json(t, "GET", fmt.Sprintf("/api/v1/works/%d/history", w), "", 200, &page)
+	var got []string
+	for _, r := range page.Records {
+		for _, c := range r.Changes {
+			got = append(got, r.Who+" "+r.What+"："+c.Object+c.Field+" "+c.Before+"→"+c.After)
+		}
+	}
+	want := "u 标记为已看：第 1 集观看 →看完；u 设置收藏状态：收藏 →想看；没记下是谁 ：作品 →某番"
+	if strings.Join(got, "；") != want || page.Next != 0 {
+		t.Fatalf("得到 %q\n应为 %q", got, want)
+	}
+	e.json(t, "GET", fmt.Sprintf("/api/v1/works/%d/history?episode=%d", w, ep), "", 200, &page)
+	if len(page.Records) != 1 || page.Records[0].What != "标记为已看" {
+		t.Fatalf("只看这一集 = %+v", page.Records)
+	}
 }

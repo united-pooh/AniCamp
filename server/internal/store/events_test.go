@@ -246,6 +246,11 @@ func TestListEvents(t *testing.T) {
 			t.Fatalf("只看这一集 %+v", e)
 		}
 	}
+	ep2, _ := f.UpsertEpisode(&Episode{WorkID: into, BgmEpID: 2, Type: EpMain, Sort: 2, EpNo: 2})
+	must(t, f.UpdateFileBinding(id, ep2, RoleMain, "x"))
+	if moved, _, _ := f.ListEvents(EventFilter{Viewer: f.user, WorkID: into, EpisodeID: f.ep, Limit: 1}); len(moved) != 1 || moved[0].EpisodeID != ep2 {
+		t.Fatalf("视频改绑到别的集，原来那一集也要查得到：%+v", moved)
+	}
 	if len(byEp) == 0 || len(byEp) >= len(list) {
 		t.Fatalf("只看这一集 %d 条，全部 %d 条", len(byEp), len(list))
 	}

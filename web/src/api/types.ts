@@ -680,6 +680,15 @@ export type ChangeRecord = {
   changes: ChangeItem[]
 }
 
+/** 改动记录里的一次操作：这部番、这一集被谁改成了什么 */
+export type HistoryRecord = {
+  id: number
+  at: string
+  who: string
+  what: string
+  changes: { object: string; field: string; before: string; after: string; file: string }[]
+}
+
 export type MetadataMode = 'missing' | 'replace'
 
 export type MetadataResult = {

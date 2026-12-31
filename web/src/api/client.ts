@@ -9,6 +9,7 @@ import type {
   HLSState,
   LogEntry,
   ChangeRecord,
+  HistoryRecord,
   CollectionStatus,
   ContinueItem,
   Credits,
@@ -144,6 +145,9 @@ export const api = {
   deleteMcpToken: (id: number) => del<{ ok: boolean }>(`/mcp/tokens/${id}`),
   /** before 只要编号比它小的记录，0 = 从最新的开始 */
   changes: (before = 0) => req<{ calls: ChangeRecord[]; more: boolean }>(`/mcp/calls?before=${before}`),
+  /** episode = 0 看整部；before 同上，接着看时填上次的 next，next = 0 就没有更早的了 */
+  workHistory: (workId: number, episode: number, before = 0) =>
+    req<{ records: HistoryRecord[]; next: number }>(`/works/${workId}/history?episode=${episode}&before=${before}`),
   undoCall: (id: number) => post<{ undone: number; conflicts: string[] | null }>(`/mcp/calls/${id}/undo`),
   undoChange: (id: number) => post<{ undone: number; conflicts: string[] | null }>(`/mcp/changes/${id}/undo`),
   syncAccount: () =>
