@@ -250,6 +250,7 @@ export function WorkPage() {
   const airing = [work.weekday > 0 && WEEKDAYS[work.weekday], work.airTime].filter(Boolean).join(' ')
 
   const onPlay = (file: FileItem) => navigate(`/play/${file.id}`)
+  const openEpisode = (e: Episode) => (e.files.length > 0 ? onPlay(e.files[0]) : setPickEp(e))
 
   // 点了就关窗：服务端先建好任务，再自己慢慢交给下载器
   const startBatch = async (items: { episodeId: number; releaseId: number }[], done: string) => {
@@ -413,7 +414,8 @@ export function WorkPage() {
           <EpisodeMap
             episodes={byCategory.main}
             cells={byCategory.main.map((e) => cellsOf.get(e.id) ?? 'f')}
-            onPick={jumpTo}
+            onOpen={openEpisode}
+            onJump={jumpTo}
           />
         )}
 
