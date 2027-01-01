@@ -30,11 +30,13 @@ export function PendingPage() {
               <Link to={`/works/${w.id}`} className="pending__poster" aria-label={w.titleCn}>
                 <Poster src={w.coverUrl} title={w.titleCn} accent={w.accentColor} ratio="poster" />
               </Link>
-              <div>
-                <h2 className="card__title">
-                  <Link to={`/works/${w.id}`}>{w.titleCn}</Link>
-                </h2>
-                {w.titleOrig && w.titleOrig !== w.titleCn && <p className="card__desc">{w.titleOrig}</p>}
+              <div className="pending__body">
+                <header>
+                  <h2 className="card__title">
+                    <Link to={`/works/${w.id}`}>{w.titleCn}</Link>
+                  </h2>
+                  {w.titleOrig && w.titleOrig !== w.titleCn && <p className="card__desc">{w.titleOrig}</p>}
+                </header>
                 <SourcePanel work={w} compact />
               </div>
             </section>

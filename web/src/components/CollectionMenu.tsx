@@ -69,7 +69,7 @@ export function CollectionMenu({ work, onClose, anchor, at, onMetadata }: MenuPr
           }}
         >
           {COLLECTION_LABEL[s]}
-          {work.collection === s && <Icon name="check" size={14} />}
+          {work.collection === s && <Icon name="check" size={16} />}
         </button>
       ))}
       {work.collection && (

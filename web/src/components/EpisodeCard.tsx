@@ -63,7 +63,7 @@ export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onRes
     : {
         s: '看过',
         p: `剩 ${formatDuration(left)}`,
-        r: '能看',
+        r: '',
         d: task ? `下载中 ${wholePercent(task.taskPct)}%` : '下载中',
         a: groups > 0 ? `${groups} 个字幕组` : '只有合集',
         o: '别的字幕组有',
@@ -104,7 +104,7 @@ export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onRes
         >
           {hasFile && (
             <span className="epcard__play">
-              <Icon name="play" size={14} />
+              <Icon name="play" size={16} />
             </span>
           )}
           {files.length > 1 && <span className="badge badge--count">×{files.length}</span>}
@@ -132,7 +132,7 @@ export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onRes
       <div className="epcard__side">
         {(cell === 'a' || cell === 'o' || failed) && (
           <button type="button" className="icon-btn epcard__get" aria-label={`下载 ${label}`} onClick={() => onPick(episode)}>
-            <Icon name="tasks" size={19} />
+            <Icon name="tasks" size={20} />
           </button>
         )}
         <button
@@ -144,7 +144,7 @@ export function EpisodeCard({ work, episode, cell, onPlay, onPick, onMark, onRes
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((v) => !v)}
         >
-          <Icon name="more" size={18} />
+          <Icon name="more" size={20} />
         </button>
       </div>
 

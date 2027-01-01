@@ -30,11 +30,9 @@ export function PackList({ packs, pref, selected, onSelect }: Props) {
     <div className="relgroups">
       {groups.map(([subgroup, items]) => (
         <div key={subgroup}>
-          <div className="relgroup__title relgroup__title--name">
-            <span>
-              {subgroup}
-              {subgroup === pref && <span className="chip chip--pref">上次使用</span>}
-            </span>
+          <div className="relgroup__title">
+            <span>{subgroup}</span>
+            {subgroup === pref && <span className="chip chip--pref">上次使用</span>}
             <span className="dim">{items.length} 个合集</span>
           </div>
           <div className="relgroup__list" role="radiogroup" aria-label={`${subgroup}的合集`}>
@@ -64,7 +62,7 @@ export function PackList({ packs, pref, selected, onSelect }: Props) {
                     {p.title && <span className="rel__raw clamp-2">{p.title}</span>}
                   </span>
                   <span className="rel__right">
-                    <span className="mono">{formatBytes(p.sizeBytes)}</span>
+                    <span>{formatBytes(p.sizeBytes)}</span>
                     <span>{formatAir(p.publishedAt, '')}</span>
                   </span>
                 </button>

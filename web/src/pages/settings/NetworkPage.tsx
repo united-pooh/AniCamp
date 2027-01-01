@@ -14,8 +14,7 @@ export function NetworkPage() {
 
   return (
     <>
-      <section className="card">
-        <h2 className="card__title">网络与代理</h2>
+      <section className="card" aria-label="网络与代理">
         <div className="formgrid">
           <div className="field">
             <label className="field__label" htmlFor="proxy-url">
@@ -54,7 +53,7 @@ export function NetworkPage() {
             />
           </div>
         </div>
-        <div className="settings__row" style={{ marginTop: 12 }}>
+        <div className="settings__row">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => testProxy.mutate()} disabled={testProxy.isPending}>
             {testProxy.isPending ? '测试中…' : '测试代理'}
           </button>

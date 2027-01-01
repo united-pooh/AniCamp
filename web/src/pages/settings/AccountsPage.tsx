@@ -34,7 +34,7 @@ export function AccountsPage() {
             placeholder="在 next.bgm.tv/demo/access-token 生成"
           />
         </div>
-        <div className="settings__row" style={{ marginTop: 12 }}>
+        <div className="settings__row">
           <button
             type="button"
             className="btn btn--ghost btn--sm"

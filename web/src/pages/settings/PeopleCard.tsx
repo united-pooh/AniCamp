@@ -36,7 +36,7 @@ export function PeopleCard() {
       <h2 className="card__title">人物数据</h2>
       {st.running ? (
         <>
-          <div className="settings__row">
+          <div className="settings__row settings__row--split">
             <span className="note" role="status">
               正在导入：{st.stage}
               {st.total > 0 && ` · ${formatBytes(st.done)} / ${formatBytes(st.total)}`}
@@ -46,7 +46,7 @@ export function PeopleCard() {
             </button>
           </div>
           <div
-            className="meter settings__gap"
+            className="meter"
             role="progressbar"
             aria-label="导入人物数据"
             aria-valuemin={0}

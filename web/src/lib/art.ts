@@ -19,3 +19,8 @@ export function img(url?: string, size?: 'card'): string | undefined {
   if (!url || !PROXIED.test(url)) return url
   return `/api/v1/img?u=${encodeURIComponent(url)}${size ? `&size=${size}` : ''}`
 }
+
+/** 背景大图加载不出来就藏起来，露出下面的封面色，不留破图标 */
+export function hideBroken(e: { currentTarget: HTMLImageElement }): void {
+  e.currentTarget.style.visibility = 'hidden'
+}

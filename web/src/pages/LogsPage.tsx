@@ -3,16 +3,17 @@ import { api } from '../api/client'
 import type { LogEntry } from '../api/types'
 import { ChangeLog } from '../components/ChangeLog'
 import { Pills } from '../components/Pills'
+import { Select } from '../components/Select'
 import { useAuth } from '../lib/auth'
 
 const MAX_KEEP = 3000
 /** 用户在页面上做的操作都记在这个模块下 */
 const OP_MOD = 'action'
-const LEVELS: { key: LogEntry['level'] | 'ALL'; label: string }[] = [
-  { key: 'ALL', label: '所有级别' },
-  { key: 'INFO', label: 'INFO+' },
-  { key: 'WARN', label: 'WARN+' },
-  { key: 'ERROR', label: 'ERROR' },
+const LEVELS: { value: LogEntry['level'] | 'ALL'; label: string }[] = [
+  { value: 'ALL', label: '所有级别' },
+  { value: 'INFO', label: 'INFO 及以上' },
+  { value: 'WARN', label: 'WARN 及以上' },
+  { value: 'ERROR', label: '只看 ERROR' },
 ]
 const RANK: Record<LogEntry['level'], number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 }
 
@@ -64,7 +65,7 @@ function useSessionState<T extends string>(key: string, initial: T) {
 export function LogsPage() {
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [live, setLive] = useState(false)
-  const [level, setLevel] = useSessionState<(typeof LEVELS)[number]['key']>('logs.level', 'ALL')
+  const [level, setLevel] = useSessionState<(typeof LEVELS)[number]['value']>('logs.level', 'ALL')
   const [query, setQuery] = useSessionState<string>('logs.query', '')
   const [scope, setScope] = useSessionState<'all' | 'ops' | 'changes'>('logs.scope', 'all')
   const { user } = useAuth()
@@ -133,9 +134,7 @@ export function LogsPage() {
   return (
     <div className="page">
       <header className="page__head">
-        <div>
-          <h1 className="page__title">日志</h1>
-        </div>
+        <h1 className="page__title">日志</h1>
       </header>
 
       <div className="logs__bar">
@@ -145,16 +144,16 @@ export function LogsPage() {
           items={[
             { key: 'all', label: '全部日志' },
             { key: 'ops', label: '只看操作' },
-            ...(user?.isAdmin ? [{ key: 'changes' as const, label: '修改记录' }] : []),
+            ...(user?.isAdmin ? [{ key: 'changes' as const, label: '改动记录' }] : []),
           ]}
           value={scope}
           onChange={setScope}
         />
         {!showChanges && (
           <>
-            <Pills tabs label="日志级别" items={LEVELS} value={level} onChange={setLevel} />
+            <Select size="sm" aria-label="日志级别" value={level} onChange={setLevel} options={LEVELS} />
             <input
-              className="input logs__search"
+              className="input input--sm logs__search"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -170,7 +169,7 @@ export function LogsPage() {
                 清屏
               </button>
               <a className="btn btn--ghost btn--sm" href="/api/v1/logs/export" download>
-                导出日志文件
+                导出
               </a>
             </div>
           </>

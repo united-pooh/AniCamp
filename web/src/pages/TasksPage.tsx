@@ -145,6 +145,8 @@ export function TasksPage() {
         <span className="task__state">
           {t.status === 'completed' ? (
             <span>{relativeTime(t.updatedAt)}</span>
+          ) : t.status === 'failed' ? (
+            <span className="task__failed">失败</span>
           ) : (
             <>
               <span>
@@ -169,7 +171,7 @@ export function TasksPage() {
               data-tip={act.label}
               onClick={() => op.mutate({ id: t.id, kind: act.kind })}
             >
-              <Icon name={act.icon} size={17} />
+              <Icon name={act.icon} size={20} />
             </button>
           )}
           <button
@@ -180,7 +182,7 @@ export function TasksPage() {
             data-tip-align="end"
             onClick={() => askDelete([t])}
           >
-            <Icon name="trash" size={17} />
+            <Icon name="trash" size={20} />
           </button>
         </span>
         {t.error && <span className="task__error">{t.error}</span>}
@@ -221,7 +223,7 @@ export function TasksPage() {
           <Link className="taskgroup__title clamp-1" to={`/works/${workId}`}>
             <Highlight text={workTitle} search={search} />
           </Link>
-          <span className="taskgroup__count">{list.length} 个</span>
+          {list.length > 1 && <span className="taskgroup__count">{list.length} 个</span>}
         </header>
         {list.map(row)}
       </section>
@@ -231,9 +233,7 @@ export function TasksPage() {
   return (
     <div className="page tasks">
       <header className="page__head">
-        <div>
-          <h1 className="page__title">下载</h1>
-        </div>
+        <h1 className="page__title">下载</h1>
       </header>
 
       <div className="tasks__bar">
@@ -329,7 +329,7 @@ export function TasksPage() {
               data-tip-align="end"
               onClick={() => setSelected(new Set())}
             >
-              <Icon name="close" size={16} />
+              <Icon name="close" />
             </button>
           </motion.div>
         )}

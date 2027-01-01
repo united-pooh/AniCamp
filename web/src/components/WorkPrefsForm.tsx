@@ -151,7 +151,7 @@ function MergedList({ workId, merged }: Pick<Props, 'workId' | 'merged'>) {
       <span className="field__label">已并进来的番</span>
       <span className="field__hint">拆开后，下载和进度留在这部。</span>
       {merged.map((m) => (
-        <div key={m.bgmSubjectId} className="settings__row">
+        <div key={m.bgmSubjectId} className="settings__row settings__row--split">
           <span>{m.title}</span>
           <button
             type="button"

@@ -78,13 +78,13 @@ export function PersonPage() {
         />
       ) : (
         total > 0 && (
-          <h2 className="work__section-title person__tabs">
+          <h2 className="section__title person__tabs">
             {tab === 'voice' ? '配音' : '制作'} <span className="dim">{total}</span>
           </h2>
         )
       )}
 
-      {!data && <div className="skeleton search__loading" />}
+      {!data && <div className="skeleton" style={{ height: 240 }} />}
       {data && total === 0 && !data.refreshing && (
         <div className="empty">
           <p className="empty__title">没有动画作品</p>

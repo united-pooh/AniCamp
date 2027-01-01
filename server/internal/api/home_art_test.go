@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -103,6 +104,36 @@ func TestHomeArtMatchesHome(t *testing.T) {
 
 	if resp, err := http.Get(e.srv.URL + "/api/v1/home/art"); err != nil || resp.StatusCode != 401 {
 		t.Errorf("没登录 = %v %v，应为 401", resp, err)
+	}
+}
+
+// 「在追」只先列一截，放送表紧跟在后面：今天的图要排在折起来的那些前面，第一屏才能一起出来。
+func TestHomeArtFollowsPageOrder(t *testing.T) {
+	work := func(id int64, name string) workDTO { return workDTO{Work: store.Work{ID: id, CoverURL: name}} }
+	// 同一部番能看、有更新、又在追，页面上只占一行
+	ready := boardCardDTO{Work: work(100, "能看")}
+	board := homeBoard{Continue: []boardCardDTO{ready}, Updates: []boardCardDTO{ready}}
+	doing := []workDTO{ready.Work}
+	for i := range followRows + 1 {
+		doing = append(doing, work(int64(i+1), fmt.Sprintf("在追%d", i+1)))
+	}
+	week := []homeDay{{Weekday: 1, Works: []workDTO{work(201, "周一")}}, {Weekday: 2, Works: []workDTO{work(202, "今天")}}}
+
+	var got []string
+	for _, c := range artOf(board, doing, week, 2).covers {
+		got = append(got, c.URL)
+	}
+	var want []string
+	for _, w := range doing[:followRows] {
+		want = append(want, w.CoverURL)
+	}
+	want = append(want, "今天")
+	for _, w := range doing[followRows:] {
+		want = append(want, w.CoverURL)
+	}
+	want = append(want, "周一")
+	if !slices.Equal(got, want) {
+		t.Errorf("图的顺序是 %v\n应为 %v", got, want)
 	}
 }
 

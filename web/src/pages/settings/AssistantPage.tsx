@@ -85,7 +85,7 @@ function ModelCard({ form, saved, set }: { form: AssistantForm; saved: Assistant
           />
         </div>
       </div>
-      <div className="settings__row settings__gap">
+      <div className="settings__row">
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => test.mutate()} disabled={!filled || test.isPending}>
           {test.isPending ? '测试中…' : '测试'}
         </button>

@@ -96,7 +96,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      className={`rel ${active ? 'rel--selected' : ''} ${isPref ? 'rel--pref' : ''}`}
+                      className={`rel ${active ? 'rel--selected' : ''}`}
                       onClick={() => setSelected(r.id)}
                     >
                       <span className="rel__radio" aria-hidden />
@@ -115,7 +115,7 @@ export function SubgroupSheet({ open, work, episode, onClose, onConfirm, busy, r
                         {r.title && <span className="rel__raw clamp-2">{r.title}</span>}
                       </span>
                       <span className="rel__right">
-                        <span className="mono">{formatBytes(r.sizeBytes)}</span>
+                        <span>{formatBytes(r.sizeBytes)}</span>
                         <span>{formatAir(r.publishedAt, '')}</span>
                       </span>
                     </button>

@@ -11,7 +11,7 @@ import { Poster } from '../components/Poster'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
 import { ambientStyle, useAmbient } from '../lib/ambient'
-import { img } from '../lib/art'
+import { hideBroken, img } from '../lib/art'
 import { fullArt, usePacked } from '../lib/coverPack'
 import { followRows } from '../lib/board'
 import type { FollowRow } from '../lib/board'
@@ -20,6 +20,9 @@ import { countCells } from '../lib/lights'
 import { PAGE_FADE } from '../lib/motion'
 import { usePageState } from '../lib/pageMemory'
 import { homeQuery } from '../lib/pageQueries'
+
+/** 在追的番先列这么多，再多要点一下，放送表才不会被压到最底下；和服务端 home_art.go 的 followRows 一致 */
+const FOLLOW_ROWS = 12
 
 const ep = (n: number) => `第 ${epNumber(n)} 话`
 
@@ -96,7 +99,7 @@ function Stage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
           exit={{ opacity: 0 }}
           transition={PAGE_FADE}
         >
-          {art && <img src={art} alt="" decoding={inPack ? 'sync' : 'async'} />}
+          {art && <img key={art} src={art} alt="" decoding={inPack ? 'sync' : 'async'} onError={hideBroken} />}
         </motion.div>
       </AnimatePresence>
       <div className="stage__body">
@@ -115,7 +118,7 @@ function Stage({ data, rows }: { data: HomePayload; rows: FollowRow[] }) {
               to={`/play/${play.playFileId}`}
               style={{ '--at': play.durationSec ? play.positionSec / play.durationSec : 0 } as React.CSSProperties}
             >
-              <Icon name="play" size={17} />
+              <Icon name="play" size={20} />
               {play.positionSec > 0 ? '继续播放' : '播放'}
             </Link>
           ) : (
@@ -232,14 +235,14 @@ function Notices({ data }: { data: HomePayload }) {
         <Link className="notice notice--action" to="/pending">
           <span className="notice__dot" aria-hidden />
           {data.pendingCount} 部番没对上蜜柑番剧，查不到更新
-          <Icon name="chevron-right" size={15} />
+          <Icon name="chevron-right" size={16} />
         </Link>
       )}
       {data.archiveError && (
         <Link className="notice notice--danger notice--action" to="/settings/storage" title={data.archiveError}>
           <span className="notice__dot" aria-hidden />
           归档目录没挂上，视频暂时放不了
-          <Icon name="chevron-right" size={15} />
+          <Icon name="chevron-right" size={16} />
         </Link>
       )}
       {failing.length > 0 && (
@@ -250,7 +253,7 @@ function Notices({ data }: { data: HomePayload }) {
             .map((f) => `${f.name}${f.viaProxy ? '经代理' : ''}不可达`)
             .join('；')}
           {failing.length > 2 ? ` 等 ${failing.length} 个数据源` : ''}
-          <Icon name="chevron-right" size={15} />
+          <Icon name="chevron-right" size={16} />
         </Link>
       )}
     </div>
@@ -270,6 +273,7 @@ function Follow({ data, rows, fresh }: { data: HomePayload; rows: FollowRow[]; f
     },
     onError: (e: Error) => toast.push(e.message, 'error'),
   })
+  const [all, setAll] = usePageState('followAll', false)
   const { tracker } = data
   const checked = tracker.lastAt && !tracker.lastAt.startsWith('0001')
   if (rows.length === 0) return null
@@ -286,12 +290,12 @@ function Follow({ data, rows, fresh }: { data: HomePayload; rows: FollowRow[]; f
           onClick={() => refresh.mutate()}
           disabled={tracker.running || refresh.isPending}
         >
-          <Icon name="refresh" size={15} />
+          <Icon name="refresh" size={16} />
           {tracker.running ? '检测中…' : checked ? `${relativeTime(tracker.lastAt)}检测过` : '检测更新'}
         </button>
       </header>
       <ul className="rows">
-        {rows.map((r) => (
+        {(all ? rows : rows.slice(0, FOLLOW_ROWS)).map((r) => (
           <li key={r.work.id} className={`row row--${r.kind}`}>
             <WithCollectionMenu work={r.work}>
               <article className="row__body">
@@ -318,6 +322,11 @@ function Follow({ data, rows, fresh }: { data: HomePayload; rows: FollowRow[]; f
           </li>
         ))}
       </ul>
+      {!all && rows.length > FOLLOW_ROWS && (
+        <button type="button" className="btn btn--ghost follow__all" onClick={() => setAll(true)}>
+          显示全部 {rows.length} 部
+        </button>
+      )}
     </section>
   )
 }
@@ -334,19 +343,18 @@ function StatusText({ row }: { row: FollowRow }) {
     case 'play': {
       if (!play) return null
       const left = play.durationSec - play.positionSec
-      return (
-        <>
-          {ep(play.episode?.epNo ?? play.firstEpNo)}
-          {play.positionSec > 0 && left > 0 ? `，剩 ${formatDuration(left)}` : ''}
-          {play.count > 1 ? `，共 ${play.count} 集能看` : ''}
-          {updates && (updates.downloading > 0 ? `，${updates.downloading} 集下载中` : `，另有 ${updates.count} 集能下载`)}
-        </>
-      )
+      // 放哪一集写在播放键上，这里只说播放键没说的
+      const facts = [
+        play.positionSec > 0 && left > 0 && `剩 ${formatDuration(left)}`,
+        play.count > 1 && `${play.count} 集能看`,
+        updates && (updates.downloading > 0 ? `${updates.downloading} 集下载中` : `另有 ${updates.count} 集能下载`),
+      ].filter(Boolean)
+      return <>{facts.join('，') || play.episode?.title || ep(play.firstEpNo)}</>
     }
     case 'loading':
       return <>{updates && `${ep(updates.firstEpNo)}下载中 ${wholePercent(updates.taskPct)}%`}</>
     case 'get':
-      return <>{updates && `${ep(updates.firstEpNo)}${updates.count > 1 ? '起' : ''}已有字幕${work.subgroupPref ? `，${work.subgroupPref}` : ''}`}</>
+      return <>{updates && `${ep(updates.firstEpNo)}${updates.count > 1 ? '起' : ''}有字幕${work.subgroupPref ? `，${work.subgroupPref}` : ''}`}</>
     case 'wait': {
       if (!waiting) return null
       const days = daysSince(waiting.since)
@@ -374,7 +382,7 @@ function RowAction({ row }: { row: FollowRow }) {
     case 'play':
       return play ? (
         <Link className="playbtn" to={`/play/${play.playFileId}`} aria-label={`播放 ${work.titleCn} ${ep(play.episode?.epNo ?? play.firstEpNo)}`}>
-          <Icon name="play" size={13} />
+          <Icon name="play" size={16} />
           <span className="num">{epNumber(play.episode?.epNo ?? play.firstEpNo)}</span>
         </Link>
       ) : null
@@ -487,7 +495,6 @@ function Week({ data }: { data: HomePayload }) {
               >
                 <span className="day__date num">{dateOf(data.todayDate, d.weekday - data.todayWeekday)}</span>
                 <span className="day__name">{today ? '今天' : WEEKDAYS[d.weekday]}</span>
-                <span className="day__count num">{d.works.length}</span>
               </button>
               <div className="day__mine">
                 {mine(d.works).map((w) => (

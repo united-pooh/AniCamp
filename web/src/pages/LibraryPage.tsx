@@ -11,7 +11,7 @@ import { Select } from '../components/Select'
 import { useSubject } from '../components/SubjectSheet'
 import { useToast } from '../components/Toast'
 import { WorkCard } from '../components/WorkCard'
-import { COLLECTION_LABEL, seasonLabel, subjectLine } from '../lib/format'
+import { COLLECTION_LABEL, ratingLabel, seasonLabel, subjectLine } from '../lib/format'
 import { usePageState } from '../lib/pageMemory'
 import { subjectSearchQuery } from '../lib/pageQueries'
 
@@ -105,7 +105,7 @@ export function LibraryPage() {
       <header className="page__head library__head">
         <h1 className="page__title">媒体库</h1>
         <div className="library__search">
-          <Icon name="search" size={17} />
+          <Icon name="search" size={16} />
           <input
             className="input"
             type="search"
@@ -123,7 +123,7 @@ export function LibraryPage() {
       {!localEmpty && (
         <div className="library__filters">
           <Pills label="筛选" items={filters} value={filter} onChange={setFilter} />
-          <Select value={order} onChange={setOrder} options={ORDERS} aria-label="排序" />
+          <Select value={order} onChange={setOrder} options={ORDERS} aria-label="排序" size="sm" />
         </div>
       )}
 
@@ -150,7 +150,7 @@ export function LibraryPage() {
           )}
           <div className="library__grid">
             {g.works.map((w) => (
-              <WorkCard key={w.id} work={w} note={g.title ? (w.rating > 0 ? `★ ${w.rating.toFixed(1)}` : '') : undefined} />
+              <WorkCard key={w.id} work={w} note={g.title ? ratingLabel(w.rating) : undefined} />
             ))}
           </div>
         </section>

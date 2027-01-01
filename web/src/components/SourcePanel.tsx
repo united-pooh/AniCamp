@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { SourceCandidate, Work } from '../api/types'
 import { relativeTime } from '../lib/format'
+import { Icon } from './Icon'
 import { useToast } from './Toast'
 
 type Props = {
@@ -11,9 +12,14 @@ type Props = {
   compact?: boolean
 }
 
+/** 填的是蜜柑番剧的网址或 #编号，就取出编号；只有数字的当番名（有番就叫「86」） */
+function mikanIdIn(text: string): number {
+  return Number(/\/Bangumi\/(\d+)/i.exec(text)?.[1] ?? /^#(\d+)$/.exec(text.trim())?.[1] ?? 0)
+}
+
 /**
  * 下载源（D25 / D29）：作品对应的蜜柑番剧 + 挂在作品上的自定义 RSS。
- * 对不上时在这里挑候选、手填蜜柑番剧 ID，或加一条 RSS。
+ * 对不上时在这里挑候选、按名字搜、贴蜜柑番剧的网址，或加一条 RSS。
  */
 export function SourcePanel({ work, compact = false }: Props) {
   const qc = useQueryClient()
@@ -23,7 +29,6 @@ export function SourcePanel({ work, compact = false }: Props) {
 
   const [query, setQuery] = useState(work.titleAuto || work.titleCn)
   const [results, setResults] = useState<SourceCandidate[] | null>(null)
-  const [manual, setManual] = useState('')
   const [rssUrl, setRssUrl] = useState('')
   const [rssBackup, setRssBackup] = useState(false)
 
@@ -79,88 +84,81 @@ export function SourcePanel({ work, compact = false }: Props) {
 
   const pick = (c: SourceCandidate) => setMikan.mutate(c.mikanId)
   const candidates = results ?? data.candidates
+  const typedId = mikanIdIn(query)
 
   return (
     <div className="sources">
-      <div className="sources__row">
-        <span className="sources__label">蜜柑番剧</span>
-        {data.state === 'ok' && data.mikanId > 0 ? (
-          <span>
-            已对应 <span className="mono">#{data.mikanId}</span>
-            <button type="button" className="btn btn--subtle btn--sm" onClick={() => setMikan.mutate(0)}>
-              重新对应
-            </button>
-          </span>
-        ) : data.state === 'pending' ? (
-          <span className="sources__warn">待确认</span>
-        ) : data.state === 'search' ? (
-          <span className="dim">还没建番剧页，按名字找到了发布</span>
-        ) : (
-          <span className="dim">还没对应</span>
-        )}
-      </div>
-      {data.error && <p className="field__hint sources__warn">{data.error}</p>}
-
-      {data.state !== 'ok' && (
-        <>
-          {candidates.length > 0 && (
-            <div className="sources__cands" role="list" aria-label="蜜柑候选">
-              {candidates.map((c) => (
-                <button
-                  key={c.mikanId}
-                  type="button"
-                  role="listitem"
-                  className="rel rel--plain"
-                  onClick={() => pick(c)}
-                  disabled={setMikan.isPending}
-                >
-                  <span className="rel__name">{c.title}</span>
-                  <span className="rel__right mono">#{c.mikanId} · 选这个</span>
+      <section className="sources__part" aria-label="蜜柑番剧">
+        {!compact && (
+          <div className="sources__row">
+            <span className="sources__label">蜜柑番剧</span>
+            {data.state === 'ok' && data.mikanId > 0 ? (
+              <span className="sources__now">
+                已对应 #{data.mikanId}
+                <button type="button" className="btn btn--subtle btn--sm" onClick={() => setMikan.mutate(0)}>
+                  重新对应
                 </button>
-              ))}
-            </div>
-          )}
-          <div className="sources__form">
-            <input
-              className="input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="在蜜柑搜索"
-              placeholder="番剧名"
-            />
-            <button
-              type="button"
-              className="btn btn--subtle"
-              disabled={!query.trim() || search.isPending}
-              onClick={() => search.mutate()}
-            >
-              {search.isPending ? '搜索中…' : '在蜜柑搜索'}
-            </button>
+              </span>
+            ) : data.state === 'pending' ? (
+              <span className="sources__warn">待确认</span>
+            ) : data.state === 'search' ? (
+              <span className="dim">还没建番剧页，按名字找到了发布</span>
+            ) : (
+              <span className="dim">还没对应</span>
+            )}
           </div>
-          <div className="sources__form">
-            <input
-              className="input"
-              inputMode="numeric"
-              value={manual}
-              onChange={(e) => setManual(e.target.value.replace(/\D/g, ''))}
-              aria-label="蜜柑番剧 ID"
-              placeholder="或直接填蜜柑番剧 ID（网址 /Home/Bangumi/ 后面的数字）"
-            />
-            <button
-              type="button"
-              className="btn btn--subtle"
-              disabled={!manual}
-              onClick={() => setMikan.mutate(Number(manual))}
+        )}
+        {data.error && <p className="field__hint sources__warn">{data.error}</p>}
+
+        {data.state !== 'ok' && (
+          <>
+            {candidates.length > 0 && (
+              <div className="sources__cands" role="list" aria-label="蜜柑候选">
+                {candidates.map((c) => (
+                  <button
+                    key={c.mikanId}
+                    type="button"
+                    role="listitem"
+                    className="rel rel--plain"
+                    onClick={() => pick(c)}
+                    disabled={setMikan.isPending}
+                  >
+                    <span className="rel__name">{c.title}</span>
+                    <span className="rel__go">
+                      #{c.mikanId}
+                      <Icon name="chevron-right" size={16} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {results?.length === 0 && <p className="dim">蜜柑上没有这个名字的番</p>}
+            <form
+              className="sources__form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (typedId) setMikan.mutate(typedId)
+                else search.mutate()
+              }}
             >
-              使用这个 ID
-            </button>
-          </div>
-        </>
-      )}
+              <input
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="番名，或蜜柑番剧网址"
+                placeholder="番名，或蜜柑番剧网址"
+              />
+              <button type="submit" className="btn btn--ghost" disabled={!query.trim() || search.isPending || setMikan.isPending}>
+                {typedId ? `对应到 #${typedId}` : search.isPending ? '搜索中…' : '在蜜柑搜索'}
+              </button>
+            </form>
+          </>
+        )}
+      </section>
 
       {!compact && (
-        <>
-          <div className="sources__row" style={{ marginTop: 18 }}>
+        <section className="sources__part" aria-label="自定义 RSS">
+          <div className="sources__row">
             <span className="sources__label">自定义 RSS</span>
             <span className="dim">{data.rss.length === 0 ? '没有' : `${data.rss.length} 条`}</span>
           </div>
@@ -190,11 +188,11 @@ export function SourcePanel({ work, compact = false }: Props) {
               <input type="checkbox" checked={rssBackup} onChange={(e) => setRssBackup(e.target.checked)} />
               备用
             </label>
-            <button type="button" className="btn btn--subtle" disabled={!rssUrl.trim()} onClick={() => addRss.mutate()}>
+            <button type="button" className="btn btn--ghost" disabled={!rssUrl.trim()} onClick={() => addRss.mutate()}>
               添加
             </button>
           </div>
-          <div className="sources__row" style={{ marginTop: 18 }}>
+          <div className="sources__row">
             <span className="dim">
               {data.releasesAt ? `上次拉取 ${relativeTime(data.releasesAt)}` : '还没拉取过'}
             </span>
@@ -207,7 +205,7 @@ export function SourcePanel({ work, compact = false }: Props) {
               {refresh.isPending ? '拉取中…' : '立即拉取'}
             </button>
           </div>
-        </>
+        </section>
       )}
     </div>
   )

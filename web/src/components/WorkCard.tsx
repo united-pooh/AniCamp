@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { Work } from '../api/types'
-import { COLLECTION_LABEL, epNumber, seasonLabel } from '../lib/format'
+import { COLLECTION_LABEL, epNumber, ratingLabel, seasonLabel } from '../lib/format'
 import { CardMedia } from './CardMedia'
 import { WithCollectionMenu } from './CollectionMenu'
 import { Icon } from './Icon'
@@ -28,7 +28,7 @@ export function WorkCard({ work, note, corner }: Props) {
               {corner && <span className="badge badge--time num">{corner}</span>}
               {work.favorite && (
                 <span className="badge badge--fav" aria-label="最爱">
-                  <Icon name="heart" size={13} filled />
+                  <Icon name="heart" size={16} filled />
                 </span>
               )}
             </Poster>
@@ -40,7 +40,7 @@ export function WorkCard({ work, note, corner }: Props) {
                 [
                   work.collection && work.collection !== 'doing' && COLLECTION_LABEL[work.collection],
                   seasonLabel(work.season, work.year),
-                  work.rating > 0 && work.rating.toFixed(1),
+                  ratingLabel(work.rating),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -55,7 +55,7 @@ export function WorkCard({ work, note, corner }: Props) {
               to={`/play/${lights.playFile}`}
               aria-label={`播放 ${work.titleCn} 第 ${epNumber(lights.playEp)} 话`}
             >
-              <Icon name="play" size={13} />
+              <Icon name="play" size={16} />
               <span className="num">{epNumber(lights.playEp)}</span>
             </Link>
           </span>

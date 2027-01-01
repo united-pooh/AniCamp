@@ -243,18 +243,18 @@ function Composer({ input, state, send, page, about, setAbout }: ComposerProps) 
       <div className="askbox__bar">
         {page && (
           <button type="button" className="askbox__page" aria-pressed={about} aria-label={`带上这一页：${page.name}`} onClick={() => setAbout(!about)}>
-            {!about && <Icon name="plus" size={13} />}
+            {!about && <Icon name="plus" size={16} />}
             <span>{page.name}</span>
-            {about && <Icon name="close" size={13} />}
+            {about && <Icon name="close" size={16} />}
           </button>
         )}
         {state === 'running' ? (
           <button type="button" className="askbox__send" aria-label="停止" onClick={() => stop.mutate()} disabled={stop.isPending}>
-            <Icon name="stop" size={18} />
+            <Icon name="stop" size={20} />
           </button>
         ) : (
           <button type="submit" className="askbox__send" aria-label="发送" disabled={!text.trim() || send.isPending}>
-            <Icon name="arrow-up" size={18} />
+            <Icon name="arrow-up" size={20} />
           </button>
         )}
       </div>
@@ -271,7 +271,7 @@ function Asks({ asks, busy, onAsk }: { asks: Ask[]; busy: boolean; onAsk: (text:
         {asks.map((a) => (
           <li key={a.label}>
             <button type="button" className="asks__item" onClick={() => onAsk(a.ask)} disabled={busy}>
-              <Icon name={a.icon} size={18} />
+              <Icon name={a.icon} size={20} />
               {a.label}
             </button>
           </li>

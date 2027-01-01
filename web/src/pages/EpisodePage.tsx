@@ -60,7 +60,8 @@ function FileProbe({ fileId }: { fileId: number }) {
   )
 }
 
-function FileCard({ f, onPlay }: { f: FileVersion; onPlay: () => void }) {
+/** 只有一个文件时不给 onPlay：上面已经有播放键了 */
+function FileCard({ f, onPlay }: { f: FileVersion; onPlay?: () => void }) {
   const [open, setOpen] = useState(false)
   return (
     <section className="card epfile">
@@ -72,10 +73,12 @@ function FileCard({ f, onPlay }: { f: FileVersion; onPlay: () => void }) {
           {f.source && <span className="chip">{f.source}</span>}
           {f.lang && <span className="chip">{langLabel(f.lang)}</span>}
         </div>
-        <button type="button" className="playbtn" onClick={onPlay}>
-          <Icon name="play" size={13} />
-          播放
-        </button>
+        {onPlay && (
+          <button type="button" className="playbtn" onClick={onPlay}>
+            <Icon name="play" size={16} />
+            播放
+          </button>
+        )}
       </div>
       <div className="epfile__meta mono clamp-2">{f.path}</div>
       <div className="note">
@@ -176,6 +179,8 @@ export function EpisodePage() {
   const watched = Boolean(progress?.finished)
   const watchPct = progress ? pct(progress.positionSec, progress.durationSec) : 0
   const firstFile = files[0]
+  // 下好的已经列在「文件」里了
+  const unfinished = tasks.filter((t) => t.status !== 'completed')
   const active = tasks.some((t) => t.status === 'downloading' || t.status === 'waiting')
 
   return (
@@ -198,12 +203,12 @@ export function EpisodePage() {
             </Link>
             {prev && (
               <Link to={`/episodes/${prev.id}`} className="icon-btn" aria-label="上一集" data-tip="上一集">
-                <Icon name="chevron-left" size={18} />
+                <Icon name="chevron-left" size={20} />
               </Link>
             )}
             {next && (
               <Link to={`/episodes/${next.id}`} className="icon-btn" aria-label="下一集" data-tip="下一集">
-                <Icon name="chevron-right" size={18} />
+                <Icon name="chevron-right" size={20} />
               </Link>
             )}
           </nav>
@@ -233,7 +238,7 @@ export function EpisodePage() {
                 style={!watched && watchPct > 0 ? ({ '--at': watchPct / 100 } as React.CSSProperties) : undefined}
                 onClick={() => navigate(`/play/${firstFile.id}`)}
               >
-                <Icon name="play" size={16} />
+                <Icon name="play" />
                 {watched ? '重看' : watchPct > 0 ? '继续播放' : '播放'}
               </button>
             ) : (
@@ -243,7 +248,7 @@ export function EpisodePage() {
                 disabled={!episode.aired || episode.releases.length === 0}
                 onClick={() => setPickOpen(true)}
               >
-                <Icon name="tasks" size={17} />
+                <Icon name="tasks" size={20} />
                 下载
               </button>
             )}
@@ -259,7 +264,7 @@ export function EpisodePage() {
               aria-expanded={more}
               onClick={() => setMore((v) => !v)}
             >
-              <Icon name="more" size={19} />
+              <Icon name="more" size={20} />
             </button>
             <AnimatePresence>
               {more && (
@@ -304,20 +309,20 @@ export function EpisodePage() {
             </div>
             {files.length === 0 && <p className="note">还没下载{episode.releases.length > 0 ? ` · 有 ${episode.releases.length} 个版本可选` : ''}</p>}
             {files.map((f) => (
-              <FileCard key={f.id} f={f} onPlay={() => navigate(`/play/${f.id}`)} />
+              <FileCard key={f.id} f={f} onPlay={files.length > 1 ? () => navigate(`/play/${f.id}`) : undefined} />
             ))}
             {subtitles.length > 0 && (
               <p className="note">外挂字幕：{subtitles.map((s) => s.path.split('/').pop()).join('、')}</p>
             )}
           </div>
 
-          {tasks.length > 0 && (
+          {unfinished.length > 0 && (
             <section className="card">
-              <h2 className="card__title">下载任务</h2>
+              <h2 className="card__title">下载</h2>
               <ul className="epdetail__tasks">
-                {tasks.map((t) => (
+                {unfinished.map((t) => (
                   <li key={t.id}>
-                    <span className={`chip ${t.status === 'completed' ? 'chip--ok' : ''}`}>{TASK_STATUS[t.status]}</span>
+                    <span className="chip">{TASK_STATUS[t.status]}</span>
                     <span>
                       {t.subgroup || '未知字幕组'} {t.resolution}
                     </span>

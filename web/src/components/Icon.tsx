@@ -49,7 +49,7 @@ const PATHS: Record<IconName, string> = {
   tasks: 'M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16',
   logs: 'M4 5h16v14H4zM7.5 10l2.5 2-2.5 2M12.5 15h4',
   settings:
-    'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5a8 8 0 0 1-.1 1l2 1.6-2 3.4-2.3-.9a8 8 0 0 1-1.7 1l-.4 2.4h-4l-.4-2.4a8 8 0 0 1-1.7-1l-2.3.9-2-3.4 2-1.6a8 8 0 0 1 0-2l-2-1.6 2-3.4 2.3.9a8 8 0 0 1 1.7-1L10.6 1h4l.4 2.4a8 8 0 0 1 1.7 1l2.3-.9 2 3.4-2 1.6c.1.3.1.7.1 1Z',
+    'M10.1 5.2 10.4 2.5h3.2l.3 2.7 1.6.6 2-1.6 2.3 2.3-1.6 2 .6 1.6 2.7.3v3.2l-2.7.3-.6 1.6 1.6 2-2.3 2.3-2-1.6-1.6.6-.3 2.7h-3.2l-.3-2.7-1.6-.6-2 1.6-2.3-2.3 1.6-2-.6-1.6-2.7-.3v-3.2l2.7-.3.6-1.6-1.6-2 2.3-2.3 2 1.6zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   play: 'M7 4.5v15l12-7.5-12-7.5Z',
   volume: 'M4 9v6h4l5 4V5L8 9H4ZM16.2 9.2a4 4 0 0 1 0 5.6M18.8 6.6a7.6 7.6 0 0 1 0 10.8',
   mute: 'M4 9v6h4l5 4V5L8 9H4Zm16 0-5 6m0-6 5 6',
@@ -97,15 +97,24 @@ const PATHS: Record<IconName, string> = {
 
 const SOLID = new Set<IconName>(['play', 'stop'])
 
-export function Icon({ name, size = 18, filled = SOLID.has(name) }: { name: IconName; size?: number; filled?: boolean }) {
+/**
+ * 图标只有三档：16 跟在文字旁边，20 是大按钮和只有图标的按钮，24 是导航和播放器。
+ * 线条不跟着图标放大，三档画出来都是 1.5px 粗，放在一起才像同一套。
+ */
+export type IconSize = 16 | 20 | 24
+
+const STROKE = 1.5
+const SIDE: Record<IconSize, string> = { 16: 'var(--icon-sm)', 20: 'var(--icon)', 24: 'var(--icon-lg)' }
+
+export function Icon({ name, size = 20, filled = SOLID.has(name) }: { name: IconName; size?: IconSize; filled?: boolean }) {
   return (
     <svg
       className="icon"
-      style={{ width: `calc(${size}px * var(--ui))`, height: `calc(${size}px * var(--ui))` }}
+      style={{ width: SIDE[size], height: SIDE[size] }}
       viewBox="0 0 24 24"
       fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth={name === 'more' ? 3 : 1.7}
+      strokeWidth={((name === 'more' ? 2 * STROKE : STROKE) * 24) / size}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
