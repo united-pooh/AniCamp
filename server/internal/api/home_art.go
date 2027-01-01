@@ -27,6 +27,9 @@ type homeArt struct {
 // fullArt 在包里标明这是作品图的原图；同一个地址不加它的是缩小的封面。前端的 lib/coverPack.ts 用同样的写法。
 const fullArt = "full:"
 
+// followRows 是首页「在追」先列几部，其余折起来；和前端 HomePage.tsx 的 FOLLOW_ROWS 一致。
+const followRows = 12
+
 func artOf(board homeBoard, doing []workDTO, week []homeDay, todayWeekday int) homeArt {
 	var a homeArt
 	cover := func(w workDTO) media.Cover {
@@ -36,6 +39,14 @@ func artOf(board homeBoard, doing []workDTO, week []homeDay, todayWeekday int) h
 		}
 		return c
 	}
+	var follow []workDTO
+	seen := map[int64]bool{}
+	add := func(w workDTO) {
+		if !seen[w.ID] {
+			seen[w.ID] = true
+			follow = append(follow, w)
+		}
+	}
 	for _, c := range slices.Concat(board.Continue, board.Ready, board.Updates, board.Waiting) {
 		if a.work == 0 {
 			a.work, a.cover, a.banner, a.custom = c.Work.ID, cover(c.Work), c.Work.BannerURL, c.Work.BannerCustom > 0
@@ -43,22 +54,29 @@ func artOf(board homeBoard, doing []workDTO, week []homeDay, todayWeekday int) h
 				a.still = c.Episode.CoverURL
 			}
 		}
-		a.covers = append(a.covers, cover(c.Work))
+		add(c.Work)
 	}
 	for _, w := range doing {
-		a.covers = append(a.covers, cover(w))
+		add(w)
 	}
-	// 先今天的，再其他几天的：点开别的日子也不用等
-	for _, today := range []bool{true, false} {
+	covers := func(works []workDTO) {
+		for _, w := range works {
+			a.covers = append(a.covers, cover(w))
+		}
+	}
+	days := func(today bool) {
 		for _, d := range week {
-			if (d.Weekday == todayWeekday) != today {
-				continue
-			}
-			for _, w := range d.Works {
-				a.covers = append(a.covers, cover(w))
+			if (d.Weekday == todayWeekday) == today {
+				covers(d.Works)
 			}
 		}
 	}
+	// 折起来的和其他几天的放在后面：点开时早就到了，又不拖慢第一屏
+	shown := min(followRows, len(follow))
+	covers(follow[:shown])
+	days(true)
+	covers(follow[shown:])
+	days(false)
 	return a
 }
 

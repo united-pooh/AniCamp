@@ -21,7 +21,7 @@ import { PAGE_FADE } from '../lib/motion'
 import { usePageState } from '../lib/pageMemory'
 import { homeQuery } from '../lib/pageQueries'
 
-/** 在追的番先列这么多，再多要点一下，放送表才不会被压到最底下 */
+/** 在追的番先列这么多，再多要点一下，放送表才不会被压到最底下；和服务端 home_art.go 的 followRows 一致 */
 const FOLLOW_ROWS = 12
 
 const ep = (n: number) => `第 ${epNumber(n)} 话`
