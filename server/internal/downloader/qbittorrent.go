@@ -58,8 +58,12 @@ func (q *QBit) login(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), "Fails") {
-		return fmt.Errorf("qBittorrent 登录失败：HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	reply := strings.TrimSpace(string(body))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || strings.Contains(reply, "Fails") {
+		return fmt.Errorf("%w：HTTP %d %s", ErrLogin, resp.StatusCode, reply)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("qBittorrent 登录接口：HTTP %d %s", resp.StatusCode, reply)
 	}
 	q.loggedIn = true
 	return nil
