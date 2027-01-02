@@ -21,7 +21,7 @@ import (
 	"github.com/united-pooh/anicamp/server/internal/trace"
 )
 
-// listGrace 是刚交出去的任务在下载器里还查不到时的等待时间：qBittorrent 自己去下种子文件，下完才列出任务。
+// listGrace 是任务在下载器里查不到时先等多久：刚交出去的，qBittorrent 要自己下完种子文件才列出来；刚重启的要先载入。
 const listGrace = 2 * time.Minute
 
 // resubmitEvery 是隔多久看一次还有没有没交给下载器的任务。
@@ -40,10 +40,11 @@ type Service struct {
 	releaseLocks sync.Map // 版本 id → *sync.Mutex
 	wake         chan struct{}
 	now          func() time.Time
+	outages      map[string]*outage // 按下载器名字
 }
 
 func New(st *store.Store, reg *downloader.Registry) *Service {
-	return &Service{st: st, reg: reg, wake: make(chan struct{}, 1), now: time.Now}
+	return &Service{st: st, reg: reg, wake: make(chan struct{}, 1), now: time.Now, outages: map[string]*outage{}}
 }
 
 type CreateRequest struct {
@@ -394,14 +395,25 @@ func (s *Service) Tick(ctx context.Context) error {
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", err)
 			continue
 		}
-		remote, err := adapter.Get(ctx, t.ExternalID)
-		if errors.Is(err, downloader.ErrNotFound) && t.Status == string(downloader.StatusWaiting) &&
-			s.now().Sub(t.UpdatedAt) < listGrace {
+		if note := s.notYet(adapter); note != "" {
+			s.hold(ctx, &t, note)
 			continue
 		}
+		remote, err := adapter.Get(ctx, t.ExternalID)
+		if ctx.Err() != nil {
+			return ctx.Err() // 正在退出，请求是被掐断的
+		}
+		if err != nil && !errors.Is(err, downloader.ErrNotFound) {
+			s.hold(ctx, &t, s.noAnswer(adapter, err)) // 没问到不等于没有了，问到再说
+			continue
+		}
+		s.answered(adapter)
 		if err != nil {
+			if s.mayListLater(&t, adapter) {
+				continue
+			}
 			t.Status = string(downloader.StatusFailed)
-			t.Error = "下载器中已无此任务：" + err.Error()
+			t.Error = "下载器中已无此任务"
 			_ = s.st.For(ctx).UpdateTaskState(&t)
 			logx.L("tasks").Warn("下载失败", "taskId", t.ID, "downloader", t.Downloader, "err", t.Error)
 			continue
@@ -449,6 +461,9 @@ func (s *Service) finish(ctx context.Context, id int64, remote *downloader.Task,
 	if errors.Is(err, library.ErrOffline) {
 		t.Status = string(downloader.StatusDownloading)
 		t.Error = err.Error() // 目录回来了再入库
+	} else if downloader.Unreachable(err) {
+		t.Status = string(downloader.StatusDownloading)
+		t.Error = offlineNote(err) // 连上了再入库
 	} else if err != nil {
 		t.Status = string(downloader.StatusFailed)
 		t.Error = "入库失败：" + err.Error()
